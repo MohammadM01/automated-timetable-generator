@@ -128,7 +128,9 @@ Formulas assume rough PostgreSQL row size `~200 B` (data + PK/indexes, **unmeasu
 
 ---
 
-## 6. Future Benchmark Plan (Not Yet Executed)
+## 6. Future Benchmark Plan & Phase 7 Isolated PoC Cross-Reference
+
+> **Update (Phase 7 Isolated PoC):** Preliminary local measurements for `BM-01`, `BM-02`, `BM-03` (feasibility-only), `BM-04`, and initial `glibc` Docker `2 GiB` runs were recorded in [experiments/solver-poc/results/benchmark-summary.md](../experiments/solver-poc/results/benchmark-summary.md) (`Reference-Realistic` `44T/22C/264A/66DBL/1,096P` solved `OPTIMAL` in `1.13 s` Windows / `0.72 s` Linux Docker at `w=2`, `188.2 MiB` peak RSS). `BM-05` (`60C/120T`), `BM-06` (`512 MB`/`1 GB` caps), and full soft-optimization reference benchmarks remain pending.
 
 | Benchmark | Dataset | Metrics to Record | Decision Gate |
 | --- | --- | --- | --- |

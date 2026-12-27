@@ -1,0 +1,13 @@
+target/
+boot-spike/
+results/
+notes/
+.env
+.env.*
+*.log
+*.tmp
+*.bak
+*.swp
+.git
+.gitignore
+README.md
