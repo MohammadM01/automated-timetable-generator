@@ -1,16 +1,17 @@
-# Compiled class file
+# ============================================================
+# iSM Timetables — Repository Protection Rules (.gitignore)
+# ============================================================
+# IMPORTANT: .gitignore only protects UNTRACKED files.
+# Verify actual ignored/tracked status in GitHub Desktop.
+# Never commit credentials, private school records, or real PII.
+
+# ------------------------------------------------------------
+# Existing Java / BlueJ / Package Exclusions (preserved)
+# ------------------------------------------------------------
 *.class
-
-# Log file
 *.log
-
-# BlueJ files
 *.ctxt
-
-# Mobile Tools for Java (J2ME)
 .mtj.tmp/
-
-# Package Files #
 *.jar
 *.war
 *.nar
@@ -18,7 +19,156 @@
 *.zip
 *.tar.gz
 *.rar
-
-# virtual machine crash logs, see http://www.java.com/en/download/help/error_hotspot.xml
 hs_err_pid*
 replay_pid*
+
+# ------------------------------------------------------------
+# Java / Maven / Spring Boot Build Outputs
+# ------------------------------------------------------------
+target/
+build/
+out/
+logs/
+*.hprof
+# Preserve Maven Wrapper JAR when backend is initialized
+!.mvn/wrapper/maven-wrapper.jar
+
+# ------------------------------------------------------------
+# Frontend / Node.js / Vite / Playwright Outputs
+# ------------------------------------------------------------
+node_modules/
+dist/
+dist-ssr/
+.vite/
+coverage/
+.nyc_output/
+playwright-report/
+test-results/
+blob-report/
+playwright/.cache/
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+# Note: package-lock.json is intentionally NOT ignored.
+
+# ------------------------------------------------------------
+# Secrets, Environment Files & Local Credentials
+# ------------------------------------------------------------
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.crt
+*.csr
+secrets/
+local-secrets/
+application-local.yml
+application-local.yaml
+application-local.properties
+application-secret.yml
+application-secret.yaml
+application-secret.properties
+
+# ------------------------------------------------------------
+# Real School Data, Imports, Exports & Database Dumps
+# ------------------------------------------------------------
+data-private/
+school-data/
+raw-data/
+imports/
+uploads/
+exports/
+tmp-uploads/
+private-exports/
+*.xlsx
+*.xls
+*.xlsm
+*.ods
+*.csv
+*.tsv
+*.pdf
+*.dump
+*.backup
+*.bak
+*.sqlite
+*.sqlite3
+*.db
+# Database dumps / backups without touching Flyway migration SQL
+*.sql.gz
+*.sql.bak
+pgdata/
+postgres-data/
+docker-volumes/
+# Allow ONLY explicitly structured non-sensitive synthetic data fixtures
+!**/fixtures/synthetic/**/*.csv
+!**/fixtures/synthetic/**/*.tsv
+!**/fixtures/synthetic/**/*.xlsx
+!**/fixtures/synthetic/**/*.json
+!**/test-fixtures/synthetic/**/*.csv
+!**/test-fixtures/synthetic/**/*.tsv
+!**/test-fixtures/synthetic/**/*.xlsx
+!**/test-fixtures/synthetic/**/*.json
+# Re-deny any sensitive credential/secret filenames even inside synthetic dirs
+**/synthetic/**/.env
+**/synthetic/**/.env.*
+**/synthetic/**/*.pem
+**/synthetic/**/*.key
+**/synthetic/**/*.p12
+**/synthetic/**/*.pfx
+**/synthetic/**/*.jks
+**/synthetic/**/*.keystore
+**/synthetic/**/*secret*
+**/synthetic/**/*credential*
+
+# ------------------------------------------------------------
+# Private Learning Notes & Obsidian Vault (never commit)
+# ------------------------------------------------------------
+/notes/
+.obsidian/
+private/
+
+# ------------------------------------------------------------
+# IDEs, Editors & Local Machine Config
+# ------------------------------------------------------------
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+!.vscode/extensions.json
+.eclipse/
+.settings/
+.classpath
+.project
+.factorypath
+*.swp
+*.swo
+*~
+.local/
+*.local.json
+*.local.yml
+*.local.yaml
+
+# ------------------------------------------------------------
+# Operating System & Temporary Files
+# ------------------------------------------------------------
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+desktop.ini
+$RECYCLE.BIN/
+*.tmp
+*.temp
+tmp/

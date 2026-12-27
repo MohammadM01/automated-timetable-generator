@@ -1,0 +1,32 @@
+# EditorConfig — iSM Timetables
+# https://editorconfig.org
+
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+indent_size = 4
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{md,mdx}]
+indent_size = 2
+trim_trailing_whitespace = false
+
+[*.{ts,tsx,js,jsx,mjs,cjs,json,yml,yaml,css,html,svg}]
+indent_size = 2
+
+[*.sql]
+indent_size = 2
+
+[*.{bat,cmd}]
+end_of_line = crlf
+
+[Makefile]
+indent_style = tab
+
+[*.{ps1,psm1}]
+charset = utf-8
+end_of_line = crlf
