@@ -1,24 +1,26 @@
 # Authentication, Session & Membership API — iSM Timetables
 
-**Document Status:** `PROPOSED` (Phase 5 Design — Server-Side Sessions via Spring Session JDBC; **No JWTs**)  
+**Document Status:** `PARTIALLY IMPLEMENTED` (Phase 9 — `8` of `10` operations implemented & locally verified; password recovery/reset `2` ops deferred pending `OQ-017` email provider!)  
 **Base Path:** `/api/v1` | **OpenAPI:** [openapi.yaml](openapi.yaml)
 
 ---
 
 ## 1. Endpoint Summary (`10` Operations)
 
-| Method | Path | `operationId` | Auth | CSRF | Owning Service | DB Records | FR / AC |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `GET` | `/auth/csrf` | `getCsrfToken` | Anonymous | No | Spring Security `CsrfCookieFilter` | None | `AC-031` |
-| `POST` | `/auth/register` | `registerSchoolWithPrincipal` | Anonymous | **Yes** | `RegistrationService` | `users`, `schools`, `school_settings`, `school_memberships`, `teachers` | `FR-001`, `AC-001` |
-| `POST` | `/auth/login` | `login` | Anonymous | **Yes** | `AuthenticationService` | `users`, `school_memberships`, `spring_session`, `audit_events` | `FR-002`, `AC-031` |
-| `POST` | `/auth/logout` | `logout` | Authenticated | **Yes** | Spring Security logout handler | `spring_session`, `audit_events` | `FR-002`, `AC-031` |
-| `GET` | `/auth/me` | `getCurrentUser` | Authenticated | No | `CurrentUserProvider` + `TenantContextResolver` | `users`, `school_memberships`, `schools` | `FR-002`, `FR-005` |
-| `POST` | `/auth/password-recovery` | `requestPasswordRecovery` | Anonymous | **Yes** | `PasswordRecoveryService` | `password_reset_tokens` (hash only!) | `FR-003`, `AC-023` |
-| `POST` | `/auth/password-reset` | `confirmPasswordReset` | Anonymous | **Yes** | `PasswordRecoveryService` | `users`, `password_reset_tokens`, `spring_session` | `FR-003`, `AC-023` |
-| `GET` | `/schools/current/membership` | `getCurrentMembership` | `PRINCIPAL` | No | `SchoolMembershipService` | `school_memberships` | `FR-005`, `AC-001` |
-| `GET` | `/schools/current/sessions` | `listMySessions` | Authenticated | No | `SessionManagementService` | `spring_session` (projected refs!) | `FR-002` |
-| `DELETE` | `/schools/current/sessions/{sessionRef}` | `revokeMySession` | Authenticated | **Yes** | `SessionManagementService` | `spring_session`, `audit_events` | `FR-002`, `AC-031` |
+| Method | Path | `operationId` | Phase 9 Status | Auth | CSRF | Owning Service | DB Records | FR / AC |
+| --- | --- | --- | :---: | --- | --- | --- | --- | --- |
+| `GET` | `/auth/csrf` | `getCsrfToken` | `IMPLEMENTED` / `TESTED` | Anonymous | No | `AuthController` (raw cookie token!) | None | `AC-031` |
+| `POST` | `/auth/register` | `registerSchoolWithPrincipal` | `IMPLEMENTED` / `TESTED` | Anonymous | **Yes** | `RegistrationService` | `users`, `schools`, `school_settings`, `school_memberships`, `audit_events` | `FR-001`, `AC-001` |
+| `POST` | `/auth/login` | `login` | `IMPLEMENTED` / `TESTED` | Anonymous | **Yes** | `AuthenticationService` | `users`, `school_memberships`, `spring_session`, `audit_events` | `FR-002`, `AC-031` |
+| `POST` | `/auth/logout` | `logout` | `IMPLEMENTED` / `TESTED` | Authenticated | **Yes** | `AuthController` | `spring_session`, `audit_events` | `FR-002`, `AC-031` |
+| `GET` | `/auth/me` | `getCurrentUser` | `IMPLEMENTED` / `TESTED` | Authenticated | No | `CurrentUserProvider` + `TenantContextResolver` | `users`, `school_memberships`, `schools` | `FR-002`, `FR-005` |
+| `POST` | `/auth/password-recovery` | `requestPasswordRecovery` | `DEFERRED` (`OQ-017`) | Anonymous | **Yes** | Planned `PasswordRecoveryService` | `password_reset_tokens` (deferred) | `FR-003`, `AC-023` |
+| `POST` | `/auth/password-reset` | `confirmPasswordReset` | `DEFERRED` (`OQ-017`) | Anonymous | **Yes** | Planned `PasswordRecoveryService` | `users`, `password_reset_tokens`, `spring_session` | `FR-003`, `AC-023` |
+| `GET` | `/schools/current/membership` | `getCurrentMembership` | `IMPLEMENTED` / `TESTED` | `PRINCIPAL` | No | `SchoolAuthorizationService` | `school_memberships`, `schools` | `FR-005`, `AC-001` |
+| `GET` | `/schools/current/sessions` | `listMySessions` | `IMPLEMENTED` / `TESTED` | Authenticated | No | `SessionManagementService` | `spring_session` (projected `primary_id` refs!) | `FR-002` |
+| `DELETE` | `/schools/current/sessions/{sessionRef}` | `revokeMySession` | `IMPLEMENTED` / `TESTED` | Authenticated | **Yes** | `SessionManagementService` | `spring_session`, `audit_events` | `FR-002`, `AC-031` |
+
+> **Frontend Axios Authentication Sequence:** (1) `GET /api/v1/auth/csrf` (`withCredentials: true`) → stores `XSRF-TOKEN` cookie & returns matching raw `token`; (2) send `X-XSRF-TOKEN` on `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, and every `DELETE`/`POST`/`PUT`/`PATCH`; (3) register & login rotate **both** `JSESSIONID` (`HttpOnly`) and `XSRF-TOKEN` — Axios reads the refreshed `XSRF-TOKEN` cookie automatically; (4) on `403 CSRF_TOKEN_INVALID`, refresh `/auth/csrf` once and retry at most once.
 
 ---
 

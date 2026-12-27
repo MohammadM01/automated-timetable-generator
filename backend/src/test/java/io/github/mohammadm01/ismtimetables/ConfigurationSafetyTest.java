@@ -82,7 +82,7 @@ class ConfigurationSafetyTest {
 
         MvcResult result = mvc.perform(get("/test-only/fail"))
                 .andExpect(status().isInternalServerError())
-                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
+                .andExpect(jsonPath("$.errorCode").value("INTERNAL_ERROR"))
                 .andExpect(jsonPath("$.correlationId").isNotEmpty())
                 .andReturn();
 

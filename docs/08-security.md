@@ -1,6 +1,6 @@
 # Security Architecture Overview — iSM Timetables
 
-**Document Status:** `PROPOSED` (Phase 5 Design — **Zero Security Controls Implemented or Audited Yet**)  
+**Document Status:** `PARTIALLY IMPLEMENTED` (Phase 9 — identity auth, Spring Session JDBC `JSESSIONID`, Argon2id, SPA CSRF, bounded in-memory rate limiting, `TenantContext`, and append-only `audit_events` implemented & locally verified; RLS `OQ-016`, password recovery `OQ-017`, upload/export security, and remaining endpoints remain `PROPOSED`/`DEFERRED`. **Not independently security-certified or penetration-tested.**)  
 **Threat Frameworks:** STRIDE + OWASP Top 10 + OWASP API Security Top 10 (2023)
 
 ---
@@ -44,4 +44,4 @@
 - [Secrets & Configuration Management](security/secrets-and-configuration.md) — Dev/test/prod separation, fail-fast startup, redaction
 - [API & Security Test Plan](security/security-test-plan.md) — **`API-IT-001`–`042`** & **`SEC-IT-001`–`024`** (`66` planned tests)
 
-> **Honesty Disclaimer:** None of these controls are implemented or penetration-tested yet. iSM Timetables makes **no** claim of security certification or production readiness prior to implementation, automated testing, and external security review.
+> **Honesty Disclaimer:** Phase 9 implements and locally tests the identity/session/CSRF/tenant-context baseline only. Remaining modules, PostgreSQL RLS (`OQ-016`), and full production hardening are not yet implemented. iSM Timetables makes **no** claim of independent security certification or penetration-test completion.

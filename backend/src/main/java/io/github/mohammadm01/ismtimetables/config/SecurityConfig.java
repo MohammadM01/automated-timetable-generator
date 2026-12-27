@@ -1,8 +1,14 @@
 package io.github.mohammadm01.ismtimetables.config;
 
+import io.github.mohammadm01.ismtimetables.identity.application.AbsoluteSessionTimeoutFilter;
+import io.github.mohammadm01.ismtimetables.identity.infrastructure.AuthProperties;
+import io.github.mohammadm01.ismtimetables.identity.infrastructure.CsrfCookieFilter;
+import io.github.mohammadm01.ismtimetables.identity.infrastructure.SpaCsrfTokenRequestHandler;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import org.slf4j.MDC;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -15,55 +21,93 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
+import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
-import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
+import org.springframework.security.web.csrf.CsrfException;
+import org.springframework.security.web.csrf.CsrfTokenRepository;
 
 /**
- * Deny-by-default Spring Security foundation.
+ * Deny-by-default Spring Security configuration for server-side Spring Session JDBC
+ * authentication and SPA-compatible CSRF protection.
  * <p>
- * Full authentication, login/logout endpoints, and Spring Session JDBC persistence
- * (explicitly using cookie name {@code JSESSIONID} per security documentation) belong
- * to a later phase. This foundation permits only {@code GET /actuator/health}, keeps
- * CSRF enabled, avoids generated startup passwords, and provisions zero fake users.
+ * Explicitly permits only {@code GET /actuator/health}, {@code GET /api/v1/auth/csrf},
+ * {@code POST /api/v1/auth/register}, and {@code POST /api/v1/auth/login} (the latter two
+ * still strictly require valid CSRF tokens!).
  */
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    CsrfTokenRepository csrfTokenRepository(AuthProperties props) {
+        CookieCsrfTokenRepository repo = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        repo.setCookieCustomizer(cookie -> cookie
+                .path("/")
+                .sameSite("Lax")
+                .secure(props.cookieSecure()));
+        return repo;
+    }
+
+    @Bean
+    SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            CsrfTokenRepository csrfTokenRepository,
+            SecurityContextRepository securityContextRepository,
+            AuthProperties authProperties,
+            Clock clock
+    ) throws Exception {
         http
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login").permitAll()
                         .anyRequest().authenticated()
                 )
                 .csrf(csrf -> csrf
-                        .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
-                        .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
+                        .csrfTokenRepository(csrfTokenRepository)
+                        .csrfTokenRequestHandler(new SpaCsrfTokenRequestHandler())
+                )
+                .securityContext(context -> context
+                        .securityContextRepository(securityContextRepository)
+                        .requireExplicitSave(true)
                 )
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
                         .sessionFixation(fixation -> fixation.changeSessionId())
                 )
+                .addFilterBefore(
+                        new AbsoluteSessionTimeoutFilter(authProperties, clock),
+                        SecurityContextHolderFilter.class
+                )
+                .addFilterAfter(new CsrfCookieFilter(), BasicAuthenticationFilter.class)
                 .formLogin(form -> form.disable())
                 .httpBasic(basic -> basic.disable())
+                .logout(logout -> logout.disable())
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint((request, response, authException) ->
                                 writeProblemJson(
+                                        request,
                                         response,
                                         HttpStatus.UNAUTHORIZED,
                                         "Authentication required",
-                                        "Authentication is required to access this resource.",
-                                        "AUTH_REQUIRED"
+                                        "Please sign in to continue.",
+                                        "AUTHENTICATION_REQUIRED"
                                 ))
-                        .accessDeniedHandler((request, response, accessDeniedException) ->
-                                writeProblemJson(
-                                        response,
-                                        HttpStatus.FORBIDDEN,
-                                        "Access denied",
-                                        "You do not have permission to perform this request.",
-                                        "ACCESS_DENIED"
-                                ))
+                        .accessDeniedHandler((request, response, accessDeniedException) -> {
+                            boolean isCsrf = accessDeniedException instanceof CsrfException;
+                            writeProblemJson(
+                                    request,
+                                    response,
+                                    HttpStatus.FORBIDDEN,
+                                    isCsrf ? "Security verification failed" : "Access denied",
+                                    isCsrf
+                                            ? "Security verification failed. Refresh and try again."
+                                            : "You do not have permission to perform this action.",
+                                    isCsrf ? "CSRF_TOKEN_INVALID" : "ACCESS_DENIED"
+                            );
+                        })
                 );
 
         return http.build();
@@ -71,30 +115,36 @@ public class SecurityConfig {
 
     /**
      * Suppresses Spring Security's auto-generated default user password at startup
-     * without introducing any hardcoded credentials or fake accounts.
+     * without introducing hardcoded credentials or fake accounts. Authentication runs
+     * explicitly through {@code AuthenticationService} using PostgreSQL + Argon2id.
      */
     @Bean
     UserDetailsService noOpUserDetailsService() {
         return username -> {
-            throw new UsernameNotFoundException("User authentication is not implemented in foundation phase");
+            throw new UsernameNotFoundException("Use /api/v1/auth/login JSON authentication");
         };
     }
 
     private static void writeProblemJson(
+            HttpServletRequest request,
             HttpServletResponse response,
             HttpStatus status,
             String title,
             String detail,
-            String code
+            String errorCode
     ) throws IOException {
         String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
-        String corrJson = correlationId != null ? ",\"correlationId\":\"" + escapeJson(correlationId) + "\"" : "";
-        String body = "{\"type\":\"urn:ism-timetables:error:" + code.toLowerCase()
+        String corrJson = correlationId != null ? escapeJson(correlationId) : "";
+        String instance = request.getRequestURI() != null ? escapeJson(request.getRequestURI()) : "";
+        String body = "{\"type\":\"https://ism-timetables.example/errors/"
+                + errorCode.toLowerCase().replace('_', '-')
                 + "\",\"title\":\"" + escapeJson(title)
                 + "\",\"status\":" + status.value()
                 + ",\"detail\":\"" + escapeJson(detail)
-                + "\",\"code\":\"" + escapeJson(code) + "\""
-                + corrJson + "}";
+                + "\",\"instance\":\"" + instance
+                + "\",\"errorCode\":\"" + escapeJson(errorCode)
+                + "\",\"correlationId\":\"" + corrJson
+                + "\"}";
 
         response.setStatus(status.value());
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());

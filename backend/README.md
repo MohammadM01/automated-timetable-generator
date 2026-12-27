@@ -2,7 +2,7 @@
 
 Spring Boot foundation module for **iSM Timetables** (Modular Monolith, Java 21 LTS, PostgreSQL, Flyway, Spring Security).
 
-> **Status:** Foundation phase only. Business modules (`identity`, `schoolconfig`, `generation`, `scheduler`, `timetable`, `reporting`, `audit`) contain `package-info.java` boundary markers only. No business tables, authentication endpoints, or scheduling engine code are implemented in this backend yet.
+> **Status:** Phase 9 identity, school onboarding, authentication, session management, and tenant isolation implemented and locally verified. Deferred modules (`schoolconfig` full domain, `generation`, `scheduler`, `timetable`, `reporting`) remain planned/proposed.
 
 ## Prerequisites
 
@@ -85,14 +85,21 @@ Future integration settings (email, billing, OR-Tools solver tuning) remain inte
 - Flyway connects using the dedicated **migration/schema owner role** (`DB_MIGRATOR_USER`), separate from the restricted runtime role (`DB_APP_USER`).
 - `spring.flyway.clean-disabled=true` prevents accidental database wipes.
 - Never edit or delete a migration once applied to a shared environment — always add a new forward migration (`V2__...`, `V3__...`).
-- `V1__foundation_schema.sql` establishes the dedicated `ism_app` schema and least-privilege DML defaults only. Business schema tables start at `V2+`.
+- `V1__foundation_schema.sql` establishes the dedicated `ism_app` schema and least-privilege DML defaults.
+- `V2__identity_and_tenancy.sql` creates `users`, `schools`, `school_settings`, `school_memberships`, and append-only `audit_events` with explicit privilege tightening (no runtime `DELETE` on identity tables; `SELECT, INSERT` only on `audit_events`).
+- `V3__spring_session_jdbc.sql` creates `spring_session` and `spring_session_attributes` matching `spring-session-jdbc:4.2.0`.
+- Remaining business schema tables start at `V4+`.
 
 ## Module Layout
 
 Base package: `io.github.mohammadm01.ismtimetables`
 
-- `config/` — `AppProperties`, `ClockConfig`, `CorrelationIdFilter`, `GlobalExceptionHandler` (RFC 9457), `SecurityConfig` (deny-by-default), `DatabaseStartupDiagnostics`.
-- `identity/`, `schoolconfig/`, `generation/`, `scheduler/`, `timetable/`, `reporting/`, `audit/`, `shared/` — approved modular boundaries documented via `package-info.java`.
+- `config/` — `AppProperties`, `ClockConfig`, `CorrelationIdFilter`, `GlobalExceptionHandler` (RFC 9457 aligned with OpenAPI `errorCode` / `fieldErrors`), `SecurityConfig` (deny-by-default + SPA CSRF), `DatabaseStartupDiagnostics`.
+- `identity/` — `api/` (`AuthController`, `CurrentSchoolController`, `AuthDtos`), `application/` (`RegistrationService`, `AuthenticationService`, `CurrentUserProvider`, `TenantContextResolver`, `SchoolAuthorizationService`, `SessionManagementService`, `AbsoluteSessionTimeoutFilter`, `EmailNormalizer`), `domain/`, `infrastructure/` (`AuthProperties`, `PasswordConfig` Argon2id, `SessionConfig` `JSESSIONID`, `SpaCsrfTokenRequestHandler`, `CsrfCookieFilter`, `AuthRateLimiter`), `persistence/`.
+- `schoolconfig/` — minimal onboarding write seam (`SchoolOnboardingPort` + package-private repositories for `schools`/`school_settings`).
+- `audit/` — append-only `AuditService` (`MANDATORY` + `REQUIRES_NEW` independent denial logging) + `AuditEventEntity`.
+- `shared/error/` — typed `ApiException`.
+- `generation/`, `scheduler/`, `timetable/`, `reporting/` — boundary markers (`package-info.java`) only.
 - Architectural rules are enforced in `ArchitectureRulesTest` (ArchUnit).
 
 ## Troubleshooting

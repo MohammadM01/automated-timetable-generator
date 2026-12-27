@@ -1,6 +1,6 @@
 # REST API Contracts Overview — iSM Timetables
 
-**Document Status:** `PROPOSED` (Phase 5 Design — Zero Backend Endpoints Implemented Yet)  
+**Document Status:** `PARTIALLY IMPLEMENTED` (Phase 9 — `8` of `80` V1.0 operations implemented & locally verified under `/api/v1/auth/*` and `/api/v1/schools/current/*`; remaining `72` ops remain `PROPOSED`/`DEFERRED`)  
 **Contract Version:** `1.0.0-draft` (OpenAPI `3.1.1`)  
 **Base Path:** `/api/v1` (relative same-origin server URL)  
 **Verified Baseline:** `72` FR (`51` Initial / `14` Advanced / `7` Future), `20` NFR, `23` BR, `20` CON-H, `10` CON-S, `40` AC, `15` EC, `20` OQ, `33` Core Tables (+ `2` Spring Session JDBC), `7` Backend Modules (`identity`, `schoolconfig`, `generation`, `scheduler`, `timetable`, `reporting`, `audit`).

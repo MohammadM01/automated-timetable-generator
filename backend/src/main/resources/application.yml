@@ -43,9 +43,17 @@ spring:
       appSchema: ${DB_SCHEMA:ism_app}
       appRuntimeRole: ${DB_APP_USER}
 
+  session:
+    store-type: jdbc
+    timeout: ${SESSION_IDLE_TIMEOUT:30m}
+    jdbc:
+      initialize-schema: never
+      table-name: ${DB_SCHEMA:ism_app}.SPRING_SESSION
+      cleanup-cron: "0 * * * * *"
+
   mvc:
     problemdetails:
-      enabled: true
+      enabled: false
 
 server:
   port: ${SERVER_PORT:8080}
@@ -79,6 +87,27 @@ ism:
   app:
     environment: ${ISM_ENVIRONMENT}
     database-schema: ${DB_SCHEMA:ism_app}
+  security:
+    cookie-secure: ${COOKIE_SECURE:false}
+    trust-forwarded-headers: ${TRUST_FORWARDED_HEADERS:false}
+    session-idle-timeout: ${SESSION_IDLE_TIMEOUT:30m}
+    session-absolute-timeout: ${SESSION_ABSOLUTE_TIMEOUT:12h}
+    argon2:
+      salt-length: 16
+      hash-length: 32
+      parallelism: 1
+      memory-kib: 19456
+      iterations: 2
+    rate-limit:
+      login-per-email-ip-capacity: ${RATE_LIMIT_LOGIN_EMAIL_IP:5}
+      login-per-email-ip-refill-period: 1m
+      login-per-ip-capacity: ${RATE_LIMIT_LOGIN_IP:20}
+      login-per-ip-refill-period: 1m
+      register-per-ip-capacity: ${RATE_LIMIT_REGISTER_IP:5}
+      register-per-ip-refill-period: 1h
+      csrf-per-ip-capacity: ${RATE_LIMIT_CSRF_IP:60}
+      csrf-per-ip-refill-period: 1m
+      max-buckets: ${RATE_LIMIT_MAX_BUCKETS:10000}
 
 logging:
   pattern:

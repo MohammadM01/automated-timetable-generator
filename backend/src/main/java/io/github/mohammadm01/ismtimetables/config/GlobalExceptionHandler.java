@@ -1,63 +1,132 @@
 package io.github.mohammadm01.ismtimetables.config;
 
+import io.github.mohammadm01.ismtimetables.shared.error.ApiException;
+import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
- * Minimal RFC 9457 ProblemDetail exception handler for the backend foundation.
- * Ensures unexpected failures never expose stack traces, SQL, or secrets.
+ * RFC 9457 Problem Details exception handler aligned strictly with {@code docs/api/openapi.yaml}
+ * and {@code docs/api/error-catalog.md} ({@code errorCode}, {@code correlationId}, {@code instance},
+ * {@code fieldErrors}, {@code 422} for validation, {@code 400} for malformed input).
+ * Never exposes stack traces, SQL, constraint names, or credentials.
  */
+@Order(Ordered.HIGHEST_PRECEDENCE)
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    @ExceptionHandler(ApiException.class)
+    ResponseEntity<ProblemDetail> handleApiException(ApiException ex, HttpServletRequest request) {
+        ProblemDetail problem = createProblem(
+                ex.status(),
+                ex.status().getReasonPhrase(),
+                ex.getMessage(),
+                ex.errorCode(),
+                request
+        );
+        if (!ex.fieldErrors().isEmpty()) {
+            problem.setProperty("fieldErrors", ex.fieldErrors());
+        }
+        ResponseEntity.BodyBuilder builder = ResponseEntity.status(ex.status());
+        if (ex.retryAfterSeconds() != null) {
+            builder.header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.retryAfterSeconds()));
+        }
+        return builder.body(problem);
+    }
+
     @ExceptionHandler(NoResourceFoundException.class)
-    ProblemDetail handleNotFound(NoResourceFoundException ex) {
+    ProblemDetail handleNotFound(NoResourceFoundException ex, HttpServletRequest request) {
         return createProblem(
                 HttpStatus.NOT_FOUND,
-                "Resource not found",
-                "The requested resource does not exist.",
-                "RESOURCE_NOT_FOUND"
+                "Not found",
+                "The requested resource was not found.",
+                "RESOURCE_NOT_FOUND",
+                request
+        );
+    }
+
+    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
+    ProblemDetail handleMalformed(Exception ex, HttpServletRequest request) {
+        return createProblem(
+                HttpStatus.BAD_REQUEST,
+                "Malformed request",
+                "The request could not be read. Check your inputs.",
+                "MALFORMED_REQUEST",
+                request
         );
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    ProblemDetail handleValidation(MethodArgumentNotValidException ex) {
-        return createProblem(
-                HttpStatus.BAD_REQUEST,
+    ProblemDetail handleValidation(MethodArgumentNotValidException ex, HttpServletRequest request) {
+        List<ApiException.FieldViolation> fieldErrors = ex.getBindingResult().getFieldErrors().stream()
+                .map(GlobalExceptionHandler::toFieldViolation)
+                .toList();
+        ProblemDetail problem = createProblem(
+                HttpStatus.UNPROCESSABLE_ENTITY,
                 "Validation failed",
-                "The request contains invalid input fields.",
-                "VALIDATION_FAILED"
+                "One or more fields are invalid.",
+                "VALIDATION_FAILED",
+                request
         );
+        problem.setProperty("fieldErrors", fieldErrors);
+        return problem;
     }
 
     @ExceptionHandler(Exception.class)
-    ProblemDetail handleUnexpected(Exception ex) {
+    ProblemDetail handleUnexpected(Exception ex, HttpServletRequest request) {
         String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
         log.error("Unhandled request failure [correlationId={}, exceptionType={}]",
                 correlationId, ex.getClass().getSimpleName());
         return createProblem(
                 HttpStatus.INTERNAL_SERVER_ERROR,
                 "Internal server error",
-                "An unexpected error occurred. Reference the correlation ID when reporting this issue.",
-                "INTERNAL_ERROR"
+                "Something went wrong on our side. Share the reference ID if the issue persists.",
+                "INTERNAL_ERROR",
+                request
         );
     }
 
-    static ProblemDetail createProblem(HttpStatus status, String title, String detail, String code) {
+    private static ApiException.FieldViolation toFieldViolation(FieldError err) {
+        return new ApiException.FieldViolation(
+                err.getField(),
+                err.getCode() != null ? err.getCode() : "INVALID",
+                err.getDefaultMessage() != null ? err.getDefaultMessage() : "Invalid value."
+        );
+    }
+
+    static ProblemDetail createProblem(
+            HttpStatus status,
+            String title,
+            String detail,
+            String errorCode,
+            HttpServletRequest request
+    ) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
-        problem.setType(URI.create("urn:ism-timetables:error:" + code.toLowerCase()));
+        problem.setType(URI.create("https://ism-timetables.example/errors/"
+                + errorCode.toLowerCase().replace('_', '-')));
         problem.setTitle(title);
-        problem.setProperty("code", code);
+        if (request != null && request.getRequestURI() != null) {
+            problem.setInstance(URI.create(request.getRequestURI()));
+        }
+        problem.setProperty("errorCode", errorCode);
         String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
         if (correlationId != null) {
             problem.setProperty("correlationId", correlationId);

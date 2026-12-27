@@ -154,13 +154,13 @@ class BackendFoundationIntegrationTest {
         }
     }
 
-    // Check #4: Flyway executes on a newly created database
+    // Check #4: Flyway executes V1 through V3 on a newly created database
     @Test
     void flywayExecutedFoundationMigrationOnFreshDatabase() {
         MigrationInfo current = flyway.info().current();
         assertThat(current).isNotNull();
-        assertThat(current.getVersion().getVersion()).isEqualTo("1");
-        assertThat(current.getDescription()).isEqualTo("foundation schema");
+        assertThat(current.getVersion().getVersion()).isEqualTo("3");
+        assertThat(current.getDescription()).isEqualTo("spring session jdbc");
         assertThat(current.getState().isApplied()).isTrue();
         assertThat(current.getChecksum()).isNotNull();
     }
@@ -203,22 +203,34 @@ class BackendFoundationIntegrationTest {
         assertThat(countSchemaHistoryRowsAsMigrator()).isEqualTo(beforeCount);
     }
 
-    // Check #8: Hibernate does not automatically create application tables
+    // Check #8: Hibernate does not automatically create unmigrated tables (exact Flyway V1-V3 table set)
     @Test
     void hibernateDoesNotAutoCreateApplicationTables() throws SQLException {
+        java.util.List<String> tables = new java.util.ArrayList<>();
         try (Connection conn = openMigratorConnection();
              PreparedStatement ps = conn.prepareStatement("""
                      SELECT table_name
                      FROM information_schema.tables
                      WHERE table_schema = ? AND table_type = 'BASE TABLE'
+                     ORDER BY table_name
                      """)) {
             ps.setString(1, TEST_SCHEMA);
             try (ResultSet rs = ps.executeQuery()) {
-                assertThat(rs.next()).isTrue();
-                assertThat(rs.getString("table_name")).isEqualTo("flyway_schema_history");
-                assertThat(rs.next()).isFalse();
+                while (rs.next()) {
+                    tables.add(rs.getString("table_name"));
+                }
             }
         }
+        assertThat(tables).containsExactlyInAnyOrder(
+                "flyway_schema_history",
+                "users",
+                "schools",
+                "school_settings",
+                "school_memberships",
+                "audit_events",
+                "spring_session",
+                "spring_session_attributes"
+        );
     }
 
     // Check #9 & #10: Runtime role has USAGE but cannot perform unauthorized DDL
@@ -305,7 +317,7 @@ class BackendFoundationIntegrationTest {
                 .andExpect(header().exists(CorrelationIdFilter.HEADER_NAME))
                 .andExpect(result -> assertThat(result.getResponse().getContentType())
                         .startsWith(MediaType.APPLICATION_PROBLEM_JSON_VALUE))
-                .andExpect(jsonPath("$.code").value("AUTH_REQUIRED"))
+                .andExpect(jsonPath("$.errorCode").value("AUTHENTICATION_REQUIRED"))
                 .andExpect(jsonPath("$.correlationId").isNotEmpty());
     }
 
@@ -315,7 +327,7 @@ class BackendFoundationIntegrationTest {
         mockMvc.perform(post("/test-only/protected-action")
                         .with(user("test-principal")))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+                .andExpect(jsonPath("$.errorCode").value("CSRF_TOKEN_INVALID"));
 
         mockMvc.perform(post("/test-only/protected-action")
                         .with(user("test-principal"))

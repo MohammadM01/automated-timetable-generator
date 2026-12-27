@@ -12,6 +12,8 @@ server:
 ism:
   app:
     environment: production
+  security:
+    cookie-secure: true
 
 logging:
   level:

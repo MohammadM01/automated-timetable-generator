@@ -10,6 +10,27 @@ ism:
   app:
     environment: test
     database-schema: ism_app
+  security:
+    cookie-secure: false
+    trust-forwarded-headers: false
+    session-idle-timeout: 30m
+    session-absolute-timeout: 12h
+    argon2:
+      salt-length: 16
+      hash-length: 32
+      parallelism: 1
+      memory-kib: 19456
+      iterations: 2
+    rate-limit:
+      login-per-email-ip-capacity: 50
+      login-per-email-ip-refill-period: 1m
+      login-per-ip-capacity: 200
+      login-per-ip-refill-period: 1m
+      register-per-ip-capacity: 100
+      register-per-ip-refill-period: 1m
+      csrf-per-ip-capacity: 500
+      csrf-per-ip-refill-period: 1m
+      max-buckets: 1000
 
 logging:
   level:
