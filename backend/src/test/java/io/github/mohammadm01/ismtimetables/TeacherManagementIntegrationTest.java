@@ -539,4 +539,293 @@ class TeacherManagementIntegrationTest {
                     .satisfies(ex -> assertThat(((SQLException) ex).getSQLState()).isEqualTo("23514"));
         }
     }
+
+    @Test
+    void phase11CarryForwardConcurrencyNoOpRollbackYearIsolationAndFeasibility() throws Exception {
+        AuthSession a = register("CarryForward School A");
+        String year1 = createAndActivateYear(a, "2027-2028", "2027-06-01", "2028-04-30");
+        MvcResult y2Res = mockMvc.perform(post("/api/v1/academic-years")
+                        .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "label", "2028-2029", "startDate", "2028-06-01", "endDate", "2029-04-30"))))
+                .andExpect(status().isCreated()).andReturn();
+        String year2 = objectMapper.readTree(y2Res.getResponse().getContentAsString()).get("id").asText();
+
+        JsonNode cal1 = save50PeriodCalendar(a, year1);
+        List<Map<String, Object>> days2 = new ArrayList<>();
+        for (int dow : List.of(1, 2, 3, 4, 6)) {
+            days2.add(buildDay(dow, 9, true));
+        }
+        days2.add(buildDay(5, 5, false));
+        days2.add(Map.of("dayOfWeek", 7, "isWorkingDay", false, "slots", List.of()));
+        MvcResult cal2Res = mockMvc.perform(put("/api/v1/academic-years/" + year2 + "/calendar")
+                        .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
+                        .header(HttpHeaders.IF_MATCH, "\"cal-r0\"")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("days", days2))))
+                .andExpect(status().isOk()).andReturn();
+        JsonNode cal2 = objectMapper.readTree(cal2Res.getResponse().getContentAsString());
+
+        String tId = createTeacher(a, "Carry Forward Teacher", "CF-01", "FULL_TIME");
+        String y1MonP1 = cal1.get("days").get(0).get("slots").get(1).get("id").asText();
+        String y2MonP1 = cal2.get("days").get(0).get("slots").get(1).get("id").asText();
+
+        // 6. Principal disable -> re-enable preserves same teacherId & restores capacity
+        String pEnable = "{\"teachingEnabled\":true,\"workloadPolicy\":{\"teachingEnabled\":true,\"maxDailyPeriods\":2,\"maxWeeklyPeriods\":7,\"maxConsecutivePeriods\":1}}";
+        String pDisable = "{\"teachingEnabled\":false,\"workloadPolicy\":{\"teachingEnabled\":false,\"maxDailyPeriods\":0,\"maxWeeklyPeriods\":0}}";
+        MvcResult pe1 = mockMvc.perform(put("/api/v1/academic-years/" + year1 + "/principal-profile")
+                        .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
+                        .contentType(MediaType.APPLICATION_JSON).content(pEnable))
+                .andExpect(status().isOk()).andReturn();
+        String principalTeacherId = objectMapper.readTree(pe1.getResponse().getContentAsString()).get("teacherId").asText();
+        mockMvc.perform(put("/api/v1/academic-years/" + year1 + "/principal-profile")
+                        .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
+                        .contentType(MediaType.APPLICATION_JSON).content(pDisable))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.effectiveWeeklyUpperBound").value(0));
+        mockMvc.perform(put("/api/v1/academic-years/" + year1 + "/principal-profile")
+                        .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
+                        .contentType(MediaType.APPLICATION_JSON).content(pEnable))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.teacherId").value(principalTeacherId))
+                .andExpect(jsonPath("$.effectiveWeeklyUpperBound").value(7));
+
+        // 7. Availability isolation between year1 and year2
+        mockMvc.perform(put("/api/v1/academic-years/" + year1 + "/teachers/" + tId + "/availability")
+                        .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
+                        .header(HttpHeaders.IF_MATCH, "\"avail-r0-c1\"")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"unavailableDays\":[],\"preferences\":[{\"timeSlotId\":\"" + y1MonP1 + "\",\"preferenceType\":\"UNAVAILABLE\"}]}"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ETAG, "\"avail-r1-c1\""));
+        mockMvc.perform(get("/api/v1/academic-years/" + year2 + "/teachers/" + tId + "/availability")
+                        .cookie(a.jsession()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.preferences").isEmpty());
+        mockMvc.perform(put("/api/v1/academic-years/" + year2 + "/teachers/" + tId + "/availability")
+                        .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
+                        .header(HttpHeaders.IF_MATCH, "\"avail-r1-c1\"")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"unavailableDays\":[{\"dayOfWeek\":6,\"preferenceType\":\"UNAVAILABLE\"}],\"preferences\":[{\"timeSlotId\":\"" + y2MonP1 + "\",\"preferenceType\":\"PREFERRED\"}]}"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ETAG, "\"avail-r2-c1\""));
+        // Year 1 still has its exact slot UNAVAILABLE and zero unavailableDays!
+        mockMvc.perform(get("/api/v1/academic-years/" + year1 + "/teachers/" + tId + "/availability")
+                        .cookie(a.jsession()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.unavailableDays").isEmpty())
+                .andExpect(jsonPath("$.preferences[0].timeSlotId").value(y1MonP1));
+
+        // 10. Initial workload policy + no-op updates preserve revisions & audit count
+        String wpBody = "{\"teachingEnabled\":true,\"maxDailyPeriods\":6,\"maxWeeklyPeriods\":33,\"exactWeeklyTarget\":33}";
+        MvcResult wpInit = mockMvc.perform(put("/api/v1/academic-years/" + year1 + "/teachers/" + tId + "/workload-policy")
+                        .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
+                        .contentType(MediaType.APPLICATION_JSON).content(wpBody))
+                .andExpect(status().isOk()).andReturn();
+        String wpEtag = wpInit.getResponse().getHeader(HttpHeaders.ETAG);
+        long revBeforeNoOp = objectMapper.readTree(wpInit.getResponse().getContentAsString()).get("schedulingConfigRevision").asLong();
+        long auditsBeforeNoOp = countAuditEvents(a.schoolId());
+
+        mockMvc.perform(put("/api/v1/academic-years/" + year1 + "/teachers/" + tId + "/workload-policy")
+                        .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
+                        .header(HttpHeaders.IF_MATCH, wpEtag)
+                        .contentType(MediaType.APPLICATION_JSON).content(wpBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.schedulingConfigRevision").value(revBeforeNoOp));
+        mockMvc.perform(put("/api/v1/academic-years/" + year1 + "/teachers/" + tId + "/availability")
+                        .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
+                        .header(HttpHeaders.IF_MATCH, "\"avail-r2-c1\"")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"unavailableDays\":[],\"preferences\":[{\"timeSlotId\":\"" + y1MonP1 + "\",\"preferenceType\":\"UNAVAILABLE\"}]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.availabilityRevision").value(2))
+                .andExpect(jsonPath("$.schedulingConfigRevision").value(revBeforeNoOp));
+        String tEtag = mockMvc.perform(get("/api/v1/teachers/" + tId).cookie(a.jsession()))
+                .andExpect(status().isOk()).andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+        mockMvc.perform(patch("/api/v1/teachers/" + tId)
+                        .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
+                        .header(HttpHeaders.IF_MATCH, tEtag)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"displayName\":\"Carry Forward Teacher\"}"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ETAG, tEtag));
+        assertThat(countAuditEvents(a.schoolId())).isEqualTo(auditsBeforeNoOp);
+
+        // 5. Failed mutations leave revisions & audit count untouched
+        mockMvc.perform(put("/api/v1/academic-years/" + year1 + "/teachers/" + tId + "/workload-policy")
+                        .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
+                        .header(HttpHeaders.IF_MATCH, wpEtag)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"teachingEnabled\":true,\"maxDailyPeriods\":6,\"maxWeeklyPeriods\":33,\"exactWeeklyTarget\":40}"))
+                .andExpect(status().isUnprocessableEntity());
+        mockMvc.perform(put("/api/v1/academic-years/" + year1 + "/teachers/" + tId + "/workload-policy")
+                        .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
+                        .header(HttpHeaders.IF_MATCH, "\"workload-v999\"")
+                        .contentType(MediaType.APPLICATION_JSON).content(wpBody))
+                .andExpect(status().isPreconditionFailed());
+        assertThat(getSchoolRevision(a.schoolId())).isEqualTo(revBeforeNoOp);
+        assertThat(countAuditEvents(a.schoolId())).isEqualTo(auditsBeforeNoOp);
+
+        // 2. Concurrent workload updates using the same ETag -> strictly [200, 412]
+        List<Integer> wpStatuses = runTwoConcurrent(
+                () -> mockMvc.perform(put("/api/v1/academic-years/" + year1 + "/teachers/" + tId + "/workload-policy")
+                                .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
+                                .header(HttpHeaders.IF_MATCH, wpEtag)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"teachingEnabled\":true,\"maxDailyPeriods\":6,\"maxWeeklyPeriods\":34,\"exactWeeklyTarget\":33}"))
+                        .andReturn().getResponse().getStatus(),
+                () -> mockMvc.perform(put("/api/v1/academic-years/" + year1 + "/teachers/" + tId + "/workload-policy")
+                                .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
+                                .header(HttpHeaders.IF_MATCH, wpEtag)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"teachingEnabled\":true,\"maxDailyPeriods\":6,\"maxWeeklyPeriods\":35,\"exactWeeklyTarget\":33}"))
+                        .andReturn().getResponse().getStatus()
+        );
+        assertThat(wpStatuses).containsExactlyInAnyOrder(200, 412);
+
+        // 3. Concurrent availability replacement using the same ETag -> strictly [200, 412]
+        List<Integer> avStatuses = runTwoConcurrent(
+                () -> mockMvc.perform(put("/api/v1/academic-years/" + year1 + "/teachers/" + tId + "/availability")
+                                .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
+                                .header(HttpHeaders.IF_MATCH, "\"avail-r2-c1\"")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"unavailableDays\":[{\"dayOfWeek\":6,\"preferenceType\":\"UNAVAILABLE\"}],\"preferences\":[]}"))
+                        .andReturn().getResponse().getStatus(),
+                () -> mockMvc.perform(put("/api/v1/academic-years/" + year1 + "/teachers/" + tId + "/availability")
+                                .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
+                                .header(HttpHeaders.IF_MATCH, "\"avail-r2-c1\"")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"unavailableDays\":[{\"dayOfWeek\":5,\"preferenceType\":\"UNAVAILABLE\"}],\"preferences\":[]}"))
+                        .andReturn().getResponse().getStatus()
+        );
+        assertThat(avStatuses).containsExactlyInAnyOrder(200, 412);
+
+        // 9. Exact target becoming impossible after availability change -> flagged honestly in summary & config-status!
+        // Force Saturday whole-day block -> max 5 days left (Mon-Thu 6*4=24, Fri 5 -> 29 < exact 33!)
+        String curAvEtag = mockMvc.perform(get("/api/v1/academic-years/" + year1 + "/teachers/" + tId + "/availability")
+                        .cookie(a.jsession()))
+                .andExpect(status().isOk()).andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+        mockMvc.perform(put("/api/v1/academic-years/" + year1 + "/teachers/" + tId + "/availability")
+                        .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
+                        .header(HttpHeaders.IF_MATCH, curAvEtag)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"unavailableDays\":[{\"dayOfWeek\":6,\"preferenceType\":\"UNAVAILABLE\"}],\"preferences\":[]}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/academic-years/" + year1 + "/teachers/" + tId + "/workload-summary")
+                        .cookie(a.jsession()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.effectiveWeeklyUpperBound").value(29))
+                .andExpect(jsonPath("$.overloaded").value(true))
+                .andExpect(jsonPath("$.diagnostics[?(@.code=='EXACT_TARGET_EXCEEDS_CAPACITY')].blocking").value(true));
+        mockMvc.perform(get("/api/v1/school/config-status").cookie(a.jsession()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.category=='WORKLOAD_FEASIBILITY')].status").value("INVALID"));
+
+        // 4. Calendar modification racing against teacher availability update (serialized by schools->academic_years locks)
+        String freshAvEtag = mockMvc.perform(get("/api/v1/academic-years/" + year1 + "/teachers/" + tId + "/availability")
+                        .cookie(a.jsession()))
+                .andExpect(status().isOk()).andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+        List<Map<String, Object>> calAddSun = copyDaysFromJson(cal1);
+        for (int i = 0; i < calAddSun.size(); i++) {
+            Map<String, Object> d = calAddSun.get(i);
+            if (((Integer) d.get("dayOfWeek")) == 7) {
+                calAddSun.set(i, Map.of("dayOfWeek", 7, "isWorkingDay", true, "slots",
+                        List.of(slot(1, "TEACHING", "S1", "09:00", "09:40"))));
+            }
+        }
+        List<Integer> raceStatuses = runTwoConcurrent(
+                () -> mockMvc.perform(put("/api/v1/academic-years/" + year1 + "/calendar")
+                                .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
+                                .header(HttpHeaders.IF_MATCH, "\"cal-r1\"")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(Map.of("days", calAddSun))))
+                        .andReturn().getResponse().getStatus(),
+                () -> mockMvc.perform(put("/api/v1/academic-years/" + year1 + "/teachers/" + tId + "/availability")
+                                .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
+                                .header(HttpHeaders.IF_MATCH, freshAvEtag)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"unavailableDays\":[{\"dayOfWeek\":6,\"preferenceType\":\"UNAVAILABLE\"},{\"dayOfWeek\":4,\"preferenceType\":\"UNAVAILABLE\"}],\"preferences\":[]}"))
+                        .andReturn().getResponse().getStatus()
+        );
+        // Either both commit (avail won first -> cal doesn't delete referenced slots -> 200,200)
+        // or cal won first -> calRev bumped -> avail rejected as stale (200,412). Never 500!
+        assertThat(raceStatuses).contains(200);
+        assertThat(raceStatuses).allMatch(st -> st == 200 || st == 412);
+
+        // 8. Calendar change directly alters previously configured teacher capacity (Sunday added -> +1 -> 30!)
+        mockMvc.perform(get("/api/v1/academic-years/" + year1 + "/teachers/" + tId + "/workload-summary")
+                        .cookie(a.jsession()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.effectiveWeeklyUpperBound").value(
+                        raceStatuses.equals(List.of(200, 200)) ? 24 : 30));
+    }
+
+    @FunctionalInterface
+    private interface ThrowingIntSupplier {
+        int get() throws Exception;
+    }
+
+    private List<Integer> runTwoConcurrent(ThrowingIntSupplier task1, ThrowingIntSupplier task2) throws Exception {
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch go = new CountDownLatch(1);
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            Future<Integer> f1 = pool.submit(() -> {
+                ready.countDown();
+                go.await(5, TimeUnit.SECONDS);
+                return task1.get();
+            });
+            Future<Integer> f2 = pool.submit(() -> {
+                ready.countDown();
+                go.await(5, TimeUnit.SECONDS);
+                return task2.get();
+            });
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            go.countDown();
+            return List.of(f1.get(20, TimeUnit.SECONDS), f2.get(20, TimeUnit.SECONDS));
+        }
+    }
+
+    private static List<Map<String, Object>> copyDaysFromJson(JsonNode cal) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (JsonNode d : cal.get("days")) {
+            List<Map<String, Object>> sList = new ArrayList<>();
+            for (JsonNode s : d.get("slots")) {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("id", s.get("id").asText());
+                m.put("sequenceNo", s.get("sequenceNo").asInt());
+                m.put("slotType", s.get("slotType").asText());
+                m.put("label", s.get("label").asText());
+                m.put("startTime", s.get("startTime").asText());
+                m.put("endTime", s.get("endTime").asText());
+                sList.add(m);
+            }
+            out.add(Map.of("dayOfWeek", d.get("dayOfWeek").asInt(),
+                    "isWorkingDay", d.get("isWorkingDay").asBoolean(), "slots", sList));
+        }
+        return out;
+    }
+
+    private long countAuditEvents(UUID schoolId) throws SQLException {
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT COUNT(*) FROM ism_app.audit_events WHERE school_id = ?")) {
+            ps.setObject(1, schoolId);
+            try (ResultSet rs = ps.executeQuery()) {
+                assertThat(rs.next()).isTrue();
+                return rs.getLong(1);
+            }
+        }
+    }
+
+    private long getSchoolRevision(UUID schoolId) throws SQLException {
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT scheduling_config_revision FROM ism_app.schools WHERE id = ?")) {
+            ps.setObject(1, schoolId);
+            try (ResultSet rs = ps.executeQuery()) {
+                assertThat(rs.next()).isTrue();
+                return rs.getLong(1);
+            }
+        }
+    }
 }

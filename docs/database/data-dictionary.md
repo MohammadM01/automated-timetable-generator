@@ -189,51 +189,62 @@
 
 ## Domain 3: Academic Structure (7 Tables)
 
-### 12. `standards`
+### 12. `standards` *(Implemented in `V6__academic_structure.sql`)*
 - **Module:** `schoolconfig` | **Scope:** `school_id` | **Card:** `6` (`M`)
-- **PK:** `id` | **FK:** `(school_id, academic_year_id)` | **UQ:** `(school_id, academic_year_id, id)`, `(school_id, academic_year_id, code)`
+- **PK:** `id` | **FK:** `(school_id, academic_year_id)` (`RESTRICT`) | **UQ:** `(school_id, academic_year_id, id)`, normalized case-insensitive `uq_standards_code_per_year` & `uq_standards_name_per_year`
+- **Runtime grants:** `SELECT, INSERT, UPDATE` (no physical `DELETE`)
 
 | Column | Type | Null | Default | Key / Constraint | Purpose / Example |
 | --- | --- | --- | --- | --- | --- |
 | `id` | `uuid` | No | app UUIDv7 | `PK` | Standard ID |
 | `school_id` | `uuid` | No | — | `FK` | Tenant |
 | `academic_year_id` | `uuid` | No | — | `FK` | Year scope |
-| `code` | `varchar(20)` | No | — | `UQ` | `'V'`, `'VIII'`, `'X'` |
-| `name` | `varchar(60)` | No | — | `NOT NULL` | `'Standard V'` |
-| `sort_order` | `smallint` | No | `1` | `CHECK > 0` | Display ordering |
+| `code` | `varchar(20)` | No | — | `CHECK` normalized upper, `UQ` | `'V'`, `'VIII'`, `'NURS'` |
+| `name` | `varchar(60)` | No | — | `CHECK` trimmed non-blank, `UQ` | `'V'`, `'Grade 5'`, `'Nursery'` |
+| `sort_order` | `integer` | No | — | `CHECK >= 1` | Display ordering |
 | `is_active` | `boolean` | No | `true` | `NOT NULL` | Soft deactivation |
-
-### 13. `class_sections`
-- **Module:** `schoolconfig` | **Scope:** `school_id` | **Card:** `22` (`M`), `2,200` (`100M`)
-- **PK:** `id` | **FK:** `(school_id, academic_year_id, standard_id)`, optional `(school_id, class_teacher_id) -> teachers SET NULL`
-- **UQ:** `(school_id, academic_year_id, id)`, `(school_id, academic_year_id, standard_id, id)`, `(school_id, academic_year_id, standard_id, division_label)`, `(school_id, academic_year_id, display_name)`
-
-| Column | Type | Null | Default | Key / Constraint | Purpose / Example |
-| --- | --- | --- | --- | --- | --- |
-| `id` | `uuid` | No | app UUIDv7 | `PK` | Class section ID (`V-G1`) |
-| `school_id` | `uuid` | No | — | `FK` | Tenant |
-| `academic_year_id` | `uuid` | No | — | `FK` | Year scope |
-| `standard_id` | `uuid` | No | — | `FK` | Parent standard (`Standard V`) |
-| `division_label` | `varchar(20)` | No | — | `UQ` w/ std | `'G1'`, `'G2'`, `'A'` (replaces separate `divisions` table!) |
-| `display_name` | `varchar(40)` | No | — | `UQ` w/ year | `'V-G1'` (auto or custom) |
-| `student_capacity` | `smallint` | Yes | `NULL` | `CHECK > 0` | Optional capacity (`FR-019`) |
-| `homeroom_label` | `varchar(40)` | Yes | `NULL` | — | Optional homeroom text |
-| `class_teacher_id` | `uuid` | Yes | `NULL` | `FK` | Optional homeroom owner (`FR-034`) |
-| `is_active` | `boolean` | No | `true` | `NOT NULL` | Soft deactivation |
+| `created_at` / `updated_at` | `timestamptz` | No | `now()` | `NOT NULL` | Audit timestamps |
 | `version_lock` | `bigint` | No | `0` | `@Version` | Optimistic lock |
 
-### 14. `class_unavailability`
-- **Module:** `schoolconfig` | **Scope:** `school_id` | **Card:** `0–40` (`M`)
-- **PK:** `id` | **FK:** `(school_id, academic_year_id, class_section_id)`, `(school_id, academic_year_id, time_slot_id)` | **UQ:** `(school_id, class_section_id, time_slot_id)`
+### 13. `class_sections` *(Implemented in `V6__academic_structure.sql`)*
+- **Module:** `schoolconfig` | **Scope:** `school_id` | **Card:** `22` (`M`), `2,200` (`100M`)
+- **PK:** `id` | **FK:** `(school_id, academic_year_id, standard_id)` (`RESTRICT`), optional `(school_id, class_teacher_id) -> teachers` (`RESTRICT`)
+- **UQ:** `(school_id, academic_year_id, id)`, `(school_id, academic_year_id, standard_id, id)`, normalized case-insensitive `uq_cs_division_per_standard`
+- **Design reconciliation (Phase 12):** Derived `display_name` (e.g. `'V G1'`) is intentionally **not** stored in PostgreSQL; API responses compute `"<standardName> <divisionLabel>"` so renaming a standard updates every child class immediately with zero dual-write drift.
+- **Runtime grants:** `SELECT, INSERT, UPDATE` (no physical `DELETE`)
 
 | Column | Type | Null | Default | Key / Constraint | Purpose / Example |
 | --- | --- | --- | --- | --- | --- |
-| `id` | `uuid` | No | app UUIDv7 | `PK` | Rule ID |
+| `id` | `uuid` | No | app UUIDv7 | `PK` | Class section ID |
+| `school_id` | `uuid` | No | — | `FK` | Tenant |
+| `academic_year_id` | `uuid` | No | — | `FK` | Year scope |
+| `standard_id` | `uuid` | No | — | `FK` | Parent standard |
+| `division_label` | `varchar(20)` | No | — | `CHECK` trimmed non-blank, `UQ` w/ std | `'G1'`, `'G2'`, `'A'`, `'Blue'` |
+| `sort_order` | `integer` | No | `1` | `CHECK >= 1` | Display ordering inside standard |
+| `student_capacity` | `smallint` | Yes | `NULL` | `CHECK >= 1` | Optional capacity (`FR-019`) |
+| `homeroom_label` | `varchar(40)` | Yes | `NULL` | `CHECK` non-blank | Optional homeroom text |
+| `class_teacher_id` | `uuid` | Yes | `NULL` | `FK` (`RESTRICT`) | Optional homeroom owner (`FR-034`) |
+| `is_active` | `boolean` | No | `true` | `NOT NULL` | Soft deactivation |
+| `availability_revision` | `bigint` | No | `0` | `CHECK >= 0` | Powers composite availability ETag |
+| `created_at` / `updated_at` | `timestamptz` | No | `now()` | `NOT NULL` | Audit timestamps |
+| `version_lock` | `bigint` | No | `0` | `@Version` | Optimistic lock |
+
+### 14. `class_slot_unavailabilities` *(Implemented in `V6__academic_structure.sql` — supersedes draft `class_unavailability`)*
+- **Module:** `schoolconfig` | **Scope:** `school_id` | **Card:** sparse (`0–40/yr` typical)
+- **PK:** `id` | **FK:** `(school_id, academic_year_id, class_section_id)` (`RESTRICT`), `(school_id, academic_year_id, time_slot_id)` (`RESTRICT`), `(school_id, academic_year_id, working_day_layout_id)` (`RESTRICT`)
+- **Check:** `ck_csu_target_xor` (slot OR whole-day, never both/neither) | **Partial UQ:** `uq_csu_class_slot`, `uq_csu_class_day`
+- **Runtime grants:** `SELECT, INSERT, UPDATE, DELETE` (sparse replace)
+
+| Column | Type | Null | Default | Key / Constraint | Purpose / Example |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | No | app UUIDv7 | `PK` | Restriction ID |
 | `school_id` | `uuid` | No | — | `FK` | Tenant |
 | `academic_year_id` | `uuid` | No | — | `FK` | Year |
 | `class_section_id` | `uuid` | No | — | `FK` | Target class |
-| `time_slot_id` | `uuid` | No | — | `FK` | Blocked slot (`CON-H10`) |
-| `reason` | `varchar(120)` | Yes | `NULL` | — | `'Weekly Sports Hour'` |
+| `time_slot_id` | `uuid` | Yes | `NULL` | `FK` (`XOR`) | Blocked teaching slot (`CON-H10`) |
+| `working_day_layout_id` | `uuid` | Yes | `NULL` | `FK` (`XOR`) | Durable whole-day block (survives new slots) |
+| `reason` | `varchar(120)` | Yes | `NULL` | — | `'Saturday sports program'` |
+| `created_at` | `timestamptz` | No | `now()` | `NOT NULL` | Created timestamp |
 
 ### 15. `subjects`
 - **Module:** `schoolconfig` | **Scope:** `school_id` | **Card:** `~15–25` (`M`)

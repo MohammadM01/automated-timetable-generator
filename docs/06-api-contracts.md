@@ -1,6 +1,6 @@
 # REST API Contracts Overview — iSM Timetables
 
-**Document Status:** `PARTIALLY IMPLEMENTED` (Phase 11 — **`30` of `82`** V1.0 operations implemented & locally verified: `8/10` auth/identity + `11/12` school config/calendar + `11/12` teachers/principal; `PUT /school/logo`, `password-recovery`/`reset`, `PUT /teachers/{teacherId}/eligibilities`, and remaining `49` ops remain `PROPOSED`/`DEFERRED`)  
+**Document Status:** `PARTIALLY IMPLEMENTED` (Phase 12 — **`43` of `88`** V1.0 operations implemented & locally verified: `8/10` auth/identity + `11/12` school config/calendar + `11/12` teachers/principal + `13/20` academic structure; `PUT /school/logo`, `password-recovery`/`reset`, `PUT /teachers/{teacherId}/eligibilities`, subjects/requirements, and remaining `37` ops remain `PROPOSED`/`DEFERRED`)  
 **Contract Version:** `1.0.0-draft` (OpenAPI `3.1.1`)  
 **Base Path:** `/api/v1` (relative same-origin server URL)  
 **Verified Baseline:** `72` FR (`51` Initial / `14` Advanced / `7` Future), `20` NFR, `23` BR, `20` CON-H, `10` CON-S, `40` AC, `15` EC, `20` OQ, `33` Core Tables (+ `2` Spring Session JDBC), `7` Backend Modules (`identity`, `schoolconfig`, `generation`, `scheduler`, `timetable`, `reporting`, `audit`).
@@ -22,20 +22,20 @@ Key principles:
 
 ---
 
-## 2. Domain Endpoint Summary (`82` Active V1.0 Operations)
+## 2. Domain Endpoint Summary (`88` Active V1.0 Operations)
 
 | Domain | Count | Primary Spec Document |
 | --- | ---: | --- |
 | Authentication, Session & Membership | `10` | [authentication-api.md](api/authentication-api.md) |
 | School Configuration & Calendar | `12` | [school-configuration-api.md](api/school-configuration-api.md) |
-| Standards, Divisions, Subjects & Requirements | `14` | [academic-structure-api.md](api/academic-structure-api.md) |
+| Standards, Divisions, Subjects & Requirements | `20` | [academic-structure-api.md](api/academic-structure-api.md) |
 | Teachers & Principal Teaching Profile | `12` | [teacher-management-api.md](api/teacher-management-api.md) |
 | Teaching Assignments, Rules & Locks | `8` | [teaching-assignment-api.md](api/teaching-assignment-api.md) |
 | Asynchronous Timetable Generation | `5` | [scheduling-api.md](api/scheduling-api.md) |
 | Timetable Management, Editing & Publication | `11` | [timetable-api.md](api/timetable-api.md) |
 | Timetable Views, Reports & Exports | `9` | [reporting-api.md](api/reporting-api.md) |
 | Tenant Audit Trail (Read-Only) | `1` | [reporting-api.md](api/reporting-api.md) |
-| **Total Active V1.0 Operations** | **`82`** | [openapi.yaml](api/openapi.yaml) |
+| **Total Active V1.0 Operations** | **`88`** | [openapi.yaml](api/openapi.yaml) |
 
 ---
 

@@ -41,6 +41,18 @@ final class IfMatchValidator {
         return "\"avail-r" + availabilityRevision + "-c" + calendarRevision + "\"";
     }
 
+    static String standardEtag(long versionLock) {
+        return "\"std-v" + versionLock + "\"";
+    }
+
+    static String classSectionEtag(long versionLock) {
+        return "\"class-v" + versionLock + "\"";
+    }
+
+    static String classAvailabilityEtag(long availabilityRevision, long calendarRevision) {
+        return "\"class-avail-r" + availabilityRevision + "-c" + calendarRevision + "\"";
+    }
+
     static void requireMatches(String ifMatchHeader, String expectedStrongEtag) {
         if (ifMatchHeader == null || ifMatchHeader.isBlank()) {
             throw new ApiException(

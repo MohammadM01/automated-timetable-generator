@@ -11,6 +11,7 @@ import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.Upd
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.UpdateSchoolSettingsRequest;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.VersionedResult;
 import io.github.mohammadm01.ismtimetables.schoolconfig.application.SchoolConfigOperations;
+import io.github.mohammadm01.ismtimetables.schoolconfig.domain.ClassCapacityCalculator;
 import io.github.mohammadm01.ismtimetables.schoolconfig.domain.TeacherCapacityCalculator.CapacityResult;
 import io.github.mohammadm01.ismtimetables.shared.error.ApiException;
 import io.github.mohammadm01.ismtimetables.shared.security.AuthorizedSchool;
@@ -43,6 +44,9 @@ class SchoolConfigService implements SchoolConfigOperations {
     private final TeacherRepository teacherRepository;
     private final TeacherWorkloadPolicyRepository policyRepository;
     private final TeacherSlotPreferenceRepository preferenceRepository;
+    private final StandardRepository standardRepository;
+    private final ClassSectionRepository classSectionRepository;
+    private final ClassSlotUnavailabilityRepository classUnavailabilityRepository;
     private final AuditService auditService;
     private final Clock clock;
 
@@ -55,6 +59,9 @@ class SchoolConfigService implements SchoolConfigOperations {
             TeacherRepository teacherRepository,
             TeacherWorkloadPolicyRepository policyRepository,
             TeacherSlotPreferenceRepository preferenceRepository,
+            StandardRepository standardRepository,
+            ClassSectionRepository classSectionRepository,
+            ClassSlotUnavailabilityRepository classUnavailabilityRepository,
             AuditService auditService,
             Clock clock
     ) {
@@ -66,6 +73,9 @@ class SchoolConfigService implements SchoolConfigOperations {
         this.teacherRepository = teacherRepository;
         this.policyRepository = policyRepository;
         this.preferenceRepository = preferenceRepository;
+        this.standardRepository = standardRepository;
+        this.classSectionRepository = classSectionRepository;
+        this.classUnavailabilityRepository = classUnavailabilityRepository;
         this.auditService = auditService;
         this.clock = clock;
     }
@@ -338,9 +348,85 @@ class SchoolConfigService implements SchoolConfigOperations {
             }
         }
 
+        // Evaluate implemented Phase 12 academic structure readiness (batch loaded — zero N+1!)
+        if (targetYear.isPresent()) {
+            UUID yId = targetYear.get().getId();
+            List<StandardEntity> allStandards =
+                    standardRepository.findBySchoolIdAndAcademicYearIdOrderBySortOrderAscIdAsc(auth.schoolId(), yId);
+            List<StandardEntity> activeStandards = allStandards.stream().filter(StandardEntity::isActive).toList();
+            List<ClassSectionEntity> allSections =
+                    classSectionRepository.findBySchoolIdAndAcademicYearIdOrderByStandardIdAscSortOrderAscIdAsc(
+                            auth.schoolId(), yId);
+            List<ClassSectionEntity> activeSections = allSections.stream().filter(ClassSectionEntity::isActive).toList();
+
+            if (activeStandards.isEmpty()) {
+                items.add(new DiagnosticItem("STANDARDS_AND_DIVISIONS", "MISSING",
+                        "Create at least one active standard for the selected academic year.", true));
+                missingSteps.add("STANDARDS_AND_DIVISIONS");
+                blockingIssues.add("No active standards configured.");
+            } else if (activeSections.isEmpty()) {
+                items.add(new DiagnosticItem("STANDARDS_AND_DIVISIONS", "MISSING",
+                        "Create at least one active class section (division).", true));
+                missingSteps.add("STANDARDS_AND_DIVISIONS");
+                blockingIssues.add("No active class sections configured.");
+            } else {
+                Map<UUID, Long> activePerStd = activeSections.stream()
+                        .collect(java.util.stream.Collectors.groupingBy(
+                                ClassSectionEntity::getStandardId, java.util.stream.Collectors.counting()));
+                long emptyStandards = activeStandards.stream()
+                        .filter(s -> activePerStd.getOrDefault(s.getId(), 0L) == 0L)
+                        .count();
+                if (emptyStandards > 0) {
+                    items.add(new DiagnosticItem("STANDARDS_AND_DIVISIONS", "WARNING",
+                            emptyStandards + " active standard(s) have no active class sections.", false));
+                } else {
+                    items.add(new DiagnosticItem("STANDARDS_AND_DIVISIONS", "COMPLETE",
+                            activeStandards.size() + " active standard(s) and " + activeSections.size()
+                                    + " active class section(s) configured.", false));
+                }
+
+                long inactiveStandards = allStandards.size() - activeStandards.size();
+                long inactiveSections = allSections.size() - activeSections.size();
+                if (inactiveStandards > 0 || inactiveSections > 0) {
+                    items.add(new DiagnosticItem("INACTIVE_ACADEMIC_STRUCTURE", "WARNING",
+                            inactiveStandards + " inactive standard(s) and " + inactiveSections
+                                    + " inactive class section(s) exist (excluded from scheduling).", false));
+                }
+
+                if (hasCalendar) {
+                    List<WorkingDayLayoutEntity> calDays =
+                            dayLayoutRepository.findBySchoolIdAndAcademicYearIdOrderByDayOfWeekAsc(auth.schoolId(), yId);
+                    List<TimeSlotEntity> calSlots =
+                            timeSlotRepository.findBySchoolIdAndAcademicYearIdOrderByWorkingDayLayoutIdAscSequenceNoAsc(
+                                    auth.schoolId(), yId);
+                    Map<UUID, List<ClassSlotUnavailabilityEntity>> unavailByClass =
+                            classUnavailabilityRepository.findBySchoolIdAndAcademicYearId(auth.schoolId(), yId)
+                                    .stream()
+                                    .collect(java.util.stream.Collectors.groupingBy(
+                                            ClassSlotUnavailabilityEntity::getClassSectionId));
+                    long zeroCapacityClasses = 0;
+                    for (ClassSectionEntity cs : activeSections) {
+                        ClassCapacityCalculator.CapacityResult cap = ClassCapacityAssembler.evaluate(
+                                calDays, calSlots, unavailByClass.getOrDefault(cs.getId(), List.of()));
+                        if (cap.effectiveAvailablePeriods() == 0) {
+                            zeroCapacityClasses++;
+                        }
+                    }
+                    if (zeroCapacityClasses > 0) {
+                        items.add(new DiagnosticItem("CLASS_CAPACITY", "INVALID",
+                                zeroCapacityClasses + " active class section(s) have zero available teaching slots.", true));
+                        blockingIssues.add(zeroCapacityClasses + " active class section(s) have zero available teaching slots.");
+                    }
+                }
+            }
+        } else {
+            items.add(new DiagnosticItem("STANDARDS_AND_DIVISIONS", "MISSING",
+                    "Activate an academic year before configuring standards and class sections.", true));
+            missingSteps.add("STANDARDS_AND_DIVISIONS");
+        }
+
         // Future modules — explicitly reported honestly as NOT_IMPLEMENTED (blocking generation!)
         String[] deferredCategories = {
-                "STANDARDS_AND_DIVISIONS",
                 "SUBJECTS",
                 "TEACHING_ASSIGNMENTS",
                 "SCHEDULING_RULES"
@@ -350,7 +436,7 @@ class SchoolConfigService implements SchoolConfigOperations {
                     "This configuration module is not implemented yet.", true));
             missingSteps.add(cat);
         }
-        blockingIssues.add("Academic structure, subjects, assignments, and scheduling engine modules are not implemented yet.");
+        blockingIssues.add("Subjects, assignments, and scheduling engine modules are not implemented yet.");
 
         String nextAction;
         if (targetYear.isEmpty()) {
@@ -361,8 +447,10 @@ class SchoolConfigService implements SchoolConfigOperations {
             nextAction = "Configure principal teaching profile.";
         } else if (activeTeachers.isEmpty()) {
             nextAction = "Create teacher profiles and workload policies.";
+        } else if (missingSteps.contains("STANDARDS_AND_DIVISIONS")) {
+            nextAction = "Configure active standards and class sections.";
         } else {
-            nextAction = "Await implementation of standards, subjects, assignments, and scheduling modules.";
+            nextAction = "Await implementation of subjects, assignments, and scheduling modules.";
         }
 
         return new ConfigCompletenessResponse(

@@ -154,13 +154,13 @@ class BackendFoundationIntegrationTest {
         }
     }
 
-    // Check #4: Flyway executes V1 through V5 on a newly created database
+    // Check #4: Flyway executes V1 through V6 on a newly created database
     @Test
     void flywayExecutedFoundationMigrationOnFreshDatabase() {
         MigrationInfo current = flyway.info().current();
         assertThat(current).isNotNull();
-        assertThat(current.getVersion().getVersion()).isEqualTo("5");
-        assertThat(current.getDescription()).isEqualTo("teacher management");
+        assertThat(current.getVersion().getVersion()).isEqualTo("6");
+        assertThat(current.getDescription()).isEqualTo("academic structure");
         assertThat(current.getState().isApplied()).isTrue();
         assertThat(current.getChecksum()).isNotNull();
     }
@@ -236,7 +236,10 @@ class BackendFoundationIntegrationTest {
                 "time_slots",
                 "teachers",
                 "teacher_workload_policies",
-                "teacher_slot_preferences"
+                "teacher_slot_preferences",
+                "standards",
+                "class_sections",
+                "class_slot_unavailabilities"
         );
     }
 

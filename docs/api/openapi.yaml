@@ -9,7 +9,7 @@ info:
     - **Tenant Isolation:** School ownership is derived strictly from the authenticated user's active database membership. Client-supplied `schoolId` values are never trusted.
     - **Errors:** RFC 9457 Problem Details (`application/problem+json`) with stable `errorCode` and `correlationId`.
     - **Scope:** Strictly V1.0 Initial-Release operations. Deferred V1.1+/V2.0+ features are intentionally excluded.
-    - **Status:** `PARTIALLY IMPLEMENTED` (Phase 11 — `30` of `82` V1.0 operations implemented and locally verified; remaining `52` operations remain `PROPOSED`/`DEFERRED`).
+    - **Status:** `PARTIALLY IMPLEMENTED` (Phase 12 — `43` of `88` V1.0 operations implemented and locally verified; remaining `45` operations remain `PROPOSED`/`DEFERRED`).
   version: 1.0.0-draft
   license:
     name: MIT (repository current license; commercial strategy under owner review)
@@ -667,10 +667,71 @@ paths:
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
   /academic-years/{yearId}/standards/{standardId}:
+    get:
+      tags: [Academic Structure]
+      operationId: getStandard
+      summary: Retrieve standard details, aggregated class counts, and ETag
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/StandardId"
+      responses:
+        "200":
+          description: Standard details
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StandardResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
     patch:
       tags: [Academic Structure]
       operationId: updateStandard
-      summary: Rename, reorder, or safely deactivate a standard
+      summary: Rename, reorder, or safely deactivate a standard (If-Match required)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/StandardId"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateStandardRequest"
+      responses:
+        "200":
+          description: Standard updated
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StandardResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /academic-years/{yearId}/standards/{standardId}/class-sections/bulk-preview:
+    post:
+      tags: [Academic Structure]
+      operationId: previewBulkClassSections
+      summary: Preview generated or custom divisions without writing to the database
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -682,14 +743,46 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/UpdateStandardRequest"
+              $ref: "#/components/schemas/BulkCreateDivisionsRequest"
       responses:
         "200":
-          description: Standard updated
+          description: Non-mutating bulk preview with conflict flags
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/StandardResponse"
+                $ref: "#/components/schemas/BulkDivisionsPreviewResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /academic-years/{yearId}/standards/{standardId}/class-sections/bulk:
+    post:
+      tags: [Academic Structure]
+      operationId: bulkCreateClassSections
+      summary: Atomically create multiple class sections under an active standard (single revision bump)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/StandardId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BulkCreateDivisionsRequest"
+      responses:
+        "201":
+          description: All divisions created atomically
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkCreateDivisionsResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -759,10 +852,31 @@ paths:
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
   /academic-years/{yearId}/class-sections/{classSectionId}:
+    get:
+      tags: [Academic Structure]
+      operationId: getClassSection
+      summary: Retrieve class section details, derived displayName, and ETag
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/ClassSectionId"
+      responses:
+        "200":
+          description: Class section details
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClassSectionResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
     patch:
       tags: [Academic Structure]
       operationId: updateClassSection
-      summary: Update division name, capacity, homeroom, class teacher, or deactivate safely
+      summary: Update division label, order, capacity, homeroom, class teacher, or deactivate safely (moving across standards deferred)
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -779,6 +893,9 @@ paths:
       responses:
         "200":
           description: Class section updated
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
           content:
             application/json:
               schema:
@@ -796,16 +913,38 @@ paths:
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
   /academic-years/{yearId}/class-sections/{classSectionId}/unavailability:
+    get:
+      tags: [Academic Structure]
+      operationId: getClassUnavailability
+      summary: Retrieve sparse class unavailability, durable whole-day blocks, resolved grid, and composite ETag
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/ClassSectionId"
+      responses:
+        "200":
+          description: Class unavailability and resolved grid (ETag "class-avail-r{availRev}-c{calRev}")
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClassUnavailabilityResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
     put:
       tags: [Academic Structure]
       operationId: replaceClassUnavailability
-      summary: Replace blocked/unavailable periods for a class section (CON-H10)
+      summary: Replace blocked/unavailable periods and whole-day blocks for a class section (CON-H10)
       security:
         - sessionCookie: []
           csrfHeader: []
       parameters:
         - $ref: "#/components/parameters/YearId"
         - $ref: "#/components/parameters/ClassSectionId"
+        - $ref: "#/components/parameters/IfMatch"
       requestBody:
         required: true
         content:
@@ -814,7 +953,10 @@ paths:
               $ref: "#/components/schemas/ReplaceClassUnavailabilityRequest"
       responses:
         "200":
-          description: Class unavailability replaced; schedulingConfigRevision bumped
+          description: Class unavailability replaced; bumps class availabilityRevision (and versionLock) and schedulingConfigRevision
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
           content:
             application/json:
               schema:
@@ -825,8 +967,31 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+  /academic-years/{yearId}/class-sections/{classSectionId}/capacity:
+    get:
+      tags: [Academic Structure]
+      operationId: getClassCapacity
+      summary: Retrieve individual class section available teaching capacity, max consecutive run, adjacent pairs, and disjoint double blocks
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/ClassSectionId"
+      responses:
+        "200":
+          description: Individual class section capacity breakdown (never proves school-wide feasibility)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClassCapacityResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /subjects:
     get:
       tags: [Academic Structure]
@@ -2758,7 +2923,7 @@ components:
           items: { $ref: "#/components/schemas/WorkingDayLayoutDto" }
     StandardResponse:
       type: object
-      required: [id, academicYearId, code, name, sortOrder, active]
+      required: [id, academicYearId, code, name, sortOrder, active, totalClassCount, activeClassCount, inactiveClassCount, versionLock]
       properties:
         id: { type: string, format: uuid }
         academicYearId: { type: string, format: uuid }
@@ -2766,32 +2931,40 @@ components:
         name: { type: string }
         sortOrder: { type: integer }
         active: { type: boolean }
+        totalClassCount: { type: integer, format: int64 }
+        activeClassCount: { type: integer, format: int64 }
+        inactiveClassCount: { type: integer, format: int64 }
+        versionLock: { type: integer, format: int64 }
     CreateStandardRequest:
       type: object
       required: [code, name, sortOrder]
       properties:
         code: { type: string, minLength: 1, maxLength: 20 }
         name: { type: string, minLength: 1, maxLength: 60 }
-        sortOrder: { type: integer, minimum: 1 }
+        sortOrder: { type: integer, minimum: 1, maximum: 10000 }
     UpdateStandardRequest:
       type: object
       properties:
         name: { type: string, minLength: 1, maxLength: 60 }
-        sortOrder: { type: integer, minimum: 1 }
+        sortOrder: { type: integer, minimum: 1, maximum: 10000 }
         active: { type: boolean }
     ClassSectionResponse:
       type: object
-      required: [id, academicYearId, standardId, divisionLabel, displayName, active, versionLock]
+      required: [id, academicYearId, standardId, standardCode, standardName, divisionLabel, displayName, sortOrder, active, availabilityRevision, versionLock]
       properties:
         id: { type: string, format: uuid }
         academicYearId: { type: string, format: uuid }
         standardId: { type: string, format: uuid }
+        standardCode: { type: string }
+        standardName: { type: string }
         divisionLabel: { type: string }
-        displayName: { type: string }
+        displayName: { type: string, description: "Derived dynamically as '<standardName> <divisionLabel>'; never duplicated in DB" }
+        sortOrder: { type: integer }
         studentCapacity: { type: [integer, "null"] }
         homeroomLabel: { type: [string, "null"] }
         classTeacherId: { type: [string, "null"], format: uuid }
         active: { type: boolean }
+        availabilityRevision: { type: integer, format: int64 }
         versionLock: { type: integer, format: int64 }
     CreateClassSectionRequest:
       type: object
@@ -2799,44 +2972,157 @@ components:
       properties:
         standardId: { type: string, format: uuid }
         divisionLabel: { type: string, minLength: 1, maxLength: 20 }
-        displayName: { type: [string, "null"], maxLength: 40 }
-        studentCapacity: { type: [integer, "null"], minimum: 1 }
+        sortOrder: { type: [integer, "null"], minimum: 1, maximum: 10000 }
+        studentCapacity: { type: [integer, "null"], minimum: 1, maximum: 1000 }
         homeroomLabel: { type: [string, "null"], maxLength: 40 }
         classTeacherId: { type: [string, "null"], format: uuid }
     UpdateClassSectionRequest:
       type: object
       properties:
-        displayName: { type: string, maxLength: 40 }
-        studentCapacity: { type: [integer, "null"], minimum: 1 }
+        divisionLabel: { type: string, minLength: 1, maxLength: 20 }
+        sortOrder: { type: [integer, "null"], minimum: 1, maximum: 10000 }
+        studentCapacity: { type: [integer, "null"], minimum: 1, maximum: 1000 }
+        clearStudentCapacity: { type: boolean }
         homeroomLabel: { type: [string, "null"], maxLength: 40 }
+        clearHomeroomLabel: { type: boolean }
         classTeacherId: { type: [string, "null"], format: uuid }
+        clearClassTeacher: { type: boolean }
         active: { type: boolean }
+    BulkCreateDivisionsRequest:
+      type: object
+      properties:
+        prefix: { type: [string, "null"], maxLength: 16 }
+        startNumber: { type: [integer, "null"], minimum: 0 }
+        count: { type: [integer, "null"], minimum: 1, maximum: 50 }
+        labels:
+          type: [array, "null"]
+          maxItems: 50
+          items: { type: string, minLength: 1, maxLength: 20 }
+    BulkPreviewItem:
+      type: object
+      required: [divisionLabel, displayName, alreadyExists]
+      properties:
+        divisionLabel: { type: string }
+        displayName: { type: string }
+        alreadyExists: { type: boolean }
+    BulkDivisionsPreviewResponse:
+      type: object
+      required: [standardId, standardName, requestedCount, hasConflicts, items]
+      properties:
+        standardId: { type: string, format: uuid }
+        standardName: { type: string }
+        requestedCount: { type: integer }
+        hasConflicts: { type: boolean }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/BulkPreviewItem" }
+    BulkCreateDivisionsResponse:
+      type: object
+      required: [standardId, standardName, createdCount, schedulingConfigRevision, items]
+      properties:
+        standardId: { type: string, format: uuid }
+        standardName: { type: string }
+        createdCount: { type: integer }
+        schedulingConfigRevision: { type: integer, format: int64 }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ClassSectionResponse" }
+    ClassUnavailableDayDto:
+      type: object
+      required: [dayOfWeek]
+      properties:
+        dayOfWeek: { type: integer, minimum: 1, maximum: 7 }
+        reason: { type: [string, "null"], maxLength: 120 }
+    ClassUnavailableSlotDto:
+      type: object
+      required: [timeSlotId]
+      properties:
+        timeSlotId: { type: string, format: uuid }
+        reason: { type: [string, "null"], maxLength: 120 }
     ReplaceClassUnavailabilityRequest:
       type: object
-      required: [blockedSlots]
+      required: [unavailableSlots]
       properties:
-        blockedSlots:
+        unavailableDays:
           type: array
-          items:
-            type: object
-            required: [timeSlotId]
-            properties:
-              timeSlotId: { type: string, format: uuid }
-              reason: { type: [string, "null"], maxLength: 120 }
+          items: { $ref: "#/components/schemas/ClassUnavailableDayDto" }
+        unavailableSlots:
+          type: array
+          items: { $ref: "#/components/schemas/ClassUnavailableSlotDto" }
+    ClassAvailabilityGridSlotDto:
+      type: object
+      required: [timeSlotId, sequenceNo, breakGroupNo, slotType, label, startTime, endTime, unavailable]
+      properties:
+        timeSlotId: { type: string, format: uuid }
+        sequenceNo: { type: integer }
+        teachingSequenceNo: { type: [integer, "null"] }
+        breakGroupNo: { type: integer }
+        slotType: { $ref: "#/components/schemas/SlotType" }
+        label: { type: string }
+        startTime: { type: string }
+        endTime: { type: string }
+        unavailable: { type: boolean }
+        reason: { type: [string, "null"] }
+    ClassAvailabilityGridDayDto:
+      type: object
+      required: [dayOfWeek, workingDay, wholeDayUnavailable, slots]
+      properties:
+        dayOfWeek: { type: integer, minimum: 1, maximum: 7 }
+        workingDay: { type: boolean }
+        wholeDayUnavailable: { type: boolean }
+        wholeDayReason: { type: [string, "null"] }
+        slots:
+          type: array
+          items: { $ref: "#/components/schemas/ClassAvailabilityGridSlotDto" }
     ClassUnavailabilityResponse:
       type: object
-      required: [classSectionId, blockedSlots, schedulingConfigRevision]
+      required: [classSectionId, academicYearId, calendarRevision, availabilityRevision, schedulingConfigRevision, unavailableDays, unavailableSlots, grid]
       properties:
         classSectionId: { type: string, format: uuid }
+        academicYearId: { type: string, format: uuid }
+        calendarRevision: { type: integer, format: int64 }
+        availabilityRevision: { type: integer, format: int64 }
         schedulingConfigRevision: { type: integer, format: int64 }
-        blockedSlots:
+        unavailableDays:
           type: array
-          items:
-            type: object
-            required: [timeSlotId]
-            properties:
-              timeSlotId: { type: string, format: uuid }
-              reason: { type: [string, "null"] }
+          items: { $ref: "#/components/schemas/ClassUnavailableDayDto" }
+        unavailableSlots:
+          type: array
+          items: { $ref: "#/components/schemas/ClassUnavailableSlotDto" }
+        grid:
+          type: array
+          items: { $ref: "#/components/schemas/ClassAvailabilityGridDayDto" }
+    ClassDailyCapacityBreakdown:
+      type: object
+      required: [dayOfWeek, workingDay, teachingPeriods, unavailablePeriods, availablePeriods, maxConsecutiveBlockLength, adjacentTeachingPairs, maxDisjointDoubleBlocks]
+      properties:
+        dayOfWeek: { type: integer, minimum: 1, maximum: 7 }
+        workingDay: { type: boolean }
+        teachingPeriods: { type: integer }
+        unavailablePeriods: { type: integer }
+        availablePeriods: { type: integer }
+        maxConsecutiveBlockLength: { type: integer }
+        adjacentTeachingPairs: { type: integer }
+        maxDisjointDoubleBlocks: { type: integer }
+    ClassCapacityResponse:
+      type: object
+      required: [classSectionId, displayName, academicYearId, calendarRevision, availabilityRevision, totalTeachingPeriods, totalUnavailablePeriods, effectiveAvailablePeriods, maxConsecutiveBlockLength, totalAdjacentTeachingPairs, totalMaxDisjointDoubleBlocks, subjectDemandStatus, dailyBreakdowns]
+      properties:
+        classSectionId: { type: string, format: uuid }
+        displayName: { type: string }
+        academicYearId: { type: string, format: uuid }
+        calendarRevision: { type: integer, format: int64 }
+        availabilityRevision: { type: integer, format: int64 }
+        totalTeachingPeriods: { type: integer }
+        totalUnavailablePeriods: { type: integer }
+        effectiveAvailablePeriods: { type: integer }
+        maxConsecutiveBlockLength: { type: integer }
+        totalAdjacentTeachingPairs: { type: integer }
+        totalMaxDisjointDoubleBlocks: { type: integer }
+        subjectDemandStatus: { type: string }
+        dailyBreakdowns:
+          type: array
+          items: { $ref: "#/components/schemas/ClassDailyCapacityBreakdown" }
     SubjectCategory:
       type: string
       enum: [CORE, PRACTICAL, ELECTIVE, CO_CURRICULAR]

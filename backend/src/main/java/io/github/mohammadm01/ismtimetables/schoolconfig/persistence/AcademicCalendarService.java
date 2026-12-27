@@ -54,6 +54,7 @@ class AcademicCalendarService implements AcademicCalendarOperations {
     private final WorkingDayLayoutRepository dayLayoutRepository;
     private final TimeSlotRepository timeSlotRepository;
     private final TeacherSlotPreferenceRepository teacherPreferenceRepository;
+    private final ClassSlotUnavailabilityRepository classUnavailabilityRepository;
     private final AuditService auditService;
     private final EntityManager entityManager;
     private final Clock clock;
@@ -65,6 +66,7 @@ class AcademicCalendarService implements AcademicCalendarOperations {
             WorkingDayLayoutRepository dayLayoutRepository,
             TimeSlotRepository timeSlotRepository,
             TeacherSlotPreferenceRepository teacherPreferenceRepository,
+            ClassSlotUnavailabilityRepository classUnavailabilityRepository,
             AuditService auditService,
             EntityManager entityManager,
             Clock clock
@@ -75,6 +77,7 @@ class AcademicCalendarService implements AcademicCalendarOperations {
         this.dayLayoutRepository = dayLayoutRepository;
         this.timeSlotRepository = timeSlotRepository;
         this.teacherPreferenceRepository = teacherPreferenceRepository;
+        this.classUnavailabilityRepository = classUnavailabilityRepository;
         this.auditService = auditService;
         this.entityManager = entityManager;
         this.clock = clock;
@@ -416,6 +419,15 @@ class AcademicCalendarService implements AcademicCalendarOperations {
                     "Cannot remove or change a teaching slot referenced by teacher availability. Clear those preferences first."
             );
         }
+        if (!removedOrRetypedSlotIds.isEmpty()
+                && classUnavailabilityRepository.existsBySchoolIdAndAcademicYearIdAndTimeSlotIdIn(
+                        auth.schoolId(), yearId, removedOrRetypedSlotIds)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "DEPENDENT_RESOURCE_CONFLICT",
+                    "Cannot remove or change a teaching slot referenced by class unavailability. Clear those restrictions first."
+            );
+        }
 
         Map<Integer, ValidatedDay> incomingByDow = incomingDays.stream()
                 .collect(Collectors.toMap(ValidatedDay::dayOfWeek, d -> d));
@@ -433,6 +445,15 @@ class AcademicCalendarService implements AcademicCalendarOperations {
                     HttpStatus.CONFLICT,
                     "DEPENDENT_RESOURCE_CONFLICT",
                     "Cannot remove a working day referenced by teacher whole-day availability. Clear those preferences first."
+            );
+        }
+        if (!removedOrNonWorkingDayIds.isEmpty()
+                && classUnavailabilityRepository.existsBySchoolIdAndAcademicYearIdAndWorkingDayLayoutIdIn(
+                        auth.schoolId(), yearId, removedOrNonWorkingDayIds)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "DEPENDENT_RESOURCE_CONFLICT",
+                    "Cannot remove a working day referenced by class whole-day unavailability. Clear those restrictions first."
             );
         }
 
