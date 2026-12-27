@@ -40,7 +40,7 @@ io.github.mohammadm01.ismtimetables
 │   └── persistence/             # JPA entities + repos + native SKIP LOCKED query adapter
 ├── scheduler/                   # ★ ZERO Spring / JPA / Servlet / HTTP imports! ★
 │   ├── api/                     # SchedulingEngine, ScheduleValidator interfaces + immutable problem/result/validation records
-│   ├── model/                   # SchedulingProblem, SchedulingCandidate, SchedulingTeacher, SchedulingClass, SchedulingAssignment, SchedulingTimeSlot, LessonBlock, SolverOptions, SolverOutcome, SolverStopReason, SolutionScore, ConstraintViolation, ValidationResult, CancellationSignal
+│   ├── model/                   # SchedulingProblem, SchedulingCandidate, SchedulingTeacher, SchedulingClass, SchedulingAssignment, SchedulingTimeSlot, LessonBlock, SolverOptions, SolverOutcome, SolverStopReason, SolutionScore, ConstraintViolation, ValidationResult, CancellationToken
 │   ├── cpsat/                   # CpSatSchedulingEngine, CpSatModelBuilder, DecisionVariableRegistry, CandidateSlotGenerator, LessonOccurrenceFactory, ObjectiveBuilder, CandidateDiversityPolicy, SolutionExtractor, SolverResultMapper, NativeLibraryInitializer
 │   └── validator/               # DefaultScheduleValidator, OccupancyValidator, WorkloadValidator, WeeklyDemandValidator, LessonBlockValidator, AvailabilityValidator, LockedLessonValidator
 ├── timetable/

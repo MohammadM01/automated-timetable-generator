@@ -22,7 +22,7 @@ sequenceDiagram
         Cancel->>DB: UPDATE status = CANCEL_REQUESTED (WHERE RUNNING)
         W1->>DB: Heartbeat renewLease(token=1)
         DB-->>W1: HeartbeatStatus(CANCEL_REQUESTED)
-        W1->>W1: cancellationSignal.requestStop()
+        W1->>W1: cancellationSource.requestCancel()
         W1->>DB: TX3 conditional UPDATE -> CANCELLED / USER_CANCELLED + close attempt=1
     else Path B: W1 stalls/crashes, lease expires, W2 retries, W1 wakes late
         Sweep->>DB: Find lease_expires_at < DB NOW()

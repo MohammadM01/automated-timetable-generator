@@ -16,7 +16,7 @@ public interface SchedulingEngine {
     SolveOutcome solve(
         SchedulingProblem problem,
         SolverOptions options,
-        CancellationSignal cancellation
+        CancellationToken cancellationToken
     );
 }
 
@@ -27,9 +27,25 @@ public interface ScheduleValidator {
     );
 }
 
-public interface CancellationSignal {
+/**
+ * Read-only cancellation view passed to SchedulingEngine and solver callbacks.
+ * The solver can ONLY observe cancellation; it cannot trigger it.
+ */
+public interface CancellationToken {
     boolean isCancelled();
-    void requestStop();
+    static CancellationToken none() { return () -> false; }
+}
+
+/**
+ * Authorized cancellation handle owned by the generation orchestration layer
+ * (GenerationWorker / lifecycle hooks) — never passed into SchedulingEngine.
+ */
+public final class CancellationSource {
+    private final java.util.concurrent.atomic.AtomicBoolean cancelled =
+        new java.util.concurrent.atomic.AtomicBoolean(false);
+    public void requestCancel() { cancelled.set(true); }
+    public boolean isCancellationRequested() { return cancelled.get(); }
+    public CancellationToken token() { return cancelled::get; }
 }
 ```
 
@@ -63,17 +79,25 @@ All collection fields inside `SchedulingProblem`, `SchedulingCandidate`, and `So
 | `ObjectiveBuilder` | Builds weighted integer linear objective (`CON-S01`–`CON-S09`). |
 | `CandidateDiversityPolicy` | Adds Hamming/no-good cut over **real `(class, subject, teacher, slot)` placements** (never internal occurrence IDs, `OQ-013`) between candidate iterations. |
 | `SolutionExtractor` | Reads `solver.value(...)` (or callback `value(...)`) into immutable `SchedulingCandidate`s w/ ordered `occupiedSlots`. |
-| `SolverResultMapper` | Combines `(CpSolverStatus, stopReason)` using monotonic `System.nanoTime()` vs `budgetNanos` & cancel flag to guarantee `TIMED_OUT_NO_SOLUTION != INFEASIBLE` (`BR-009`). |
-| `CpSatSchedulingEngine` | Top-level adapter implementing `SchedulingEngine`; guarantees native object lifecycle cleanup & runs inside `try/catch` mapping fatal native faults to `SolveOutcome.SolverError`. |
+| `CpSatCancellationBridge` | Adapter-local bridge translating the read-only `CancellationToken` into native OR-Tools `CpSolverSolutionCallback.stopSearch()` (and bounded time-slice re-checks when cancelling *before* the first solution is found — PoC verification required). |
+| `SolverResultMapper` | Combines `(CpSolverStatus, stopReason, validationStatus, infrastructureError)` using monotonic `System.nanoTime()` vs `budgetNanos` & cancel token to distinguish all **11** outcomes cleanly (`TIMED_OUT_NO_SOLUTION != INFEASIBLE`, `NATIVE_LIBRARY_ERROR`/`INFRA_ERROR != INFEASIBLE`, `BR-009`). |
+| `CpSatSchedulingEngine` | Top-level adapter implementing `SchedulingEngine`; guarantees native object lifecycle cleanup & runs inside `try/catch` mapping fatal native faults (`UnsatisfiedLinkError`, native exception) cleanly to `SolveOutcome.SolverError` (never `Infeasible`). |
 
-> **PoC Verification Flag (Unverified Yet):** Verify (a) exact pinned OR-Tools Maven artifact version & Java 21 loading on Windows (VC++ Redistributable) and `glibc` Linux Docker, (b) Spring Boot layered/exploded JAR extraction, and (c) how to stop `CpSolver.solve()` cooperatively *before* any first solution is found (callback `stopSearch()` only fires on solution discovery; evaluate `solver.stopSearch()` if available in pinned version or bounded time-slice restarts).
+> **PoC Verification Flag (Unverified Yet):** Native OR-Tools integration is **not yet verified**. PoC must confirm: (a) exact pinned OR-Tools Maven artifact version & Java 21 loading on Windows (VC++ Redistributable) and `glibc` Linux Docker, (b) Spring Boot layered/exploded JAR extraction, and (c) cooperative stopping *before* any first solution is found (callback `stopSearch()` only fires on solution discovery; evaluate `solver.stopSearch()` if available in pinned version or bounded time-slice restarts).
+
+### Cooperative Cancellation Lifecycle (Capability Separation)
+- **Read-only solver view:** `SchedulingEngine.solve(...)` accepts `CancellationToken` (only `isCancelled()`). The solver and `CpSatModelBuilder` hold **no** authority to mutate cancellation state.
+- **Orchestrator authority:** `GenerationWorker` owns `CancellationSource` and calls `requestCancel()` only after detecting `CANCEL_REQUESTED` via authenticated DB heartbeat (`GenerationHeartbeatService`) or Spring graceful shutdown.
+- **Cancel before first solution:** Checked between bounded solver time slices (exact mid-solve native interruption requires PoC verification).
+- **Cancel after candidate discovery:** `CpSatCancellationBridge` stops callback search on the next solution event and exits the alternative loop; if the job transitions to `CANCELLED`/`USER_CANCELLED`, **zero** candidates are marked publishable.
+- **Cancel racing with completion:** Resolved strictly by PostgreSQL conditional `UPDATE` inside `TX3` (`fencing_token` + `status` check) so exactly one terminal state wins (`EC-014`).
 
 ---
 
 ## 3. Proposed Algorithm Pseudocode
 
 ```text
-function solve(problem, options, cancellation):
+function solve(problem, options, cancellationToken):
     1. ensureNativeLibrariesLoaded()
     2. effectiveReqs = validateAndNormalize(problem)      // fail fast on zero domains
     3. blocks        = LessonOccurrenceFactory.expand(effectiveReqs)
@@ -83,7 +107,7 @@ function solve(problem, options, cancellation):
     6. candidates = []
     7. deadline   = nanoTime() + options.maxWallTime
     8. while candidates.size < options.requestedAlternatives AND nanoTime() < deadline:
-           if cancellation.isCancelled(): break
+           if cancellationToken.isCancelled(): break
            model = new CpModel()
            vars  = DecisionVariableRegistry.createSparseVars(model, validStarts, problem)
            addHardConstraints(model, vars, problem)       // CON-H01..H19

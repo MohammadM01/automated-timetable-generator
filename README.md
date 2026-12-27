@@ -82,6 +82,8 @@ Exact dependency versions will be finalized after compatibility verification and
 - [High-Level Design (HLD)](docs/03-hld.md) — End-to-end architecture, job lifecycle, consistency, security, and scalability
 - [Database Design](docs/04-database-design.md) — Proposed 33-table PostgreSQL schema, constraints, indexes, concurrency, tenancy, and ERDs
 - [Low-Level Design (LLD)](docs/05-low-level-design.md) — Proposed Java 21 package structure, classes, scheduling engine contract, validator, concurrency, and testability
+- [REST API Contracts](docs/06-api-contracts.md) & [OpenAPI 3.1.1 Spec](docs/api/openapi.yaml) — Proposed 80-operation V1.0 contract, RFC 9457 errors, async generation, and traceability
+- [Security Architecture](docs/08-security.md) — Proposed Spring Security sessions, SPA CSRF, tenant authorization matrix, STRIDE/OWASP threat model, and 66 planned tests
 - [Domain Boundaries](docs/architecture/domain-boundaries.md) — Logical modules, ownership, and forbidden dependencies
 - [End-to-End User Flow](docs/architecture/end-to-end-user-flow.md) — Complete 30-stage principal journey with sequence diagrams
 - [Scheduling Engine Architecture](docs/architecture/scheduling-engine.md) — CP-SAT modeling, worked example, validation, and diagnostics

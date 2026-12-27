@@ -36,7 +36,8 @@ public class PublicationService {
     //         effective_range non-overlapping (GiST ex_pub_no_overlap)
     // Freezes historical labels (BR-021) + writes audit_events
     public PublicationResult publish(TenantContext ctx, PublishTimetableCommand cmd);
-    public void cancelScheduledPublication(TenantContext ctx, UUID publicationId);
+    public CancelPublicationResult cancelScheduledPublication(
+        TenantContext ctx, UUID publicationId, CancelPublicationCommand cmd);
     public PublicationResult rollbackToVersion(TenantContext ctx, TimetableVersionId targetVersionId, PublishMetadata meta);
 }
 
@@ -61,10 +62,26 @@ public class TimetableQueryService {
 
 ---
 
-## 3. Publication Scope, Future Cancellation & Gap Prevention (V1.0)
+## 3. Publication Scope, Multiple Future Publications & Gap Prevention (V1.0)
 - **Scope:** Locked strictly to **`WHOLE_SCHOOL`** per `(school_id, academic_year_id)` in V1.0.
-- **Open-ended cutover:** Replacing `[Jun 15, )` with new cutover `Oct 1` truncates the existing row to `[Jun 15, Oct 1)` and inserts the new `SCHEDULED` row `[Oct 1, )` atomically under `academic_years FOR UPDATE`.
-- **Cancelling a future `SCHEDULED` publication (preventing accidental coverage gaps!):** When a `SCHEDULED` publication `[Oct 1, )` that truncated a predecessor `[Jun 15, Oct 1)` is cancelled, `PublicationService.cancelScheduledPublication(...)` atomically sets the future row to `CANCELLED` **and** restores/extends the predecessor's open-ended range `[Jun 15, )` (if `replaced_by_publication_id` links them) — **never** leaving an accidental blackout gap unless the principal explicitly confirms leaving the date unscheduled!
+- **Immediate replacement (`newStart <= oldStart`):** Inside `academic_years FOR UPDATE`, prior overlapping `ACTIVE`/`SCHEDULED` row is marked `SUPERSEDED` (excluded from GiST), new row inserted.
+- **Open-ended cutover (`newStart > oldStart`):** Truncates existing `[Jun 15, )` to `[Jun 15, Oct 1)`, inserts new `SCHEDULED` row `[Oct 1, )`, and links `replaced_by_publication_id` atomically.
+- **Cancelling a `SCHEDULED` publication with multiple future publications (Phase 5 Carry-Forward Fix!):**
+  Suppose the active/scheduled timeline contains:
+  - **Publication A:** `[2026-01-01, 2026-04-01)` *(truncated predecessor)*
+  - **Publication B:** `[2026-04-01, 2026-07-01)` *(`SCHEDULED` — being cancelled)*
+  - **Publication C:** `[2026-07-01, )` *(`SCHEDULED` — next future publication)*
+
+  When `B` is cancelled, **`A` MUST extend ONLY up to `min(nextSuccessor.lower(), ∞)` = `2026-07-01` (`[2026-01-01, 2026-07-01)`), leaving `C [2026-07-01, )` completely intact!** It must **never** blindly reopen `A` indefinitely!
+
+| Scenario | Behavior Under `academic_years FOR UPDATE` |
+| --- | --- |
+| **Immediate replacement** | Old row → `SUPERSEDED`; new row inserted covering `[newStart, newEndOrInfinity)`. |
+| **Cancel intermediate future pub (`B` before `C`)** | `B` → `CANCELLED`. If `leaveGap == false` and predecessor `A` exists, extend `A`'s upper bound strictly to `nextScheduled.lower()` (`2026-07-01`). `C` remains untouched. |
+| **Cancel final future pub (`C`, no successor)** | `C` → `CANCELLED`. If `leaveGap == false` and predecessor `B` exists, restore `B`'s upper bound to `infinity` (`[2026-04-01, )`). |
+| **No predecessor available** | Earliest `SCHEDULED` row → `CANCELLED`; dates before next publication remain unscheduled (reported explicitly in response). |
+| **Explicitly authorized timetable gap** | Principal explicitly passes `leaveGap = true` (confirmation flag); predecessor is **not** extended, leaving the cancelled window intentionally unscheduled. |
+| **Concurrent publication edit/cancel** | Serialized by `schools (FOR SHARE)` → `academic_years (FOR UPDATE)` → `timetable_publications` `@Version` + GiST `ex_pub_no_overlap`; stale concurrent requests fail with `409 PUBLICATION_CONFLICT`. |
 
 ---
 

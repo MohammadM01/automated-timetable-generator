@@ -11,16 +11,25 @@ Shows how the framework-independent `SchedulingEngine` and `ScheduleValidator` i
 classDiagram
     class SchedulingEngine {
         <<interface>>
-        +solve(SchedulingProblem, SolverOptions, CancellationSignal) SolveOutcome
+        +solve(SchedulingProblem, SolverOptions, CancellationToken) SolveOutcome
     }
     class ScheduleValidator {
         <<interface>>
         +validate(SchedulingProblem, SchedulingCandidate) ValidationResult
     }
-    class CancellationSignal {
-        <<interface>>
+    class CancellationToken {
+        <<interface — read-only>>
         +isCancelled() boolean
-        +requestStop() void
+    }
+    class CancellationSource {
+        <<orchestrator-only>>
+        +requestCancel() void
+        +isCancellationRequested() boolean
+        +token() CancellationToken
+    }
+    class CpSatCancellationBridge {
+        -CancellationToken token
+        +onSolutionCallback() void
     }
     class SolveOutcome {
         <<sealed interface>>
@@ -31,7 +40,7 @@ classDiagram
         -SolutionExtractor extractor
         -CandidateDiversityPolicy diversityPolicy
         -SolverResultMapper resultMapper
-        +solve(SchedulingProblem, SolverOptions, CancellationSignal) SolveOutcome
+        +solve(SchedulingProblem, SolverOptions, CancellationToken) SolveOutcome
     }
     class CpSatModelBuilder {
         -CandidateSlotGenerator slotGenerator
@@ -58,7 +67,10 @@ classDiagram
 
     SchedulingEngine <|.. CpSatSchedulingEngine : implements
     SchedulingEngine ..> SolveOutcome : returns
-    SchedulingEngine ..> CancellationSignal : polls
+    SchedulingEngine ..> CancellationToken : observesOnly
+    CancellationSource ..> CancellationToken : exposes
+    CpSatSchedulingEngine *-- CpSatCancellationBridge : bridges
+    CpSatCancellationBridge ..> CancellationToken : polls
     CpSatSchedulingEngine *-- CpSatModelBuilder : uses
     CpSatModelBuilder ..> OrToolsNativeRuntime : buildsModel
     CpSatSchedulingEngine ..> OrToolsNativeRuntime : invokesSolve

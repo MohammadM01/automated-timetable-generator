@@ -47,7 +47,7 @@ sequenceDiagram
 
 ## 4. Design Decisions
 - Locking `academic_years FOR UPDATE` serializes concurrent publishes even when **zero** active publication row exists yet!
-- Cancelling a future `SCHEDULED` row restores predecessor's open-ended range unless blackout explicitly confirmed.
+- Cancelling a future `SCHEDULED` row extends its predecessor **only up to the next scheduled publication's start date** (or open-ended if no successor exists), unless the principal explicitly confirms leaving a gap (`leaveGap = true`). Example: with `A [Jan 1, Apr 1)`, `B [Apr 1, Jul 1)`, `C [Jul 1, )`, cancelling `B` extends `A` to `[Jan 1, Jul 1)` leaving `C` intact.
 
 ## 5. Failure Scenarios
 - Concurrent scheduling edit arrives mid-TX → `schools FOR SHARE` blocks/detects revision mismatch → `409 STALE_CANDIDATE`, prior live timetable untouched.

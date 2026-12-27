@@ -13,7 +13,7 @@
   - Bounded `ThreadPoolExecutor` (`core = max = maxGlobalConcurrentJobs`, dev baseline **`1`**, tiny bounded queue — excess stays safely in PostgreSQL `QUEUED`!).
   - Separate `num_search_workers` cap inside CP-SAT (dev baseline `1–2` on low-RAM containers).
   - Separate HikariCP pool sizing: short TXs mean small pool (`e.g., 10–15` connections) serves high read/write concurrency effortlessly since **zero connections are held during solving**.
-- **Native memory & graceful shutdown:** Cap concurrent native solves to protect off-heap C++ RAM; `SmartLifecycle` flips active `CancellationSignal` flags on shutdown, awaits bounded drain, and leaves uncompleted leases to recover cleanly.
+- **Native memory & graceful shutdown:** Cap concurrent native solves to protect off-heap C++ RAM; `SmartLifecycle` calls `cancellationSource.requestCancel()` on active runs during shutdown, awaits bounded drain, and leaves uncompleted leases to recover cleanly.
 
 ---
 

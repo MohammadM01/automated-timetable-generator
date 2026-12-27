@@ -65,7 +65,7 @@ Scenario: Generation starts → reads `scheduling_config_revision = 4` → Reque
 | 4 | Config change during publication | Publish TX re-reads `schools.scheduling_config_revision` (holding lock order `schools` `FOR SHARE` → `academic_years` `FOR UPDATE`); mismatch aborts with `409 STALE_CANDIDATE`. |
 | 5 | Candidate edited during publication | Publish TX locks `timetable_versions` row (`FOR UPDATE`), verifies `content_revision == latestValidation.validated_content_revision` (`409` on drift). |
 | 6 | DB failure mid-publish | Full transaction rollback — prior `ACTIVE` publication remains completely untouched! |
-| 7 | Cancel future `SCHEDULED` publication | Sets `publication_status = 'CANCELLED'` (excluded from GiST index so dates reopen cleanly; history preserved!). |
+| 7 | Cancel future `SCHEDULED` publication | Sets `publication_status = 'CANCELLED'` (excluded from GiST index). If `leaveGap = false` and predecessor `A` exists, extends `A` **only** to `min(nextSuccessor.lower(), ∞)` — e.g., with `A [Jan 1, Apr 1)`, `B [Apr 1, Jul 1)`, `C [Jul 1, )`, cancelling `B` extends `A` to **`[Jan 1, Jul 1)`** leaving `C` intact! If `C` (final) is cancelled, `A` extends to `[start, )`. If no predecessor or `leaveGap = true`, gap stays explicit and reported. |
 | 8 | Attempt to edit a `PUBLISHED`/`SUPERSEDED` version | Service rejects edits unconditionally (`version_kind NOT IN ('CANDIDATE','DRAFT')` → `409 IMMUTABLE_VERSION`); edit only by cloning a new `DRAFT`! |
 
 **Replacing an Open-Ended Range `[2026-06-15, )` with New Effective Date `2026-10-01`:**

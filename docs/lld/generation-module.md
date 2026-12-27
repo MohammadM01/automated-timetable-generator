@@ -15,7 +15,7 @@
 | 4 | `GenerationSnapshotFactory` | **`TX1` (`REPEATABLE READ`)** | Captures consistent MVCC snapshot + `schedulingConfigRevision` + SHA-256 (excludes contact PII) |
 | 5 | `GenerationApplicationService` | **`TX1` (`REPEATABLE READ`)** | Checks idempotency (`UNIQUE (school_id, idempotency_key)` + fingerprint) & 1 active job/school; inserts `QUEUED` job + audit → returns `202` |
 | 6 | `GenerationJobClaimService` | **`TX2` (`READ COMMITTED`)** | `FOR UPDATE SKIP LOCKED`, increments `attempt_no`/`fencing_token`, sets `lease_owner`/`lease_expires_at`, inserts **mutable attempt row** in `generation_job_attempts`, **releases DB conn!** |
-| 7 | `GenerationWorker` → `SchedulingEngine` | **NO DB TX OPEN!** | Verifies SHA-256, builds `SchedulingProblem`, invokes CP-SAT adapter w/ `CancellationSignal` + `GenerationHeartbeatService` |
+| 7 | `GenerationWorker` → `SchedulingEngine` | **NO DB TX OPEN!** | Verifies SHA-256, builds `SchedulingProblem`, invokes CP-SAT adapter w/ read-only `CancellationToken` (while `GenerationWorker` retains `CancellationSource`) + `GenerationHeartbeatService` |
 | 8 | `GenerationWorker` → `ScheduleValidator` | **NO DB TX OPEN!** | Runs **independent pure-Java validator** on every candidate (rejects any hard violation → `SOLVER_ERROR`) |
 | 9 | `GenerationResultPersistenceService` | **`TX3` (`READ COMMITTED`)** | Conditional `UPDATE` verifying `(status, fencing_token, lease_owner)`, delegates candidate save to `TimetablePersistencePort`, closes attempt row, records audit |
 | 10 | `GenerationStatusQueryService` | Read-only | Tenant-scoped polling DTO (`status`, `outcome`, `stopReason`, `failureReason`, progress) |
@@ -73,8 +73,8 @@ public record GenerationResourcePolicy(
 
 ## 3. Attempt History, Shutdown & Cancellation Semantics
 - **`generation_job_attempts`:** **One mutable lifecycle row per attempt** — created on claim (`TX2`), updated **once** when finished/expired/cancelled, **never** deleted or overwritten by subsequent retries.
-- **Cooperative Cancellation:** `GenerationWorker` polls `HeartbeatStatus.cancelRequested()` on a lightweight heartbeat schedule and signals `CancellationSignal.requestStop()`. Note: exact OR-Tools mid-search interruption behavior (between solutions) is flagged for PoC verification.
-- **Graceful Shutdown:** On Spring `SmartLifecycle.stop()`, stop claiming new jobs, flip active `CancellationSignal` flags, await bounded drain timeout, and release executors cleanly so uncompleted leases recover safely on restart.
+- **Cooperative Cancellation (Capability Separation):** `GenerationWorker` owns `CancellationSource` (with `requestCancel()`), polls `HeartbeatStatus.cancelRequested()` on a lightweight heartbeat schedule, and calls `cancellationSource.requestCancel()` — passing only the read-only `CancellationToken` (`isCancelled()`) into `SchedulingEngine.solve(...)`. Authenticated `POST /api/v1/generation-jobs/{jobId}/cancellation` updates DB state (`QUEUED` → `CANCELLED`, or `RUNNING` → `CANCEL_REQUESTED`); it never touches worker threads directly. Exact OR-Tools mid-search interruption before the first solution is flagged for PoC verification.
+- **Graceful Shutdown:** On Spring `SmartLifecycle.stop()`, stop claiming new jobs, call `cancellationSource.requestCancel()` for active runs, await bounded drain timeout, and release executors cleanly so uncompleted leases recover safely on restart.
 
 ---
 

@@ -1,0 +1,3476 @@
+openapi: 3.1.1
+info:
+  title: iSM Timetables REST API
+  summary: Multi-tenant school timetable generation and academic scheduling API (V1.0 proposed contract)
+  description: |
+    Proposed V1.0 (Initial-Release) REST API contract for **iSM Timetables**.
+
+    - **Authentication:** Server-side sessions via Spring Session JDBC (`JSESSIONID` `HttpOnly` cookie) paired with SPA CSRF protection (`XSRF-TOKEN` cookie + `X-XSRF-TOKEN` header). **No JWT access tokens** are used for the web SPA.
+    - **Tenant Isolation:** School ownership is derived strictly from the authenticated user's active database membership. Client-supplied `schoolId` values are never trusted.
+    - **Errors:** RFC 9457 Problem Details (`application/problem+json`) with stable `errorCode` and `correlationId`.
+    - **Scope:** Strictly V1.0 Initial-Release operations. Deferred V1.1+/V2.0+ features are intentionally excluded.
+    - **Status:** `PROPOSED` design artifact — zero endpoints are implemented yet.
+  version: 1.0.0-draft
+  license:
+    name: MIT (repository current license; commercial strategy under owner review)
+    identifier: MIT
+servers:
+  - url: /api/v1
+    description: Same-origin relative base path (Vite proxy in local dev; reverse proxy / same-origin in production)
+tags:
+  - name: Auth & Identity
+    description: CSRF bootstrap, atomic school onboarding, session authentication, recovery, and membership
+  - name: School Configuration
+    description: School profile, logo, scheduling policies, academic years, terms, and flexible daily calendars
+  - name: Academic Structure
+    description: Dynamic standards, class sections, subjects, inheritance, and complete division overrides
+  - name: Teachers & Principal
+    description: Teacher directory, workload policies, availability, eligibilities, and principal teaching profile
+  - name: Teaching Assignments & Rules
+    description: Write-skew-safe teaching assignments, coverage reconciliation, rule profiles, and locked lessons
+  - name: Generation Jobs
+    description: Asynchronous CP-SAT timetable generation, polling, cooperative cancellation, and candidates
+  - name: Timetables & Publication
+    description: Candidate comparison, drafts, backend-validated swaps, revalidation, atomic publication, and rollback
+  - name: Views, Reports & Exports
+    description: Grid projections, workload/free-period views, Excel/print exports, and conditional PDF export
+  - name: Audit
+    description: Read-only tenant audit event trail
+security:
+  - sessionCookie: []
+paths:
+  /auth/csrf:
+    get:
+      tags: [Auth & Identity]
+      operationId: getCsrfToken
+      summary: Obtain or refresh the SPA CSRF token cookie
+      security: []
+      responses:
+        "200":
+          description: CSRF token issued (also set as XSRF-TOKEN cookie)
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CsrfTokenResponse"
+              example:
+                headerName: X-XSRF-TOKEN
+                cookieName: XSRF-TOKEN
+                token: synthetic-csrf-token-value
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /auth/register:
+    post:
+      tags: [Auth & Identity]
+      operationId: registerSchoolWithPrincipal
+      summary: Register a new school and initial principal account atomically
+      security:
+        - csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterSchoolRequest"
+            example:
+              schoolName: Sunrise Model School
+              timezone: Asia/Kolkata
+              principalName: Sample Principal
+              email: principal@example.edu
+              password: ExampleStrongPassword!123
+      responses:
+        "201":
+          description: School, user, settings, default academic metadata, and PRINCIPAL membership created
+          headers:
+            Location:
+              schema: { type: string }
+              description: /api/v1/auth/me
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrentUserResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /auth/login:
+    post:
+      tags: [Auth & Identity]
+      operationId: login
+      summary: Authenticate with email and password (creates rotated HttpOnly session cookie)
+      security:
+        - csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+            example:
+              email: principal@example.edu
+              password: ExampleStrongPassword!123
+      responses:
+        "200":
+          description: Authenticated; rotates session ID and refreshes CSRF token
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+              description: HttpOnly JSESSIONID (Secure in prod, SameSite=Lax) and refreshed XSRF-TOKEN
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrentUserResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /auth/logout:
+    post:
+      tags: [Auth & Identity]
+      operationId: logout
+      summary: Invalidate the current server-side session and clear session cookies
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      responses:
+        "204":
+          description: Session invalidated
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /auth/me:
+    get:
+      tags: [Auth & Identity]
+      operationId: getCurrentUser
+      summary: Retrieve current authenticated user and active school membership
+      responses:
+        "200":
+          description: Current authenticated context
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrentUserResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /auth/password-recovery:
+    post:
+      tags: [Auth & Identity]
+      operationId: requestPasswordRecovery
+      summary: Request a single-use password reset token (uniform anti-enumeration response)
+      description: Email delivery provider remains open per `OQ-017`; returns `202` regardless of whether email exists.
+      security:
+        - csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordRecoveryRequest"
+      responses:
+        "202":
+          description: Accepted uniformly without revealing account existence
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /auth/password-reset:
+    post:
+      tags: [Auth & Identity]
+      operationId: confirmPasswordReset
+      summary: Redeem a single-use password reset token and invalidate all active sessions
+      security:
+        - csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordResetConfirmRequest"
+      responses:
+        "204":
+          description: Password updated and active sessions revoked
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /schools/current/membership:
+    get:
+      tags: [Auth & Identity]
+      operationId: getCurrentMembership
+      summary: Retrieve the authenticated principal's active school membership
+      responses:
+        "200":
+          description: Active membership details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MembershipResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /schools/current/sessions:
+    get:
+      tags: [Auth & Identity]
+      operationId: listMySessions
+      summary: List metadata for the current user's active sessions (never returns raw session IDs)
+      responses:
+        "200":
+          description: Active session references
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SessionSummaryResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /schools/current/sessions/{sessionRef}:
+    delete:
+      tags: [Auth & Identity]
+      operationId: revokeMySession
+      summary: Revoke one of the authenticated user's active sessions
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/SessionRef"
+      responses:
+        "204":
+          description: Session revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /school:
+    get:
+      tags: [School Configuration]
+      operationId: getSchoolProfile
+      summary: Retrieve the authorized school's profile
+      responses:
+        "200":
+          description: School profile
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SchoolProfileResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    patch:
+      tags: [School Configuration]
+      operationId: updateSchoolProfile
+      summary: Update cosmetic school profile fields (does not bump schedulingConfigRevision)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSchoolProfileRequest"
+      responses:
+        "200":
+          description: Updated profile
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SchoolProfileResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /school/logo:
+    put:
+      tags: [School Configuration]
+      operationId: uploadSchoolLogo
+      summary: Upload or replace the school logo (PNG/JPEG only, magic-byte validated)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: PNG or JPEG image up to configured size cap (proposed default 2 MB)
+      responses:
+        "200":
+          description: Logo updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SchoolAssetResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /school/settings:
+    get:
+      tags: [School Configuration]
+      operationId: getSchoolSettings
+      summary: Retrieve school-level scheduling policies
+      responses:
+        "200":
+          description: School scheduling policy settings
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SchoolSettingsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    put:
+      tags: [School Configuration]
+      operationId: updateSchoolSettings
+      summary: Replace school scheduling policies (bumps schedulingConfigRevision)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSchoolSettingsRequest"
+      responses:
+        "200":
+          description: Settings saved and schedulingConfigRevision incremented
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SchoolSettingsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /school/config-status:
+    get:
+      tags: [School Configuration]
+      operationId: getConfigCompleteness
+      summary: Retrieve current schedulingConfigRevision and configuration readiness checklist
+      parameters:
+        - name: academicYearId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Configuration readiness summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfigCompletenessResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /academic-years:
+    get:
+      tags: [School Configuration]
+      operationId: listAcademicYears
+      summary: List school academic years and terms
+      responses:
+        "200":
+          description: Academic years
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AcademicYearResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [School Configuration]
+      operationId: createAcademicYear
+      summary: Create a new academic year
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAcademicYearRequest"
+      responses:
+        "201":
+          description: Academic year created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcademicYearResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /academic-years/{yearId}:
+    patch:
+      tags: [School Configuration]
+      operationId: updateAcademicYear
+      summary: Update, activate, or archive an academic year
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAcademicYearRequest"
+      responses:
+        "200":
+          description: Updated academic year
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcademicYearResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /academic-years/{yearId}/terms:
+    post:
+      tags: [School Configuration]
+      operationId: createAcademicTerm
+      summary: Add an optional term inside an academic year
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAcademicTermRequest"
+      responses:
+        "201":
+          description: Term created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcademicTermResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /academic-years/{yearId}/calendar:
+    get:
+      tags: [School Configuration]
+      operationId: getCalendarLayout
+      summary: Retrieve working days, variable daily period layouts, breaks, and assembly slots
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+      responses:
+        "200":
+          description: Weekly calendar layout
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarLayoutResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [School Configuration]
+      operationId: replaceCalendarLayout
+      summary: Replace weekly working day layouts and period slots transactionally
+      description: Rejects overlapping period times, warns/blocks removal of referenced slots, updates break groups, and increments `schedulingConfigRevision`.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplaceCalendarLayoutRequest"
+      responses:
+        "200":
+          description: Calendar updated
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarLayoutResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+
+  /academic-years/{yearId}/standards:
+    get:
+      tags: [Academic Structure]
+      operationId: listStandards
+      summary: List dynamic standards for an academic year
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - name: active
+          in: query
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: Standards list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/StandardResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      tags: [Academic Structure]
+      operationId: createStandard
+      summary: Create a standard (no hardcoded grade list)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateStandardRequest"
+      responses:
+        "201":
+          description: Standard created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StandardResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /academic-years/{yearId}/standards/{standardId}:
+    patch:
+      tags: [Academic Structure]
+      operationId: updateStandard
+      summary: Rename, reorder, or safely deactivate a standard
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/StandardId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateStandardRequest"
+      responses:
+        "200":
+          description: Standard updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StandardResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /academic-years/{yearId}/class-sections:
+    get:
+      tags: [Academic Structure]
+      operationId: listClassSections
+      summary: List class sections (divisions) for an academic year
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - name: standardId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: active
+          in: query
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: Class sections
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ClassSectionResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [Academic Structure]
+      operationId: createClassSection
+      summary: Create a division/class section under a standard
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateClassSectionRequest"
+      responses:
+        "201":
+          description: Class section created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClassSectionResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /academic-years/{yearId}/class-sections/{classSectionId}:
+    patch:
+      tags: [Academic Structure]
+      operationId: updateClassSection
+      summary: Update division name, capacity, homeroom, class teacher, or deactivate safely
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/ClassSectionId"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateClassSectionRequest"
+      responses:
+        "200":
+          description: Class section updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClassSectionResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /academic-years/{yearId}/class-sections/{classSectionId}/unavailability:
+    put:
+      tags: [Academic Structure]
+      operationId: replaceClassUnavailability
+      summary: Replace blocked/unavailable periods for a class section (CON-H10)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/ClassSectionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplaceClassUnavailabilityRequest"
+      responses:
+        "200":
+          description: Class unavailability replaced; schedulingConfigRevision bumped
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClassUnavailabilityResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /subjects:
+    get:
+      tags: [Academic Structure]
+      operationId: listSubjects
+      summary: List subjects in the school catalog
+      parameters:
+        - name: active
+          in: query
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: Subjects catalog
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SubjectResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [Academic Structure]
+      operationId: createSubject
+      summary: Create a subject with unique-per-school code
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSubjectRequest"
+      responses:
+        "201":
+          description: Subject created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubjectResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /subjects/{subjectId}:
+    patch:
+      tags: [Academic Structure]
+      operationId: updateSubject
+      summary: Update subject metadata or safely deactivate
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/SubjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSubjectRequest"
+      responses:
+        "200":
+          description: Subject updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubjectResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /academic-years/{yearId}/subject-requirements:
+    get:
+      tags: [Academic Structure]
+      operationId: listEffectiveSubjectRequirements
+      summary: List standard defaults and resolved effective class-subject requirements (showing inheritance vs override)
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - name: standardId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: classSectionId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: includeInherited
+          in: query
+          schema: { type: boolean, default: true }
+      responses:
+        "200":
+          description: Effective subject requirements
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/EffectiveSubjectRequirementResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /academic-years/{yearId}/standards/{standardId}/subject-requirements/{subjectId}:
+    put:
+      tags: [Academic Structure]
+      operationId: upsertStandardSubjectRequirement
+      summary: Create or update a standard-level subject requirement default and lesson block spec
+      description: Updates only non-overridden divisions (`BR-023`). Validates block sum equals `weeklyPeriods` (`BR-005`).
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/StandardId"
+        - $ref: "#/components/parameters/SubjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertSubjectRequirementRequest"
+      responses:
+        "200":
+          description: Standard requirement saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EffectiveSubjectRequirementResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /academic-years/{yearId}/class-sections/{classSectionId}/subject-requirements/{subjectId}:
+    put:
+      tags: [Academic Structure]
+      operationId: upsertDivisionSubjectOverride
+      summary: Create or update a complete division-level override row (BR-023)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/ClassSectionId"
+        - $ref: "#/components/parameters/SubjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertSubjectRequirementRequest"
+      responses:
+        "200":
+          description: Complete division override saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EffectiveSubjectRequirementResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+    delete:
+      tags: [Academic Structure]
+      operationId: deleteDivisionSubjectOverride
+      summary: Delete a division override and explicitly restore standard inheritance
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/ClassSectionId"
+        - $ref: "#/components/parameters/SubjectId"
+      responses:
+        "204":
+          description: Override removed; inheritance restored
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /teachers:
+    get:
+      tags: [Teachers & Principal]
+      operationId: listTeachers
+      summary: List teachers (paginated, filterable; duplicate display names supported)
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+        - $ref: "#/components/parameters/Sort"
+        - name: active
+          in: query
+          schema: { type: boolean }
+        - name: employmentType
+          in: query
+          schema:
+            $ref: "#/components/schemas/EmploymentType"
+        - name: search
+          in: query
+          schema: { type: string, maxLength: 100 }
+      responses:
+        "200":
+          description: Paginated teacher list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeacherPageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [Teachers & Principal]
+      operationId: createTeacher
+      summary: Create a teacher record (no login account required; duplicate displayName allowed)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTeacherRequest"
+      responses:
+        "201":
+          description: Teacher created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeacherResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /teachers/{teacherId}:
+    get:
+      tags: [Teachers & Principal]
+      operationId: getTeacher
+      summary: Retrieve teacher details and eligibilities
+      parameters:
+        - $ref: "#/components/parameters/TeacherId"
+      responses:
+        "200":
+          description: Teacher details
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeacherResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [Teachers & Principal]
+      operationId: updateTeacher
+      summary: Update teacher metadata or safely deactivate (isActive=false)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/TeacherId"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTeacherRequest"
+      responses:
+        "200":
+          description: Teacher updated
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeacherResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /teachers/{teacherId}/eligibilities:
+    put:
+      tags: [Teachers & Principal]
+      operationId: replaceTeacherEligibilities
+      summary: Replace subject and optional standard eligibilities for a teacher
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/TeacherId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplaceTeacherEligibilitiesRequest"
+      responses:
+        "200":
+          description: Eligibilities saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeacherEligibilitiesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /academic-years/{yearId}/teachers/{teacherId}/workload-policy:
+    put:
+      tags: [Teachers & Principal]
+      operationId: upsertTeacherWorkloadPolicy
+      summary: Create or update teacher workload caps, exact/preferred targets, and free-period rules
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/TeacherId"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertWorkloadPolicyRequest"
+      responses:
+        "200":
+          description: Workload policy saved; schedulingConfigRevision bumped
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkloadPolicyResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /academic-years/{yearId}/teachers/{teacherId}/availability:
+    put:
+      tags: [Teachers & Principal]
+      operationId: replaceTeacherAvailability
+      summary: Replace teacher availability matrix (UNAVAILABLE, PREFERRED, ADMIN_FREE_REQUIRED)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/TeacherId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplaceTeacherAvailabilityRequest"
+      responses:
+        "200":
+          description: Availability matrix replaced; schedulingConfigRevision bumped
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeacherAvailabilityResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /academic-years/{yearId}/teachers/{teacherId}/workload-summary:
+    get:
+      tags: [Teachers & Principal]
+      operationId: getTeacherWorkloadSummary
+      summary: Retrieve teacher assigned periods versus configured caps/targets
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/TeacherId"
+      responses:
+        "200":
+          description: Workload summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeacherWorkloadSummaryResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /academic-years/{yearId}/principal-profile:
+    get:
+      tags: [Teachers & Principal]
+      operationId: getPrincipalTeachingProfile
+      summary: Retrieve principal teaching preference, limits, and admin free-time rules
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+      responses:
+        "200":
+          description: Principal teaching profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrincipalProfileResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [Teachers & Principal]
+      operationId: upsertPrincipalTeachingProfile
+      summary: Configure principal teaching duties (supports teachingEnabled=false for 0 periods)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertPrincipalProfileRequest"
+      responses:
+        "200":
+          description: Principal profile saved; schedulingConfigRevision bumped
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrincipalProfileResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+
+  /academic-years/{yearId}/teaching-assignments:
+    get:
+      tags: [Teaching Assignments & Rules]
+      operationId: listTeachingAssignments
+      summary: List teaching assignments filtered by class, teacher, or subject
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - name: classSectionId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: teacherId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: subjectId
+          in: query
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: Paginated teaching assignments
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeachingAssignmentPageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [Teaching Assignments & Rules]
+      operationId: createTeachingAssignment
+      summary: Create a teaching assignment (write-skew-safe row locking)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTeachingAssignmentRequest"
+      responses:
+        "201":
+          description: Assignment created; schedulingConfigRevision bumped
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeachingAssignmentResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /academic-years/{yearId}/teaching-assignments/{assignmentId}:
+    patch:
+      tags: [Teaching Assignments & Rules]
+      operationId: updateTeachingAssignment
+      summary: Update allocated weekly periods or assigned teacher
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/AssignmentId"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTeachingAssignmentRequest"
+      responses:
+        "200":
+          description: Assignment updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeachingAssignmentResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+    delete:
+      tags: [Teaching Assignments & Rules]
+      operationId: deleteTeachingAssignment
+      summary: Remove a teaching assignment (blocked if referenced by historical timetables)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/AssignmentId"
+      responses:
+        "204":
+          description: Assignment removed
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /academic-years/{yearId}/teaching-assignments/coverage:
+    get:
+      tags: [Teaching Assignments & Rules]
+      operationId: getAssignmentCoverage
+      summary: Reconcile unassigned/over-assigned class-subject demand and teacher overloads
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+      responses:
+        "200":
+          description: Coverage reconciliation summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssignmentCoverageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /academic-years/{yearId}/rule-profiles:
+    get:
+      tags: [Teaching Assignments & Rules]
+      operationId: listRuleProfiles
+      summary: List soft-constraint weight rule profiles
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+      responses:
+        "200":
+          description: Rule profiles
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RuleProfileResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /academic-years/{yearId}/rule-profiles/{profileId}:
+    put:
+      tags: [Teaching Assignments & Rules]
+      operationId: updateRuleProfile
+      summary: Update integer soft-constraint weights (CON-S01..S09)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/ProfileId"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateRuleProfileRequest"
+      responses:
+        "200":
+          description: Rule profile updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuleProfileResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /academic-years/{yearId}/locked-lessons:
+    put:
+      tags: [Teaching Assignments & Rules]
+      operationId: replaceLockedLessons
+      summary: Replace locked/pinned lessons for regeneration (CON-H17)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplaceLockedLessonsRequest"
+      responses:
+        "200":
+          description: Locked lessons saved; schedulingConfigRevision bumped
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LockedLessonsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+
+  /generation-jobs:
+    post:
+      tags: [Generation Jobs]
+      operationId: submitGenerationJob
+      summary: Validate configuration, capture immutable snapshot, and enqueue asynchronous CP-SAT generation
+      description: |
+        Returns `202 Accepted` with `Location` header pointing to `/api/v1/generation-jobs/{jobId}`.
+        Pre-generation failures return `422` immediately with **zero** job record created (`BR-022`).
+        Unrestricted native solver parameters (threads, memory) are intentionally NOT exposed.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitGenerationJobRequest"
+            example:
+              academicYearId: 0193a8e0-1000-7000-8000-000000000001
+              expectedConfigRevision: 12
+              requestedAlternatives: 3
+              solverPreset: BALANCED
+              ruleProfileId: 0193a8e0-2000-7000-8000-000000000010
+      responses:
+        "202":
+          description: Generation job queued (or idempotently replayed)
+          headers:
+            Location:
+              schema: { type: string }
+              description: /api/v1/generation-jobs/{jobId}
+            Retry-After:
+              schema: { type: integer }
+              description: Suggested initial poll interval in seconds
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenerationJobResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    get:
+      tags: [Generation Jobs]
+      operationId: listGenerationJobs
+      summary: List generation jobs for the authenticated school
+      parameters:
+        - name: academicYearId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/JobStatus"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: Paginated generation jobs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenerationJobPageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /generation-jobs/{jobId}:
+    get:
+      tags: [Generation Jobs]
+      operationId: getGenerationJob
+      summary: Poll status, outcome, stage-based progress, and diagnostics for a generation job
+      description: |
+        Always returns `200 OK` when the job belongs to the caller's school — even when `status=FAILED` and `outcome=INFEASIBLE` or `TIMED_OUT_NO_SOLUTION`.
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Job resource
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenerationJobResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /generation-jobs/{jobId}/cancellation:
+    post:
+      tags: [Generation Jobs]
+      operationId: cancelGenerationJob
+      summary: Request cooperative cancellation of a QUEUED or RUNNING generation job
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "202":
+          description: Cancellation accepted (QUEUED -> CANCELLED immediately, or RUNNING -> CANCEL_REQUESTED)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenerationJobResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /generation-jobs/{jobId}/candidates:
+    get:
+      tags: [Generation Jobs]
+      operationId: listJobCandidates
+      summary: List independently verified timetable candidates produced by a job
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Verified candidate summaries
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TimetableVersionSummaryResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /academic-years/{yearId}/timetables:
+    get:
+      tags: [Timetables & Publication]
+      operationId: listTimetableVersions
+      summary: List candidates, drafts, published, superseded, and archived timetable versions
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - name: versionKind
+          in: query
+          schema:
+            $ref: "#/components/schemas/VersionKind"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: Timetable version list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimetableVersionPageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /timetables/{versionId}:
+    get:
+      tags: [Timetables & Publication]
+      operationId: getTimetableVersion
+      summary: Retrieve timetable version metadata, freshness status, validation status, and quality score
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+      responses:
+        "200":
+          description: Timetable version details
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimetableVersionDetailResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /timetables/compare:
+    post:
+      tags: [Timetables & Publication]
+      operationId: compareTimetables
+      summary: Compare 2–5 timetable candidates or drafts side by side
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompareTimetablesRequest"
+      responses:
+        "200":
+          description: Side-by-side penalty and placement comparison
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompareTimetablesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /timetables/{versionId}/drafts:
+    post:
+      tags: [Timetables & Publication]
+      operationId: cloneTimetableToDraft
+      summary: Clone a candidate or published version into an editable DRAFT version
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CloneDraftRequest"
+      responses:
+        "201":
+          description: Editable draft created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimetableVersionDetailResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /timetables/{versionId}/swaps:
+    post:
+      tags: [Timetables & Publication]
+      operationId: swapDraftLessons
+      summary: Atomically swap two lessons or move a lesson in a DRAFT version (backend-validated)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SwapLessonsRequest"
+      responses:
+        "200":
+          description: Swap applied, contentRevision bumped, soft warnings returned
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SwapLessonsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /timetables/{versionId}/lessons/{lessonId}/lock:
+    patch:
+      tags: [Timetables & Publication]
+      operationId: setTimetableLessonLock
+      summary: Toggle lock flag on a scheduled lesson in a draft version
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+        - $ref: "#/components/parameters/LessonId"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetLessonLockRequest"
+      responses:
+        "200":
+          description: Lesson lock updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LessonSlotDto"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+  /timetables/{versionId}/revalidations:
+    post:
+      tags: [Timetables & Publication]
+      operationId: revalidateTimetable
+      summary: Run independent deterministic validator against current live schedulingConfigRevision (AC-028)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+      responses:
+        "200":
+          description: Validation record persisted (may be valid or contain structured violations)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationRecordResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /timetables/{versionId}/publications:
+    post:
+      tags: [Timetables & Publication]
+      operationId: publishTimetable
+      summary: Atomically publish a validated fresh WHOLE_SCHOOL timetable version
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublishTimetableRequest"
+      responses:
+        "200":
+          description: Timetable published (active immediately or scheduled for future date)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicationResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /academic-years/{yearId}/publications:
+    get:
+      tags: [Timetables & Publication]
+      operationId: listPublications
+      summary: List publication history or resolve the active publication for a given effectiveDate
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - name: effectiveDate
+          in: query
+          schema: { type: string, format: date }
+          description: Optional ISO date to filter publication covering that day
+      responses:
+        "200":
+          description: Publication records
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/PublicationResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /publications/{publicationId}/cancellation:
+    post:
+      tags: [Timetables & Publication]
+      operationId: cancelScheduledPublication
+      summary: Cancel a future SCHEDULED publication without blindly reopening predecessor past next successor
+      description: |
+        With `A [Jan 1, Apr 1)`, `B [Apr 1, Jul 1)`, `C [Jul 1, )`, cancelling `B` extends `A` strictly to `Jul 1`
+        (leaving `C` intact), unless `leaveGap=true` is explicitly confirmed by the principal.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/PublicationId"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelPublicationRequest"
+      responses:
+        "200":
+          description: Future publication cancelled and predecessor/gap adjusted atomically
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CancelPublicationResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+  /timetables/{versionId}/rollback:
+    post:
+      tags: [Timetables & Publication]
+      operationId: rollbackToTimetableVersion
+      summary: Roll back to an earlier validated version by creating a new audit-logged publication (BR-015)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublishTimetableRequest"
+      responses:
+        "200":
+          description: Rollback publication created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicationResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /timetables/{versionId}/views/master:
+    get:
+      tags: ["Views, Reports & Exports"]
+      operationId: getMasterTimetableView
+      summary: Retrieve filterable school-wide master timetable grid
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+        - name: standardId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: classSectionId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: teacherId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: subjectId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: dayOfWeek
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 7 }
+      responses:
+        "200":
+          description: Master timetable grid with frozen historical labels for published versions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimetableGridResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /timetables/{versionId}/views/classes:
+    get:
+      tags: ["Views, Reports & Exports"]
+      operationId: getClassTimetableViews
+      summary: Retrieve individual or combined class timetable views
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+        - name: classSectionIds
+          in: query
+          schema:
+            type: array
+            items: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Class timetable grids
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimetableGridResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /timetables/{versionId}/views/teachers:
+    get:
+      tags: ["Views, Reports & Exports"]
+      operationId: getTeacherTimetableViews
+      summary: Retrieve individual or combined teacher timetable views
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+        - name: teacherIds
+          in: query
+          schema:
+            type: array
+            items: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Teacher timetable grids
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimetableGridResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /timetables/{versionId}/views/free-teachers:
+    get:
+      tags: ["Views, Reports & Exports"]
+      operationId: getFreeTeachersView
+      summary: List teachers free during a specified time slot or working day
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+        - name: timeSlotId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: dayOfWeek
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 7 }
+      responses:
+        "200":
+          description: Free teachers projection
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FreeTeachersResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /timetables/{versionId}/reports/workload:
+    get:
+      tags: ["Views, Reports & Exports"]
+      operationId: getWorkloadReport
+      summary: Retrieve JSON teacher workload report for a timetable version
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+      responses:
+        "200":
+          description: Teacher workload summary rows
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkloadReportResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /timetables/{versionId}/reports/free-periods:
+    get:
+      tags: ["Views, Reports & Exports"]
+      operationId: getFreePeriodsReport
+      summary: Retrieve JSON teacher free-period distribution report
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+      responses:
+        "200":
+          description: Free-period distribution rows
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FreePeriodsReportResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /timetables/{versionId}/exports/excel:
+    get:
+      tags: ["Views, Reports & Exports"]
+      operationId: exportTimetableExcel
+      summary: Download styled Apache POI Excel (.xlsx) workbook with formula-injection neutralization
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+        - name: scope
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [MASTER, ALL_CLASSES, CLASS, ALL_TEACHERS, TEACHER]
+        - name: targetId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Streamed Excel workbook (.xlsx)
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+              description: attachment; filename="ism-timetable-master.xlsx"
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Content-Type-Options:
+              schema: { type: string, const: nosniff }
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /timetables/{versionId}/exports/pdf:
+    get:
+      tags: ["Views, Reports & Exports"]
+      operationId: exportTimetablePdf
+      summary: Download server-side PDF timetable pack (conditional pending OQ-019 library decision)
+      x-pending-decision: OQ-019
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+        - name: scope
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [MASTER, CLASS, TEACHER]
+        - name: targetId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+        - name: paperSize
+          in: query
+          schema:
+            type: string
+            enum: [A4, A3]
+            default: A4
+      responses:
+        "200":
+          description: PDF download (when PDF engine enabled)
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /timetables/{versionId}/print-view:
+    get:
+      tags: ["Views, Reports & Exports"]
+      operationId: getPrintTimetablePayload
+      summary: Retrieve print-optimized A3/A4 landscape timetable data with frozen historical labels
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+        - name: paperSize
+          in: query
+          schema:
+            type: string
+            enum: [A4, A3]
+            default: A4
+      responses:
+        "200":
+          description: Print payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimetableGridResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /audit-events:
+    get:
+      tags: [Audit]
+      operationId: listAuditEvents
+      summary: Read-only paginated tenant audit event log
+      parameters:
+        - name: eventType
+          in: query
+          schema: { type: string, maxLength: 64 }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: Audit event page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditEventPageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: JSESSIONID
+      description: Spring Session JDBC server-side session cookie (HttpOnly, SameSite=Lax, Secure in prod)
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-XSRF-TOKEN
+      description: Echoed double-submit CSRF token read from the XSRF-TOKEN cookie
+  headers:
+    NoStore:
+      schema: { type: string, const: "no-store" }
+    ETag:
+      schema: { type: string }
+      description: Quoted revision tag for optimistic concurrency (e.g., "v3")
+  parameters:
+    YearId:
+      name: yearId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    StandardId:
+      name: standardId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ClassSectionId:
+      name: classSectionId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    SubjectId:
+      name: subjectId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    TeacherId:
+      name: teacherId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    AssignmentId:
+      name: assignmentId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ProfileId:
+      name: profileId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    JobId:
+      name: jobId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    VersionId:
+      name: versionId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    PublicationId:
+      name: publicationId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    LessonId:
+      name: lessonId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    SessionRef:
+      name: sessionRef
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 0, default: 0 }
+    Size:
+      name: size
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+    Sort:
+      name: sort
+      in: query
+      schema: { type: string, maxLength: 64 }
+      description: Allowlisted field and direction (e.g., displayName,asc)
+    IfMatch:
+      name: If-Match
+      in: header
+      required: false
+      schema: { type: string }
+      description: Expected ETag revision for optimistic locking
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 16, maxLength: 128 }
+  responses:
+    BadRequest:
+      description: Malformed request syntax, invalid UUID, or unreadable JSON
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetail" }
+    Unauthorized:
+      description: Missing, invalid, or expired authentication session
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetail" }
+    Forbidden:
+      description: Authorization denied or CSRF token invalid
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetail" }
+    NotFound:
+      description: Resource not found or belongs to another school tenant
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetail" }
+    Conflict:
+      description: Domain state, uniqueness, idempotency, staleness, or publication conflict
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetail" }
+    PreconditionFailed:
+      description: If-Match ETag mismatch
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetail" }
+    PayloadTooLarge:
+      description: Uploaded file or request body exceeds limit
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetail" }
+    UnsupportedMediaType:
+      description: Unsupported Content-Type or spoofed file content
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetail" }
+    UnprocessableEntity:
+      description: Validation or domain rule failure (e.g., BR-005 block sum, pre-generation errors)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetail" }
+    TooManyRequests:
+      description: Rate limit exceeded
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetail" }
+    InternalError:
+      description: Unexpected server error (safe generic message + correlationId)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetail" }
+    ServiceUnavailable:
+      description: Service or optional feature temporarily unavailable
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetail" }
+  schemas:
+    ProblemDetail:
+      type: object
+      required: [type, title, status, detail, instance, errorCode, correlationId]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        errorCode: { type: string }
+        correlationId: { type: string, format: uuid }
+        fieldErrors:
+          type: array
+          items:
+            type: object
+            required: [field, code, message]
+            properties:
+              field: { type: string }
+              code: { type: string }
+              message: { type: string }
+        violations:
+          type: array
+          items:
+            $ref: "#/components/schemas/DiagnosticItem"
+    DiagnosticItem:
+      type: object
+      required: [code, severity, message]
+      properties:
+        code: { type: string }
+        severity: { type: string, enum: [ERROR, WARNING] }
+        message: { type: string }
+        entityType: { type: [string, "null"] }
+        entityId: { type: [string, "null"] }
+        ruleRef: { type: [string, "null"] }
+    MessageResponse:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }
+    CsrfTokenResponse:
+      type: object
+      required: [headerName, cookieName, token]
+      properties:
+        headerName: { type: string }
+        cookieName: { type: string }
+        token: { type: string }
+    RegisterSchoolRequest:
+      type: object
+      required: [schoolName, timezone, principalName, email, password]
+      properties:
+        schoolName: { type: string, minLength: 2, maxLength: 160 }
+        timezone: { type: string, maxLength: 64 }
+        principalName: { type: string, minLength: 2, maxLength: 120 }
+        email: { type: string, format: email, maxLength: 255 }
+        password: { type: string, minLength: 12, maxLength: 128 }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, maxLength: 255 }
+        password: { type: string, minLength: 1, maxLength: 128 }
+    PasswordRecoveryRequest:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email, maxLength: 255 }
+    PasswordResetConfirmRequest:
+      type: object
+      required: [token, newPassword]
+      properties:
+        token: { type: string, minLength: 24, maxLength: 256 }
+        newPassword: { type: string, minLength: 12, maxLength: 128 }
+    CurrentUserResponse:
+      type: object
+      required: [userId, email, fullName, membership]
+      properties:
+        userId: { type: string, format: uuid }
+        email: { type: string, format: email }
+        fullName: { type: string }
+        membership:
+          $ref: "#/components/schemas/MembershipResponse"
+    MembershipResponse:
+      type: object
+      required: [membershipId, schoolId, schoolName, role, status]
+      properties:
+        membershipId: { type: string, format: uuid }
+        schoolId: { type: string, format: uuid }
+        schoolName: { type: string }
+        role: { type: string, enum: [PRINCIPAL] }
+        status: { type: string, enum: [ACTIVE, REVOKED] }
+    SessionSummaryResponse:
+      type: object
+      required: [sessionRef, current, createdAt, lastAccessedAt, expiresAt]
+      properties:
+        sessionRef: { type: string, format: uuid }
+        current: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        lastAccessedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+    SchoolProfileResponse:
+      type: object
+      required: [schoolId, name, timezone, schedulingConfigRevision, versionLock]
+      properties:
+        schoolId: { type: string, format: uuid }
+        name: { type: string }
+        address: { type: [string, "null"] }
+        contactEmail: { type: [string, "null"] }
+        contactPhone: { type: [string, "null"] }
+        timezone: { type: string }
+        logoUrl: { type: [string, "null"] }
+        schedulingConfigRevision: { type: integer, format: int64 }
+        versionLock: { type: integer, format: int64 }
+    UpdateSchoolProfileRequest:
+      type: object
+      properties:
+        name: { type: string, minLength: 2, maxLength: 160 }
+        address: { type: [string, "null"], maxLength: 400 }
+        contactEmail: { type: [string, "null"], format: email }
+        contactPhone: { type: [string, "null"], maxLength: 32 }
+        timezone: { type: string, maxLength: 64 }
+    SchoolAssetResponse:
+      type: object
+      required: [assetId, contentType, sizeBytes, uploadedAt]
+      properties:
+        assetId: { type: string, format: uuid }
+        contentType: { type: string, enum: ["image/png", "image/jpeg"] }
+        sizeBytes: { type: integer }
+        uploadedAt: { type: string, format: date-time }
+    UnusedSlotPolicy:
+      type: string
+      enum: [REQUIRE_FULL, ALLOW_FREE_PERIODS, PREFER_END_OF_DAY]
+    SchoolSettingsResponse:
+      type: object
+      required: [unusedSlotPolicy, breakResetsConsecutive, defaultMaxConsecutivePeriods, schedulingConfigRevision, versionLock]
+      properties:
+        unusedSlotPolicy: { $ref: "#/components/schemas/UnusedSlotPolicy" }
+        breakResetsConsecutive: { type: boolean }
+        defaultMaxConsecutivePeriods: { type: integer, minimum: 1, maximum: 12 }
+        schedulingConfigRevision: { type: integer, format: int64 }
+        versionLock: { type: integer, format: int64 }
+    UpdateSchoolSettingsRequest:
+      type: object
+      required: [unusedSlotPolicy, breakResetsConsecutive, defaultMaxConsecutivePeriods]
+      properties:
+        unusedSlotPolicy: { $ref: "#/components/schemas/UnusedSlotPolicy" }
+        breakResetsConsecutive: { type: boolean }
+        defaultMaxConsecutivePeriods: { type: integer, minimum: 1, maximum: 12 }
+    ConfigCompletenessResponse:
+      type: object
+      required: [schedulingConfigRevision, readyForGeneration, items]
+      properties:
+        schedulingConfigRevision: { type: integer, format: int64 }
+        readyForGeneration: { type: boolean }
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DiagnosticItem"
+    AcademicYearResponse:
+      type: object
+      required: [id, label, startDate, endDate, status, terms, versionLock]
+      properties:
+        id: { type: string, format: uuid }
+        label: { type: string }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        status: { type: string, enum: [DRAFT, ACTIVE, ARCHIVED] }
+        terms:
+          type: array
+          items: { $ref: "#/components/schemas/AcademicTermResponse" }
+        versionLock: { type: integer, format: int64 }
+    CreateAcademicYearRequest:
+      type: object
+      required: [label, startDate, endDate]
+      properties:
+        label: { type: string, minLength: 4, maxLength: 40 }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+    UpdateAcademicYearRequest:
+      type: object
+      properties:
+        label: { type: string, minLength: 4, maxLength: 40 }
+        status: { type: string, enum: [DRAFT, ACTIVE, ARCHIVED] }
+    AcademicTermResponse:
+      type: object
+      required: [id, name, startDate, endDate]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+    CreateAcademicTermRequest:
+      type: object
+      required: [name, startDate, endDate]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 60 }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+    SlotType:
+      type: string
+      enum: [TEACHING, RECESS, LUNCH, ASSEMBLY, BLOCKED]
+    CalendarTimeSlotDto:
+      type: object
+      required: [sequenceNo, slotType, label, startTime, endTime]
+      properties:
+        id: { type: [string, "null"], format: uuid }
+        sequenceNo: { type: integer, minimum: 1 }
+        teachingSequenceNo: { type: [integer, "null"] }
+        breakGroupNo: { type: integer, minimum: 0 }
+        slotType: { $ref: "#/components/schemas/SlotType" }
+        label: { type: string, maxLength: 40 }
+        startTime: { type: string, example: "08:30" }
+        endTime: { type: string, example: "09:15" }
+    WorkingDayLayoutDto:
+      type: object
+      required: [dayOfWeek, isWorkingDay, slots]
+      properties:
+        dayOfWeek: { type: integer, minimum: 1, maximum: 7 }
+        isWorkingDay: { type: boolean }
+        slots:
+          type: array
+          items: { $ref: "#/components/schemas/CalendarTimeSlotDto" }
+    CalendarLayoutResponse:
+      type: object
+      required: [academicYearId, schedulingConfigRevision, days]
+      properties:
+        academicYearId: { type: string, format: uuid }
+        schedulingConfigRevision: { type: integer, format: int64 }
+        days:
+          type: array
+          items: { $ref: "#/components/schemas/WorkingDayLayoutDto" }
+    ReplaceCalendarLayoutRequest:
+      type: object
+      required: [days]
+      properties:
+        days:
+          type: array
+          minItems: 1
+          maxItems: 7
+          items: { $ref: "#/components/schemas/WorkingDayLayoutDto" }
+    StandardResponse:
+      type: object
+      required: [id, academicYearId, code, name, sortOrder, active]
+      properties:
+        id: { type: string, format: uuid }
+        academicYearId: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        sortOrder: { type: integer }
+        active: { type: boolean }
+    CreateStandardRequest:
+      type: object
+      required: [code, name, sortOrder]
+      properties:
+        code: { type: string, minLength: 1, maxLength: 20 }
+        name: { type: string, minLength: 1, maxLength: 60 }
+        sortOrder: { type: integer, minimum: 1 }
+    UpdateStandardRequest:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60 }
+        sortOrder: { type: integer, minimum: 1 }
+        active: { type: boolean }
+    ClassSectionResponse:
+      type: object
+      required: [id, academicYearId, standardId, divisionLabel, displayName, active, versionLock]
+      properties:
+        id: { type: string, format: uuid }
+        academicYearId: { type: string, format: uuid }
+        standardId: { type: string, format: uuid }
+        divisionLabel: { type: string }
+        displayName: { type: string }
+        studentCapacity: { type: [integer, "null"] }
+        homeroomLabel: { type: [string, "null"] }
+        classTeacherId: { type: [string, "null"], format: uuid }
+        active: { type: boolean }
+        versionLock: { type: integer, format: int64 }
+    CreateClassSectionRequest:
+      type: object
+      required: [standardId, divisionLabel]
+      properties:
+        standardId: { type: string, format: uuid }
+        divisionLabel: { type: string, minLength: 1, maxLength: 20 }
+        displayName: { type: [string, "null"], maxLength: 40 }
+        studentCapacity: { type: [integer, "null"], minimum: 1 }
+        homeroomLabel: { type: [string, "null"], maxLength: 40 }
+        classTeacherId: { type: [string, "null"], format: uuid }
+    UpdateClassSectionRequest:
+      type: object
+      properties:
+        displayName: { type: string, maxLength: 40 }
+        studentCapacity: { type: [integer, "null"], minimum: 1 }
+        homeroomLabel: { type: [string, "null"], maxLength: 40 }
+        classTeacherId: { type: [string, "null"], format: uuid }
+        active: { type: boolean }
+    ReplaceClassUnavailabilityRequest:
+      type: object
+      required: [blockedSlots]
+      properties:
+        blockedSlots:
+          type: array
+          items:
+            type: object
+            required: [timeSlotId]
+            properties:
+              timeSlotId: { type: string, format: uuid }
+              reason: { type: [string, "null"], maxLength: 120 }
+    ClassUnavailabilityResponse:
+      type: object
+      required: [classSectionId, blockedSlots, schedulingConfigRevision]
+      properties:
+        classSectionId: { type: string, format: uuid }
+        schedulingConfigRevision: { type: integer, format: int64 }
+        blockedSlots:
+          type: array
+          items:
+            type: object
+            required: [timeSlotId]
+            properties:
+              timeSlotId: { type: string, format: uuid }
+              reason: { type: [string, "null"] }
+    SubjectCategory:
+      type: string
+      enum: [CORE, PRACTICAL, ELECTIVE, CO_CURRICULAR]
+    SubjectResponse:
+      type: object
+      required: [id, code, name, colorHex, category, active]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        colorHex: { type: string }
+        category: { $ref: "#/components/schemas/SubjectCategory" }
+        active: { type: boolean }
+    CreateSubjectRequest:
+      type: object
+      required: [code, name, colorHex, category]
+      properties:
+        code: { type: string, minLength: 1, maxLength: 24 }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        colorHex: { type: string, pattern: "^#[0-9A-Fa-f]{6}$" }
+        category: { $ref: "#/components/schemas/SubjectCategory" }
+    UpdateSubjectRequest:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        colorHex: { type: string, pattern: "^#[0-9A-Fa-f]{6}$" }
+        category: { $ref: "#/components/schemas/SubjectCategory" }
+        active: { type: boolean }
+    LessonBlockDto:
+      type: object
+      required: [durationPeriods, count]
+      properties:
+        durationPeriods: { type: integer, minimum: 1, maximum: 2, description: "V1.0 supports single (1) and double (2); triple deferred (FR-027)" }
+        count: { type: integer, minimum: 1 }
+    SubjectSlotPreferenceDto:
+      type: object
+      required: [timeSlotId, preferenceType]
+      properties:
+        timeSlotId: { type: string, format: uuid }
+        preferenceType: { type: string, enum: [PREFERRED, RESTRICTED, FORBIDDEN] }
+    UpsertSubjectRequirementRequest:
+      type: object
+      required: [weeklyPeriods, blocks]
+      properties:
+        weeklyPeriods: { type: integer, minimum: 0 }
+        dailyMaxPeriods: { type: [integer, "null"], minimum: 1 }
+        minDistinctDays: { type: [integer, "null"], minimum: 1 }
+        blocks:
+          type: array
+          items: { $ref: "#/components/schemas/LessonBlockDto" }
+        slotPreferences:
+          type: array
+          items: { $ref: "#/components/schemas/SubjectSlotPreferenceDto" }
+    EffectiveSubjectRequirementResponse:
+      type: object
+      required: [id, source, inherited, standardId, subjectId, weeklyPeriods, blocks]
+      properties:
+        id: { type: string, format: uuid }
+        source: { type: string, enum: [STANDARD, CLASS_OVERRIDE] }
+        inherited: { type: boolean }
+        standardId: { type: string, format: uuid }
+        classSectionId: { type: [string, "null"], format: uuid }
+        subjectId: { type: string, format: uuid }
+        weeklyPeriods: { type: integer }
+        dailyMaxPeriods: { type: [integer, "null"] }
+        minDistinctDays: { type: [integer, "null"] }
+        blocks:
+          type: array
+          items: { $ref: "#/components/schemas/LessonBlockDto" }
+        slotPreferences:
+          type: array
+          items: { $ref: "#/components/schemas/SubjectSlotPreferenceDto" }
+        schedulingConfigRevision: { type: integer, format: int64 }
+    EmploymentType:
+      type: string
+      enum: [FULL_TIME, PART_TIME, VISITING]
+    TeacherResponse:
+      type: object
+      required: [id, displayName, employmentType, isPrincipalProfile, active, versionLock]
+      properties:
+        id: { type: string, format: uuid }
+        teacherCode: { type: [string, "null"] }
+        displayName: { type: string }
+        employmentType: { $ref: "#/components/schemas/EmploymentType" }
+        isPrincipalProfile: { type: boolean }
+        active: { type: boolean }
+        versionLock: { type: integer, format: int64 }
+    TeacherPageResponse:
+      type: object
+      required: [items, page, size, totalElements, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/TeacherResponse" }
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer, format: int64 }
+        totalPages: { type: integer }
+    CreateTeacherRequest:
+      type: object
+      required: [displayName, employmentType]
+      properties:
+        teacherCode: { type: [string, "null"], maxLength: 32 }
+        displayName: { type: string, minLength: 1, maxLength: 120 }
+        employmentType: { $ref: "#/components/schemas/EmploymentType" }
+    UpdateTeacherRequest:
+      type: object
+      properties:
+        teacherCode: { type: [string, "null"], maxLength: 32 }
+        displayName: { type: string, minLength: 1, maxLength: 120 }
+        employmentType: { $ref: "#/components/schemas/EmploymentType" }
+        active: { type: boolean }
+    TeacherEligibilityItem:
+      type: object
+      required: [subjectId]
+      properties:
+        subjectId: { type: string, format: uuid }
+        academicYearId: { type: [string, "null"], format: uuid }
+        standardId: { type: [string, "null"], format: uuid }
+    ReplaceTeacherEligibilitiesRequest:
+      type: object
+      required: [eligibilities]
+      properties:
+        eligibilities:
+          type: array
+          items: { $ref: "#/components/schemas/TeacherEligibilityItem" }
+    TeacherEligibilitiesResponse:
+      type: object
+      required: [teacherId, eligibilities]
+      properties:
+        teacherId: { type: string, format: uuid }
+        eligibilities:
+          type: array
+          items: { $ref: "#/components/schemas/TeacherEligibilityItem" }
+    UpsertWorkloadPolicyRequest:
+      type: object
+      required: [teachingEnabled, maxDailyPeriods, maxWeeklyPeriods]
+      properties:
+        teachingEnabled: { type: boolean }
+        maxDailyPeriods: { type: integer, minimum: 0 }
+        maxWeeklyPeriods: { type: integer, minimum: 0 }
+        exactWeeklyTarget: { type: [integer, "null"], minimum: 0 }
+        preferredWeeklyTarget: { type: [integer, "null"], minimum: 0 }
+        minFreePeriodsPerDay: { type: [integer, "null"], minimum: 0 }
+        minFreePeriodsPerWeek: { type: [integer, "null"], minimum: 0 }
+        maxConsecutivePeriods: { type: [integer, "null"], minimum: 1 }
+    WorkloadPolicyResponse:
+      type: object
+      required: [teacherId, academicYearId, teachingEnabled, maxDailyPeriods, maxWeeklyPeriods, schedulingConfigRevision, versionLock]
+      properties:
+        teacherId: { type: string, format: uuid }
+        academicYearId: { type: string, format: uuid }
+        teachingEnabled: { type: boolean }
+        maxDailyPeriods: { type: integer }
+        maxWeeklyPeriods: { type: integer }
+        exactWeeklyTarget: { type: [integer, "null"] }
+        preferredWeeklyTarget: { type: [integer, "null"] }
+        minFreePeriodsPerDay: { type: [integer, "null"] }
+        minFreePeriodsPerWeek: { type: [integer, "null"] }
+        maxConsecutivePeriods: { type: [integer, "null"] }
+        schedulingConfigRevision: { type: integer, format: int64 }
+        versionLock: { type: integer, format: int64 }
+    TeacherSlotPreferenceDto:
+      type: object
+      required: [timeSlotId, preferenceType]
+      properties:
+        timeSlotId: { type: string, format: uuid }
+        preferenceType: { type: string, enum: [UNAVAILABLE, PREFERRED, ADMIN_FREE_REQUIRED] }
+        reason: { type: [string, "null"], maxLength: 120 }
+    ReplaceTeacherAvailabilityRequest:
+      type: object
+      required: [preferences]
+      properties:
+        preferences:
+          type: array
+          items: { $ref: "#/components/schemas/TeacherSlotPreferenceDto" }
+    TeacherAvailabilityResponse:
+      type: object
+      required: [teacherId, academicYearId, preferences, schedulingConfigRevision]
+      properties:
+        teacherId: { type: string, format: uuid }
+        academicYearId: { type: string, format: uuid }
+        schedulingConfigRevision: { type: integer, format: int64 }
+        preferences:
+          type: array
+          items: { $ref: "#/components/schemas/TeacherSlotPreferenceDto" }
+    TeacherWorkloadSummaryResponse:
+      type: object
+      required: [teacherId, assignedWeeklyPeriods, maxWeeklyPeriods, maxDailyPeriods, overloaded]
+      properties:
+        teacherId: { type: string, format: uuid }
+        assignedWeeklyPeriods: { type: integer }
+        maxWeeklyPeriods: { type: integer }
+        maxDailyPeriods: { type: integer }
+        exactWeeklyTarget: { type: [integer, "null"] }
+        preferredWeeklyTarget: { type: [integer, "null"] }
+        overloaded: { type: boolean }
+    PrincipalProfileResponse:
+      type: object
+      required: [teacherId, teachingEnabled, workloadPolicy, eligibilities, availability]
+      properties:
+        teacherId: { type: string, format: uuid }
+        teachingEnabled: { type: boolean }
+        workloadPolicy: { $ref: "#/components/schemas/WorkloadPolicyResponse" }
+        eligibilities:
+          type: array
+          items: { $ref: "#/components/schemas/TeacherEligibilityItem" }
+        availability:
+          type: array
+          items: { $ref: "#/components/schemas/TeacherSlotPreferenceDto" }
+    UpsertPrincipalProfileRequest:
+      type: object
+      required: [teachingEnabled, workloadPolicy]
+      properties:
+        teachingEnabled: { type: boolean }
+        workloadPolicy: { $ref: "#/components/schemas/UpsertWorkloadPolicyRequest" }
+        eligibilities:
+          type: array
+          items: { $ref: "#/components/schemas/TeacherEligibilityItem" }
+        availability:
+          type: array
+          items: { $ref: "#/components/schemas/TeacherSlotPreferenceDto" }
+    TeachingAssignmentResponse:
+      type: object
+      required: [id, academicYearId, classSectionId, subjectId, teacherId, allocatedWeeklyPeriods, versionLock]
+      properties:
+        id: { type: string, format: uuid }
+        academicYearId: { type: string, format: uuid }
+        classSectionId: { type: string, format: uuid }
+        subjectId: { type: string, format: uuid }
+        teacherId: { type: string, format: uuid }
+        allocatedWeeklyPeriods: { type: integer }
+        versionLock: { type: integer, format: int64 }
+    TeachingAssignmentPageResponse:
+      type: object
+      required: [items, page, size, totalElements, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/TeachingAssignmentResponse" }
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer, format: int64 }
+        totalPages: { type: integer }
+    CreateTeachingAssignmentRequest:
+      type: object
+      required: [classSectionId, subjectId, teacherId, allocatedWeeklyPeriods]
+      properties:
+        classSectionId: { type: string, format: uuid }
+        subjectId: { type: string, format: uuid }
+        teacherId: { type: string, format: uuid }
+        allocatedWeeklyPeriods: { type: integer, minimum: 1 }
+    UpdateTeachingAssignmentRequest:
+      type: object
+      properties:
+        teacherId: { type: string, format: uuid }
+        allocatedWeeklyPeriods: { type: integer, minimum: 1 }
+    AssignmentCoverageResponse:
+      type: object
+      required: [academicYearId, complete, classSubjectGaps, overloadedTeachers]
+      properties:
+        academicYearId: { type: string, format: uuid }
+        complete: { type: boolean }
+        classSubjectGaps:
+          type: array
+          items:
+            type: object
+            required: [classSectionId, subjectId, requiredPeriods, assignedPeriods]
+            properties:
+              classSectionId: { type: string, format: uuid }
+              subjectId: { type: string, format: uuid }
+              requiredPeriods: { type: integer }
+              assignedPeriods: { type: integer }
+        overloadedTeachers:
+          type: array
+          items: { $ref: "#/components/schemas/TeacherWorkloadSummaryResponse" }
+    RuleProfileResponse:
+      type: object
+      required: [id, name, isDefault, weights, profileVersion, versionLock]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        isDefault: { type: boolean }
+        weights:
+          type: object
+          additionalProperties: { type: integer, minimum: 0 }
+        profileVersion: { type: integer }
+        versionLock: { type: integer, format: int64 }
+    UpdateRuleProfileRequest:
+      type: object
+      required: [name, weights]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 80 }
+        weights:
+          type: object
+          additionalProperties: { type: integer, minimum: 0 }
+    LockedLessonDto:
+      type: object
+      required: [teachingAssignmentId, startTimeSlotId, durationPeriods]
+      properties:
+        teachingAssignmentId: { type: string, format: uuid }
+        startTimeSlotId: { type: string, format: uuid }
+        durationPeriods: { type: integer, minimum: 1, maximum: 2 }
+        lockReason: { type: [string, "null"], maxLength: 120 }
+    ReplaceLockedLessonsRequest:
+      type: object
+      required: [locks]
+      properties:
+        locks:
+          type: array
+          items: { $ref: "#/components/schemas/LockedLessonDto" }
+    LockedLessonsResponse:
+      type: object
+      required: [academicYearId, schedulingConfigRevision, locks]
+      properties:
+        academicYearId: { type: string, format: uuid }
+        schedulingConfigRevision: { type: integer, format: int64 }
+        locks:
+          type: array
+          items: { $ref: "#/components/schemas/LockedLessonDto" }
+    JobStatus:
+      type: string
+      enum: [QUEUED, RUNNING, CANCEL_REQUESTED, CANCELLED, SUCCEEDED, FAILED]
+    JobOutcome:
+      type: string
+      enum:
+        - OPTIMAL
+        - FEASIBLE
+        - TIMED_OUT_WITH_INCUMBENT
+        - TIMED_OUT_NO_SOLUTION
+        - INFEASIBLE
+        - SOLVER_ERROR
+        - EXECUTION_FAILURE
+        - USER_CANCELLED
+    JobStopReason:
+      type: string
+      enum: [NATURAL_COMPLETION, TIME_LIMIT_REACHED, CANCEL_SIGNALLED, ERROR]
+    JobFailureReason:
+      type: string
+      enum:
+        - UNSAT_PROVEN
+        - MODEL_INVALID
+        - INDEPENDENT_VALIDATION_FAILED
+        - NATIVE_LIBRARY_ERROR
+        - INFRA_ERROR
+        - WORKER_INTERRUPTED
+        - LEASE_EXPIRED
+        - TIME_LIMIT_REACHED
+    SubmitGenerationJobRequest:
+      type: object
+      required: [academicYearId, expectedConfigRevision, requestedAlternatives, solverPreset]
+      properties:
+        academicYearId: { type: string, format: uuid }
+        expectedConfigRevision: { type: integer, format: int64, minimum: 0 }
+        requestedAlternatives: { type: integer, minimum: 1, maximum: 5, default: 1 }
+        solverPreset: { type: string, enum: [FAST, BALANCED, THOROUGH], description: "Approved presets only — raw native thread/RAM limits are server-controlled (OQ-010, OQ-011)" }
+        ruleProfileId: { type: [string, "null"], format: uuid }
+    GenerationJobResponse:
+      type: object
+      required:
+        - jobId
+        - academicYearId
+        - sourceConfigRevision
+        - status
+        - stage
+        - candidateCount
+        - candidatePresent
+        - retryEligible
+        - publishEligible
+        - createdAt
+        - diagnostics
+      properties:
+        jobId: { type: string, format: uuid }
+        academicYearId: { type: string, format: uuid }
+        snapshotId: { type: string, format: uuid }
+        sourceConfigRevision: { type: integer, format: int64 }
+        status: { $ref: "#/components/schemas/JobStatus" }
+        outcome:
+          oneOf:
+            - { $ref: "#/components/schemas/JobOutcome" }
+            - { type: "null" }
+        stopReason:
+          oneOf:
+            - { $ref: "#/components/schemas/JobStopReason" }
+            - { type: "null" }
+        failureReason:
+          oneOf:
+            - { $ref: "#/components/schemas/JobFailureReason" }
+            - { type: "null" }
+        stage:
+          type: string
+          enum: [QUEUED, LOADING_SNAPSHOT, BUILDING_MODEL, SOLVING, VALIDATING, SAVING_CANDIDATES, FINISHED]
+          description: Honest stage-based progress (no fake percentage!)
+        requestedAlternatives: { type: integer }
+        candidateCount: { type: integer }
+        candidatePresent: { type: boolean }
+        retryEligible: { type: boolean }
+        publishEligible: { type: boolean }
+        attemptNo: { type: integer }
+        createdAt: { type: string, format: date-time }
+        startedAt: { type: [string, "null"], format: date-time }
+        completedAt: { type: [string, "null"], format: date-time }
+        cancelRequestedAt: { type: [string, "null"], format: date-time }
+        diagnostics:
+          type: array
+          items: { $ref: "#/components/schemas/DiagnosticItem" }
+    GenerationJobPageResponse:
+      type: object
+      required: [items, page, size, totalElements, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/GenerationJobResponse" }
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer, format: int64 }
+        totalPages: { type: integer }
+    VersionKind:
+      type: string
+      enum: [CANDIDATE, DRAFT, PUBLISHED, SUPERSEDED, ARCHIVED]
+    TimetableVersionSummaryResponse:
+      type: object
+      required:
+        - versionId
+        - academicYearId
+        - versionNumber
+        - versionKind
+        - sourceConfigRevision
+        - contentRevision
+        - isStale
+        - publishEligible
+        - createdAt
+      properties:
+        versionId: { type: string, format: uuid }
+        academicYearId: { type: string, format: uuid }
+        versionNumber: { type: integer }
+        versionKind: { $ref: "#/components/schemas/VersionKind" }
+        candidateRank: { type: [integer, "null"] }
+        label: { type: [string, "null"] }
+        sourceConfigRevision: { type: integer, format: int64 }
+        validatedConfigRevision: { type: [integer, "null"], format: int64 }
+        contentRevision: { type: integer, format: int64 }
+        isStale: { type: boolean }
+        publishEligible: { type: boolean }
+        qualityPenaltyTotal: { type: [integer, "null"], description: "Weighted integer soft penalty (OQ-012; no arbitrary percentage)" }
+        createdAt: { type: string, format: date-time }
+    TimetableVersionPageResponse:
+      type: object
+      required: [items, page, size, totalElements, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/TimetableVersionSummaryResponse" }
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer, format: int64 }
+        totalPages: { type: integer }
+    TimetableVersionDetailResponse:
+      allOf:
+        - { $ref: "#/components/schemas/TimetableVersionSummaryResponse" }
+        - type: object
+          required: [qualityBreakdown, liveConfigRevision, versionLock]
+          properties:
+            generationJobId: { type: [string, "null"], format: uuid }
+            baseVersionId: { type: [string, "null"], format: uuid }
+            liveConfigRevision: { type: integer, format: int64 }
+            qualityBreakdown:
+              type: object
+              additionalProperties: { type: integer }
+            latestValidation:
+              oneOf:
+                - { $ref: "#/components/schemas/ValidationRecordResponse" }
+                - { type: "null" }
+            versionLock: { type: integer, format: int64 }
+    CompareTimetablesRequest:
+      type: object
+      required: [versionIds]
+      properties:
+        versionIds:
+          type: array
+          minItems: 2
+          maxItems: 5
+          items: { type: string, format: uuid }
+    CompareTimetablesResponse:
+      type: object
+      required: [comparableWeights, versions]
+      properties:
+        comparableWeights: { type: boolean }
+        note: { type: [string, "null"] }
+        versions:
+          type: array
+          items: { $ref: "#/components/schemas/TimetableVersionDetailResponse" }
+    CloneDraftRequest:
+      type: object
+      properties:
+        label: { type: [string, "null"], maxLength: 120 }
+    SwapLessonsRequest:
+      type: object
+      required: [expectedContentRevision, sourceLessonId, targetTimeSlotId]
+      properties:
+        expectedContentRevision: { type: integer, format: int64, minimum: 1 }
+        sourceLessonId: { type: string, format: uuid }
+        targetLessonId: { type: [string, "null"], format: uuid }
+        targetTimeSlotId: { type: string, format: uuid }
+    SwapLessonsResponse:
+      type: object
+      required: [versionId, contentRevision, softWarnings, updatedLessons]
+      properties:
+        versionId: { type: string, format: uuid }
+        contentRevision: { type: integer, format: int64 }
+        softWarnings:
+          type: array
+          items: { $ref: "#/components/schemas/DiagnosticItem" }
+        updatedLessons:
+          type: array
+          items: { $ref: "#/components/schemas/LessonSlotDto" }
+    SetLessonLockRequest:
+      type: object
+      required: [locked, expectedContentRevision]
+      properties:
+        locked: { type: boolean }
+        expectedContentRevision: { type: integer, format: int64 }
+    ValidationRecordResponse:
+      type: object
+      required: [validationId, versionId, valid, hardViolationCount, validatedContentRevision, validatedConfigRevision, trigger, violations, validatedAt]
+      properties:
+        validationId: { type: string, format: uuid }
+        versionId: { type: string, format: uuid }
+        valid: { type: boolean }
+        hardViolationCount: { type: integer }
+        validatedContentRevision: { type: integer, format: int64 }
+        validatedConfigRevision: { type: integer, format: int64 }
+        trigger: { type: string, enum: [GENERATION, MANUAL_EDIT, EXPLICIT_REVALIDATION, PRE_PUBLISH] }
+        violations:
+          type: array
+          items: { $ref: "#/components/schemas/DiagnosticItem" }
+        validatedAt: { type: string, format: date-time }
+    PublishTimetableRequest:
+      type: object
+      required: [expectedConfigRevision, expectedContentRevision, effectiveStartDate]
+      properties:
+        expectedConfigRevision: { type: integer, format: int64 }
+        expectedContentRevision: { type: integer, format: int64 }
+        effectiveStartDate: { type: string, format: date }
+        effectiveEndDate: { type: [string, "null"], format: date, description: "Null indicates open-ended range [start, )" }
+        notes: { type: [string, "null"], maxLength: 500 }
+    PublicationStatus:
+      type: string
+      enum: [ACTIVE, SCHEDULED, SUPERSEDED, CANCELLED]
+    PublicationResponse:
+      type: object
+      required: [publicationId, academicYearId, timetableScope, versionId, status, effectiveStartDate, publishedAt, versionLock]
+      properties:
+        publicationId: { type: string, format: uuid }
+        academicYearId: { type: string, format: uuid }
+        timetableScope: { type: string, const: WHOLE_SCHOOL }
+        versionId: { type: string, format: uuid }
+        status: { $ref: "#/components/schemas/PublicationStatus" }
+        effectiveStartDate: { type: string, format: date }
+        effectiveEndDate: { type: [string, "null"], format: date }
+        publishedAt: { type: string, format: date-time }
+        notes: { type: [string, "null"] }
+        versionLock: { type: integer, format: int64 }
+    CancelPublicationRequest:
+      type: object
+      required: [leaveGap]
+      properties:
+        leaveGap: { type: boolean, description: "When false, predecessor extends strictly up to next scheduled publication start date (never blindly open-ended)" }
+        reason: { type: [string, "null"], maxLength: 300 }
+    CancelPublicationResponse:
+      type: object
+      required: [cancelledPublication, gapLeftExplicit]
+      properties:
+        cancelledPublication: { $ref: "#/components/schemas/PublicationResponse" }
+        adjustedPredecessor:
+          oneOf:
+            - { $ref: "#/components/schemas/PublicationResponse" }
+            - { type: "null" }
+        gapLeftExplicit: { type: boolean }
+    LessonSlotDto:
+      type: object
+      required: [lessonId, classSectionId, className, subjectId, subjectName, subjectColorHex, teacherId, teacherName, dayOfWeek, startSlotSequence, durationPeriods, timeSlotIds, locked]
+      properties:
+        lessonId: { type: string, format: uuid }
+        classSectionId: { type: string, format: uuid }
+        className: { type: string }
+        subjectId: { type: string, format: uuid }
+        subjectName: { type: string }
+        subjectColorHex: { type: string }
+        teacherId: { type: string, format: uuid }
+        teacherName: { type: string }
+        dayOfWeek: { type: integer }
+        startSlotSequence: { type: integer }
+        durationPeriods: { type: integer }
+        timeSlotIds:
+          type: array
+          items: { type: string, format: uuid }
+        locked: { type: boolean }
+    TimetableGridResponse:
+      type: object
+      required: [versionId, versionKind, historicalLabelsFrozen, calendar, lessons]
+      properties:
+        versionId: { type: string, format: uuid }
+        versionKind: { $ref: "#/components/schemas/VersionKind" }
+        historicalLabelsFrozen: { type: boolean }
+        calendar: { $ref: "#/components/schemas/CalendarLayoutResponse" }
+        lessons:
+          type: array
+          items: { $ref: "#/components/schemas/LessonSlotDto" }
+    FreeTeachersResponse:
+      type: object
+      required: [versionId, slots]
+      properties:
+        versionId: { type: string, format: uuid }
+        slots:
+          type: array
+          items:
+            type: object
+            required: [timeSlotId, dayOfWeek, sequenceNo, freeTeachers]
+            properties:
+              timeSlotId: { type: string, format: uuid }
+              dayOfWeek: { type: integer }
+              sequenceNo: { type: integer }
+              freeTeachers:
+                type: array
+                items:
+                  type: object
+                  required: [teacherId, displayName]
+                  properties:
+                    teacherId: { type: string, format: uuid }
+                    displayName: { type: string }
+    WorkloadReportResponse:
+      type: object
+      required: [versionId, items]
+      properties:
+        versionId: { type: string, format: uuid }
+        items:
+          type: array
+          items:
+            type: object
+            required: [teacherId, displayName, scheduledPeriods, maxWeeklyPeriods, freeTeachingPeriods]
+            properties:
+              teacherId: { type: string, format: uuid }
+              displayName: { type: string }
+              scheduledPeriods: { type: integer }
+              maxWeeklyPeriods: { type: integer }
+              freeTeachingPeriods: { type: integer }
+              maxDailyScheduled: { type: integer }
+    FreePeriodsReportResponse:
+      type: object
+      required: [versionId, items]
+      properties:
+        versionId: { type: string, format: uuid }
+        items:
+          type: array
+          items:
+            type: object
+            required: [teacherId, displayName, freePeriodsByDay, totalFreePeriods]
+            properties:
+              teacherId: { type: string, format: uuid }
+              displayName: { type: string }
+              freePeriodsByDay:
+                type: object
+                additionalProperties: { type: integer }
+              totalFreePeriods: { type: integer }
+    AuditEventResponse:
+      type: object
+      required: [id, eventType, outcome, occurredAt]
+      properties:
+        id: { type: string, format: uuid }
+        eventType: { type: string }
+        actorUserId: { type: [string, "null"], format: uuid }
+        entityType: { type: [string, "null"] }
+        entityId: { type: [string, "null"] }
+        correlationId: { type: [string, "null"] }
+        outcome: { type: string }
+        occurredAt: { type: string, format: date-time }
+    AuditEventPageResponse:
+      type: object
+      required: [items, page, size, totalElements, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AuditEventResponse" }
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer, format: int64 }
+        totalPages: { type: integer }
