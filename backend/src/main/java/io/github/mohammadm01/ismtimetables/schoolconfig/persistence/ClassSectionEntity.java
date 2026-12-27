@@ -48,6 +48,9 @@ public class ClassSectionEntity {
     @Column(name = "availability_revision", nullable = false)
     private long availabilityRevision;
 
+    @Column(name = "curriculum_revision", nullable = false)
+    private long curriculumRevision;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -83,6 +86,7 @@ public class ClassSectionEntity {
         this.classTeacherId = classTeacherId;
         this.active = true;
         this.availabilityRevision = 0L;
+        this.curriculumRevision = 0L;
         this.createdAt = now;
         this.updatedAt = now;
     }
@@ -110,6 +114,11 @@ public class ClassSectionEntity {
         this.updatedAt = now;
     }
 
+    public void bumpCurriculumRevision(Instant now) {
+        this.curriculumRevision++;
+        this.updatedAt = now;
+    }
+
     public UUID getId() { return id; }
     public UUID getSchoolId() { return schoolId; }
     public UUID getAcademicYearId() { return academicYearId; }
@@ -121,5 +130,6 @@ public class ClassSectionEntity {
     public UUID getClassTeacherId() { return classTeacherId; }
     public boolean isActive() { return active; }
     public long getAvailabilityRevision() { return availabilityRevision; }
+    public long getCurriculumRevision() { return curriculumRevision; }
     public long getVersionLock() { return versionLock; }
 }

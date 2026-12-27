@@ -53,6 +53,30 @@ final class IfMatchValidator {
         return "\"class-avail-r" + availabilityRevision + "-c" + calendarRevision + "\"";
     }
 
+    static String subjectEtag(long versionLock) {
+        return "\"subj-v" + versionLock + "\"";
+    }
+
+    static String requirementEtag(long versionLock) {
+        return "\"sr-v" + versionLock + "\"";
+    }
+
+    static String eligibilityEtag(long eligibilityRevision) {
+        return "\"elig-r" + eligibilityRevision + "\"";
+    }
+
+    static String effectiveCurriculumEtag(
+            long stdCurriculumRevision,
+            long classCurriculumRevision,
+            long calendarRevision,
+            long classAvailabilityRevision
+    ) {
+        return "\"eff-curr-s" + stdCurriculumRevision
+                + "-c" + classCurriculumRevision
+                + "-cal" + calendarRevision
+                + "-av" + classAvailabilityRevision + "\"";
+    }
+
     static void requireMatches(String ifMatchHeader, String expectedStrongEtag) {
         if (ifMatchHeader == null || ifMatchHeader.isBlank()) {
             throw new ApiException(
@@ -69,5 +93,58 @@ final class IfMatchValidator {
                     "This item was updated in another session. Reload to see the latest version."
             );
         }
+    }
+
+    /**
+     * Enforces unambiguous RFC 9110 conditional upsert semantics:
+     * <ul>
+     *   <li>{@code If-None-Match: *} — create-only; fails with {@code 412} if resource already exists.</li>
+     *   <li>{@code If-Match: "<etag>"} — update-only; fails with {@code 412} if missing or mismatched.</li>
+     *   <li>Missing both headers — fails with {@code 428 PRECONDITION_REQUIRED}.</li>
+     *   <li>Supplying both headers or unsupported {@code If-None-Match} — fails with {@code 400 MALFORMED_REQUEST}.</li>
+     * </ul>
+     */
+    static void requireCreateOrMatch(String ifMatchHeader, String ifNoneMatchHeader, java.util.Optional<String> existingEtag) {
+        boolean hasIfMatch = ifMatchHeader != null && !ifMatchHeader.isBlank();
+        boolean hasIfNoneMatch = ifNoneMatchHeader != null && !ifNoneMatchHeader.isBlank();
+        if (hasIfMatch && hasIfNoneMatch) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "MALFORMED_REQUEST",
+                    "Supply either If-Match (update) or If-None-Match: * (create), not both."
+            );
+        }
+        if (!hasIfMatch && !hasIfNoneMatch) {
+            throw new ApiException(
+                    HttpStatus.PRECONDITION_REQUIRED,
+                    "PRECONDITION_REQUIRED",
+                    "Supply If-None-Match: * to create or If-Match with the current ETag to update this resource."
+            );
+        }
+        if (hasIfNoneMatch) {
+            if (!"*".equals(ifNoneMatchHeader.trim())) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "MALFORMED_REQUEST",
+                        "Only If-None-Match: * is supported for conditional creation."
+                );
+            }
+            if (existingEtag.isPresent()) {
+                throw new ApiException(
+                        HttpStatus.PRECONDITION_FAILED,
+                        "PRECONDITION_FAILED",
+                        "This resource already exists. Reload its current ETag and retry with If-Match."
+                );
+            }
+            return;
+        }
+        if (existingEtag.isEmpty()) {
+            throw new ApiException(
+                    HttpStatus.PRECONDITION_FAILED,
+                    "PRECONDITION_FAILED",
+                    "This resource does not exist yet. Use If-None-Match: * to create it."
+            );
+        }
+        requireMatches(ifMatchHeader, existingEtag.get());
     }
 }

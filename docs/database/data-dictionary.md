@@ -246,9 +246,10 @@
 | `reason` | `varchar(120)` | Yes | `NULL` | — | `'Saturday sports program'` |
 | `created_at` | `timestamptz` | No | `now()` | `NOT NULL` | Created timestamp |
 
-### 15. `subjects`
-- **Module:** `schoolconfig` | **Scope:** `school_id` | **Card:** `~15–25` (`M`)
-- **PK:** `id` | **UQ:** `(school_id, id)`, `(school_id, code)`
+### 15. `subjects` *(Implemented in `V7__curriculum_and_teacher_eligibility.sql`)*
+- **Module:** `schoolconfig` | **Scope:** `school_id` | **Card:** `~13–25` (`M`)
+- **PK:** `id` | **UQ:** `(school_id, id)`, normalized case-insensitive `uq_subjects_code_per_school` & `uq_subjects_name_per_school`
+- **Runtime grants:** `SELECT, INSERT, UPDATE` (no physical `DELETE`)
 
 | Column | Type | Null | Default | Key / Constraint | Purpose / Example |
 | --- | --- | --- | --- | --- | --- |
@@ -260,11 +261,12 @@
 | `category` | `varchar(24)` | No | `'CORE'` | `CHECK` | `CORE`, `PRACTICAL`, `ELECTIVE`, `CO_CURRICULAR` |
 | `is_active` | `boolean` | No | `true` | `NOT NULL` | Soft deactivation |
 
-### 16. `subject_requirements`
-- **Module:** `schoolconfig` | **Scope:** `school_id` | **Card:** `74` standard rows + overrides (`M`)
-- **PK:** `id` | **FK:** `(school_id, academic_year_id, standard_id)`, optional `(school_id, academic_year_id, standard_id, class_section_id)` (`CASCADE`), `(school_id, subject_id)` (`RESTRICT`)
-- **UQ:** `(school_id, id)`, `(school_id, academic_year_id, id)`, partial `uq_sr_standard`, partial `uq_sr_override`
-- **Check:** `(scope_type='STANDARD' AND class_section_id IS NULL) OR (scope_type='CLASS_OVERRIDE' AND class_section_id IS NOT NULL)`, `weekly_periods >= 0`
+### 16. `subject_requirements` *(Implemented in `V7__curriculum_and_teacher_eligibility.sql` — stores `single_periods` + `double_blocks` inline, eliminating draft `lesson_block_specs` join table for V1.0!)*
+- **Module:** `schoolconfig` | **Scope:** `school_id` | **Card:** `74` standard rows + sparse overrides (`M`)
+- **PK:** `id` | **FK:** `(school_id, academic_year_id, standard_id)` (`RESTRICT`), optional `MATCH SIMPLE` `(school_id, academic_year_id, standard_id, class_section_id)` (`RESTRICT`), `(school_id, subject_id)` (`RESTRICT`)
+- **UQ:** partial `uq_sr_standard`, partial `uq_sr_override`
+- **Check:** `ck_sr_scope_class_match`, `ck_sr_standard_positive` (`0` allowed only on `CLASS_OVERRIDE`), **`ck_sr_block_sum_exact`** (`weekly_periods = single_periods + 2 * double_blocks`)
+- **Runtime grants:** `SELECT, INSERT, UPDATE, DELETE` *(DELETE strictly for removing `CLASS_OVERRIDE` rows to restore inheritance per `BR-023`)*
 
 | Column | Type | Null | Default | Key / Constraint | Purpose / Example |
 | --- | --- | --- | --- | --- | --- |

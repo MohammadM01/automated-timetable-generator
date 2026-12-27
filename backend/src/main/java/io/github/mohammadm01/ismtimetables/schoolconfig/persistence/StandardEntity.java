@@ -36,6 +36,9 @@ public class StandardEntity {
     @Column(name = "is_active", nullable = false)
     private boolean active;
 
+    @Column(name = "curriculum_revision", nullable = false)
+    private long curriculumRevision;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -64,6 +67,7 @@ public class StandardEntity {
         this.name = name;
         this.sortOrder = sortOrder;
         this.active = true;
+        this.curriculumRevision = 0L;
         this.createdAt = now;
         this.updatedAt = now;
     }
@@ -75,6 +79,11 @@ public class StandardEntity {
         this.updatedAt = now;
     }
 
+    public void bumpCurriculumRevision(Instant now) {
+        this.curriculumRevision++;
+        this.updatedAt = now;
+    }
+
     public UUID getId() { return id; }
     public UUID getSchoolId() { return schoolId; }
     public UUID getAcademicYearId() { return academicYearId; }
@@ -82,5 +91,6 @@ public class StandardEntity {
     public String getName() { return name; }
     public int getSortOrder() { return sortOrder; }
     public boolean isActive() { return active; }
+    public long getCurriculumRevision() { return curriculumRevision; }
     public long getVersionLock() { return versionLock; }
 }

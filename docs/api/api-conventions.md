@@ -115,6 +115,7 @@
 2. **Chosen Coherent Strategy:**
    - **Reads (`GET`)** of mutable aggregates return `ETag: "<revision>"`.
    - **Mutations (`PATCH`/`PUT`/`POST swaps`)** accept **`If-Match`** (preferred HTTP standard) — returning **`412 Precondition Failed`** if stale.
+   - **Create-vs-Update `PUT` Resources (Phase 13.1):** On `subject_requirements` (`STANDARD` and `CLASS_OVERRIDE`), clients must explicitly signal intent: **`If-None-Match: *`** for create-only (`412` if already present, even if inactive) or **`If-Match`** for update/delete-only (`412` if stale/absent). Missing both headers returns **`428 Precondition Required`**; supplying both or an unsupported `If-None-Match` value returns **`400 Bad Request`**.
    - **Domain Commands (`POST /generation-jobs`, `POST /timetables/{versionId}/publications`)** require explicit `expectedConfigRevision` (and/or `expectedContentRevision`) in the request body **plus** `Idempotency-Key` header — returning **`409 STALE_CONFIGURATION` / `409 STALE_CANDIDATE`** if drifted.
 3. **Idempotency Semantics:**
    - Same `(schoolId, idempotencyKey)` + **matching SHA-256 request fingerprint** → returns the existing job/publication (`200 OK` or `202 Accepted` w/ `Idempotency-Replayed: true`).

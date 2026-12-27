@@ -2,7 +2,7 @@
 
 Spring Boot foundation module for **iSM Timetables** (Modular Monolith, Java 21 LTS, PostgreSQL, Flyway, Spring Security).
 
-> **Status:** Phase 12 implemented (`identity` + `schoolconfig` profile, settings, academic years, terms, dynamic weekly calendar, teachers, principal teaching profile, workload policies, availability, capacity DP, standards, class sections, atomic bulk division creation, class unavailability, and class capacity — `43/88` V1.0 operations). `PUT /school/logo`, teacher eligibilities, subjects/requirements/assignments, generation, solver, timetable, reporting, and frontend remain deferred.
+> **Status:** Phase 13.1 implemented (`identity` + `schoolconfig` profile, settings, academic years, terms, dynamic calendar, teachers, principal profile, workload policies, availability, capacity DP, standards, class sections, bulk divisions, class unavailability, class capacity, subjects, curriculum defaults, soft-deactivation `DELETE` for standard requirements, complete division overrides `BR-023`, `BR-005` block checks, RFC 9110 `If-None-Match: *` / `If-Match` conditional writes, and teacher subject eligibilities — `55/92` V1.0 operations). `PUT /school/logo`, teaching assignments, generation, solver, timetable, reporting, and frontend remain deferred.
 
 ## Prerequisites
 
@@ -91,7 +91,8 @@ Future integration settings (email, billing, OR-Tools solver tuning) remain inte
 - `V4__academic_calendar.sql` extends `schools` with optional cosmetic profile fields, aligns `school_settings` (`ALLOW_FREE_PERIODS`, `default_max_consecutive_periods`), and creates `academic_years`, `academic_terms`, `working_day_layouts`, and `time_slots` (with half-open `btree_gist` exclusion and `DEFERRABLE INITIALLY IMMEDIATE` constraints for swap-safe stable-UUID replacement).
 - `V5__teacher_management.sql` creates `teachers`, `teacher_workload_policies`, and `teacher_slot_preferences` (XOR `time_slot_id` vs `working_day_layout_id`, `ON DELETE RESTRICT` composite FKs, partial unique principal index, normalized code uniqueness).
 - `V6__academic_structure.sql` creates `standards` (`arw`), `class_sections` (`arw`, derived display label omitted from DB), and `class_slot_unavailabilities` (`arwd`, XOR `time_slot_id` vs `working_day_layout_id`, `ON DELETE RESTRICT` composite FKs).
-- Remaining business schema tables start at `V7+`.
+- `V7__curriculum_and_teacher_eligibility.sql` adds `curriculum_revision` (`standards`, `class_sections`) & `eligibility_revision` (`teachers`), and creates `subjects` (`arw`), `subject_requirements` (`arwd`, inline `single_periods` + `double_blocks` with DB-level `ck_sr_block_sum_exact`), and `teacher_subject_eligibilities` (`arwd`, `UNIQUE NULLS NOT DISTINCT`).
+- Remaining business schema tables start at `V8+`.
 
 ## Module Layout
 

@@ -46,6 +46,9 @@ public class TeacherEntity {
     @Column(name = "availability_revision", nullable = false)
     private long availabilityRevision;
 
+    @Column(name = "eligibility_revision", nullable = false)
+    private long eligibilityRevision;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -77,6 +80,7 @@ public class TeacherEntity {
         this.principalProfile = principalProfile;
         this.active = true;
         this.availabilityRevision = 0L;
+        this.eligibilityRevision = 0L;
         this.createdAt = now;
         this.updatedAt = now;
     }
@@ -94,6 +98,11 @@ public class TeacherEntity {
         this.updatedAt = now;
     }
 
+    public void bumpEligibilityRevision(Instant now) {
+        this.eligibilityRevision++;
+        this.updatedAt = now;
+    }
+
     public UUID getId() { return id; }
     public UUID getSchoolId() { return schoolId; }
     public UUID getUserId() { return userId; }
@@ -103,5 +112,6 @@ public class TeacherEntity {
     public boolean isPrincipalProfile() { return principalProfile; }
     public boolean isActive() { return active; }
     public long getAvailabilityRevision() { return availabilityRevision; }
+    public long getEligibilityRevision() { return eligibilityRevision; }
     public long getVersionLock() { return versionLock; }
 }

@@ -1,10 +1,10 @@
 # Teacher & Principal Management API — iSM Timetables
 
-**Document Status:** `PARTIALLY IMPLEMENTED` (Phase 11 — **`11` of `12`** operations implemented & locally verified; `PUT /teachers/{teacherId}/eligibilities` deferred until subject management phase) | **Base Path:** `/api/v1` | **OpenAPI:** [openapi.yaml](openapi.yaml)
+**Document Status:** `IMPLEMENTED` (Phase 13.1 — **`13` of `13`** operations implemented & locally verified across Phases 11, 13 & 13.1) | **Base Path:** `/api/v1` | **OpenAPI:** [openapi.yaml](openapi.yaml)
 
 ---
 
-## 1. Endpoint Summary (`12` Operations)
+## 1. Endpoint Summary (`13` Operations)
 
 All endpoints require authenticated active `PRINCIPAL` membership; mutations require `X-XSRF-TOKEN`.
 
@@ -14,7 +14,8 @@ All endpoints require authenticated active `PRINCIPAL` membership; mutations req
 | `POST` | `/teachers` | `createTeacher` | `IMPLEMENTED` | Yes | No login account required; duplicate `displayName` allowed (`BR-004`); normalized per-school `teacherCode` | `FR-030`, `AC-010` |
 | `GET` | `/teachers/{teacherId}` | `getTeacher` | `IMPLEMENTED` | — | Returns `ETag` (`"teacher-v{versionLock}"`) | `FR-030` |
 | `PATCH` | `/teachers/{teacherId}` | `updateTeacher` | `IMPLEMENTED` | **Yes** if `active` changes; **No** on name/code edit | `If-Match` checked (`428`/`412`); soft deactivation (`BR-014`); note availability edits advance teacher `versionLock` | `FR-030`, `AC-019`, `AC-030` |
-| `PUT` | `/teachers/{teacherId}/eligibilities` | `replaceTeacherEligibilities` | `DEFERRED` | **Yes** | Deferred until subjects/standards phase (`standardId` & `academicYearId` XOR) | `FR-031`, `AC-038` |
+| `GET` | `/teachers/{teacherId}/eligibilities` | `getTeacherEligibilities` | `IMPLEMENTED` | — | Closes Phase 6 `PUT`-only gap; returns `ETag: "elig-r{eligibilityRevision}"` | `FR-031`, `AC-038` |
+| `PUT` | `/teachers/{teacherId}/eligibilities` | `replaceTeacherEligibilities` | `IMPLEMENTED` | Yes (if changed) | **`If-Match: "elig-r{eligibilityRevision}"` required (`428`/`412`)**; scoped (`subjectId` + nullable `(yearId, standardId)` pair); `NULLS NOT DISTINCT`; qualifications survive temp deactivation | `FR-031`, `AC-038` |
 | `GET` | `/academic-years/{yearId}/teachers/{teacherId}/workload-policy` | `getTeacherWorkloadPolicy` | `IMPLEMENTED` | — | Closes Phase 6 `PUT`-only gap; returns `ETag` (`"workload-v{n}"` or `"workload-none"`) + `effectiveWeeklyUpperBound` + `diagnostics` | `FR-032`, `AC-005` |
 | `PUT` | `/academic-years/{yearId}/teachers/{teacherId}/workload-policy` | `upsertTeacherWorkloadPolicy` | `IMPLEMENTED` | Yes (if changed) | Separates `maxDaily`, `maxWeekly`, `exactWeeklyTarget`, `preferredWeeklyTarget`, `minFreePerDay/Week`, `maxConsecutive` (`OQ-001`) | `FR-032`, `AC-005` |
 | `GET` | `/academic-years/{yearId}/teachers/{teacherId}/availability` | `getTeacherAvailability` | `IMPLEMENTED` | — | Closes Phase 6 `PUT`-only gap; returns sparse prefs, durable `unavailableDays`, resolved grid, composite `ETag` `"avail-r{availRev}-c{calRev}"` | `FR-033`, `AC-038` |
@@ -40,4 +41,4 @@ All endpoints require authenticated active `PRINCIPAL` membership; mutations req
 - **Individual vs School-Wide Feasibility:** `effectiveWeeklyUpperBound` is computed by a bounded pure-Java dynamic program (`TeacherCapacityCalculator`, `O(S × K)`) respecting `maxDailyPeriods`, `maxWeeklyPeriods`, `minFreePeriodsPerDay`, `minFreePeriodsPerWeek`, `maxConsecutivePeriods`, `breakResetsConsecutive`, whole-day blocks, and slot blocks. **It never guarantees school-wide timetable feasibility.**
 - **Optimistic Locking Interaction:** Updating availability bumps `teachers.availability_revision` and therefore advances `teachers.version_lock` (`ETag`). Clients editing teacher profile metadata after saving availability should re-fetch `GET /teachers/{teacherId}` to obtain the fresh `ETag` (stale pre-availability ETags return `412 PRECONDITION_FAILED`).
 - **Calendar Dependency Guard:** Removing/re-typing a `TEACHING` slot or removing/disabling a working day referenced by `teacher_slot_preferences` returns **`409 DEPENDENT_RESOURCE_CONFLICT`**.
-- **Remaining Contract Gap:** `PUT /teachers/{teacherId}/eligibilities` (and its future `GET` pair) remain deferred until the subjects/standards module.
+- **Eligibility Precondition & Revision Interaction:** `PUT /teachers/{teacherId}/eligibilities` **requires** `If-Match: "elig-r{eligibilityRevision}"` (`428` if missing, `412` if stale). Saving eligibilities bumps `teachers.eligibility_revision` and advances `teachers.version_lock`. Archived academic years cannot be targeted by new eligibility scopes (`409`).

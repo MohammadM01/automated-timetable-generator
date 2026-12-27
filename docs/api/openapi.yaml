@@ -9,7 +9,7 @@ info:
     - **Tenant Isolation:** School ownership is derived strictly from the authenticated user's active database membership. Client-supplied `schoolId` values are never trusted.
     - **Errors:** RFC 9457 Problem Details (`application/problem+json`) with stable `errorCode` and `correlationId`.
     - **Scope:** Strictly V1.0 Initial-Release operations. Deferred V1.1+/V2.0+ features are intentionally excluded.
-    - **Status:** `PARTIALLY IMPLEMENTED` (Phase 12 — `43` of `88` V1.0 operations implemented and locally verified; remaining `45` operations remain `PROPOSED`/`DEFERRED`).
+    - **Status:** `PARTIALLY IMPLEMENTED` (Phase 13.1 — `55` of `92` V1.0 operations implemented and locally verified; remaining `37` operations remain `PROPOSED`/`DEFERRED`).
   version: 1.0.0-draft
   license:
     name: MIT (repository current license; commercial strategy under owner review)
@@ -1045,15 +1045,36 @@ paths:
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
   /subjects/{subjectId}:
+    get:
+      tags: [Academic Structure]
+      operationId: getSubject
+      summary: Retrieve subject details and ETag
+      parameters:
+        - $ref: "#/components/parameters/SubjectId"
+      responses:
+        "200":
+          description: Subject details
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubjectResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
     patch:
       tags: [Academic Structure]
       operationId: updateSubject
-      summary: Update subject metadata or safely deactivate
+      summary: Update subject metadata or safely deactivate (If-Match required)
       security:
         - sessionCookie: []
           csrfHeader: []
       parameters:
         - $ref: "#/components/parameters/SubjectId"
+        - $ref: "#/components/parameters/IfMatch"
       requestBody:
         required: true
         content:
@@ -1063,6 +1084,9 @@ paths:
       responses:
         "200":
           description: Subject updated
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
           content:
             application/json:
               schema:
@@ -1075,6 +1099,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
   /academic-years/{yearId}/subject-requirements:
@@ -1108,12 +1134,34 @@ paths:
                       $ref: "#/components/schemas/EffectiveSubjectRequirementResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /academic-years/{yearId}/class-sections/{classSectionId}/curriculum:
+    get:
+      tags: [Academic Structure]
+      operationId: getClassCurriculum
+      summary: Resolve effective class curriculum (inheritance + complete overrides) with capacity diagnostics and composite ETag
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/ClassSectionId"
+      responses:
+        "200":
+          description: Resolved effective curriculum with derived ETag "eff-curr-s{stdRev}-c{clsRev}-cal{calRev}-av{avRev}"
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClassCurriculumResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /academic-years/{yearId}/standards/{standardId}/subject-requirements/{subjectId}:
     put:
       tags: [Academic Structure]
       operationId: upsertStandardSubjectRequirement
-      summary: Create or update a standard-level subject requirement default and lesson block spec
-      description: Updates only non-overridden divisions (`BR-023`). Validates block sum equals `weeklyPeriods` (`BR-005`).
+      summary: "Create (If-None-Match: *) or update (If-Match) a standard-level subject requirement default"
+      description: Updates only non-overridden divisions (`BR-023`). Validates block sum equals `weeklyPeriods` (`BR-005`). Missing both conditional headers returns `428`; supplying both returns `400`.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -1121,6 +1169,12 @@ paths:
         - $ref: "#/components/parameters/YearId"
         - $ref: "#/components/parameters/StandardId"
         - $ref: "#/components/parameters/SubjectId"
+        - $ref: "#/components/parameters/IfMatch"
+        - name: If-None-Match
+          in: header
+          required: false
+          description: Set to "*" for create-only semantics (412 if resource already exists)
+          schema: { type: string }
       requestBody:
         required: true
         content:
@@ -1130,23 +1184,57 @@ paths:
       responses:
         "200":
           description: Standard requirement saved
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/EffectiveSubjectRequirementResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+    delete:
+      tags: [Academic Structure]
+      operationId: deactivateStandardSubjectRequirement
+      summary: Soft-deactivate a standard-level subject requirement without affecting other standards, the subject catalogue, or standalone division overrides
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/StandardId"
+        - $ref: "#/components/parameters/SubjectId"
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Standard requirement deactivated (idempotent no-op if already inactive)
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
   /academic-years/{yearId}/class-sections/{classSectionId}/subject-requirements/{subjectId}:
     put:
       tags: [Academic Structure]
       operationId: upsertDivisionSubjectOverride
-      summary: Create or update a complete division-level override row (BR-023)
+      summary: "Create (If-None-Match: *) or update (If-Match) a complete division-level override row (BR-023)"
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -1154,6 +1242,12 @@ paths:
         - $ref: "#/components/parameters/YearId"
         - $ref: "#/components/parameters/ClassSectionId"
         - $ref: "#/components/parameters/SubjectId"
+        - $ref: "#/components/parameters/IfMatch"
+        - name: If-None-Match
+          in: header
+          required: false
+          description: Set to "*" for create-only semantics (412 if override already exists)
+          schema: { type: string }
       requestBody:
         required: true
         content:
@@ -1163,22 +1257,31 @@ paths:
       responses:
         "200":
           description: Complete division override saved
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/EffectiveSubjectRequirementResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
     delete:
       tags: [Academic Structure]
       operationId: deleteDivisionSubjectOverride
-      summary: Delete a division override and explicitly restore standard inheritance
+      summary: Delete a division override and explicitly restore standard inheritance (If-Match required)
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -1186,6 +1289,7 @@ paths:
         - $ref: "#/components/parameters/YearId"
         - $ref: "#/components/parameters/ClassSectionId"
         - $ref: "#/components/parameters/SubjectId"
+        - $ref: "#/components/parameters/IfMatch"
       responses:
         "204":
           description: Override removed; inheritance restored
@@ -1197,6 +1301,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
 
   /teachers:
     get:
@@ -1312,6 +1418,26 @@ paths:
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
   /teachers/{teacherId}/eligibilities:
+    get:
+      tags: [Teachers & Principal]
+      operationId: getTeacherEligibilities
+      summary: Retrieve scoped subject eligibilities and revision ETag for a teacher
+      parameters:
+        - $ref: "#/components/parameters/TeacherId"
+      responses:
+        "200":
+          description: Teacher eligibilities (ETag "elig-r{eligibilityRevision}")
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeacherEligibilitiesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
     put:
       tags: [Teachers & Principal]
       operationId: replaceTeacherEligibilities
@@ -1321,6 +1447,7 @@ paths:
           csrfHeader: []
       parameters:
         - $ref: "#/components/parameters/TeacherId"
+        - $ref: "#/components/parameters/IfMatch"
       requestBody:
         required: true
         content:
@@ -3128,7 +3255,7 @@ components:
       enum: [CORE, PRACTICAL, ELECTIVE, CO_CURRICULAR]
     SubjectResponse:
       type: object
-      required: [id, code, name, colorHex, category, active]
+      required: [id, code, name, colorHex, category, active, versionLock]
       properties:
         id: { type: string, format: uuid }
         code: { type: string }
@@ -3136,6 +3263,7 @@ components:
         colorHex: { type: string }
         category: { $ref: "#/components/schemas/SubjectCategory" }
         active: { type: boolean }
+        versionLock: { type: integer, format: int64 }
     CreateSubjectRequest:
       type: object
       required: [code, name, colorHex, category]
@@ -3178,24 +3306,61 @@ components:
           items: { $ref: "#/components/schemas/SubjectSlotPreferenceDto" }
     EffectiveSubjectRequirementResponse:
       type: object
-      required: [id, source, inherited, standardId, subjectId, weeklyPeriods, blocks]
+      required: [id, source, inherited, standardId, subjectId, subjectCode, subjectName, weeklyPeriods, singlePeriods, doubleBlocks, blocks, active, schedulingConfigRevision, versionLock]
       properties:
         id: { type: string, format: uuid }
         source: { type: string, enum: [STANDARD, CLASS_OVERRIDE] }
         inherited: { type: boolean }
+        baseRequirementId: { type: [string, "null"], format: uuid }
         standardId: { type: string, format: uuid }
         classSectionId: { type: [string, "null"], format: uuid }
         subjectId: { type: string, format: uuid }
+        subjectCode: { type: string }
+        subjectName: { type: string }
+        subjectColorHex: { type: string }
+        subjectCategory: { $ref: "#/components/schemas/SubjectCategory" }
         weeklyPeriods: { type: integer }
+        singlePeriods: { type: integer }
+        doubleBlocks: { type: integer }
         dailyMaxPeriods: { type: [integer, "null"] }
         minDistinctDays: { type: [integer, "null"] }
         blocks:
           type: array
           items: { $ref: "#/components/schemas/LessonBlockDto" }
-        slotPreferences:
-          type: array
-          items: { $ref: "#/components/schemas/SubjectSlotPreferenceDto" }
+        active: { type: boolean }
         schedulingConfigRevision: { type: integer, format: int64 }
+        versionLock: { type: integer, format: int64 }
+    CurriculumDiagnostic:
+      type: object
+      required: [code, message, blocking]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        blocking: { type: boolean }
+    ClassCurriculumResponse:
+      type: object
+      required: [classSectionId, displayName, standardId, standardName, academicYearId, schedulingConfigRevision, totalRequiredPeriods, totalSinglePeriods, totalDoubleBlocks, effectiveAvailablePeriods, remainingUnallocatedPeriods, excessDemandPeriods, adjacentTeachingPairsCapacity, maxDisjointDoubleBlockCapacity, requirements, diagnostics]
+      properties:
+        classSectionId: { type: string, format: uuid }
+        displayName: { type: string }
+        standardId: { type: string, format: uuid }
+        standardName: { type: string }
+        academicYearId: { type: string, format: uuid }
+        schedulingConfigRevision: { type: integer, format: int64 }
+        totalRequiredPeriods: { type: integer }
+        totalSinglePeriods: { type: integer }
+        totalDoubleBlocks: { type: integer }
+        effectiveAvailablePeriods: { type: integer }
+        remainingUnallocatedPeriods: { type: integer }
+        excessDemandPeriods: { type: integer }
+        adjacentTeachingPairsCapacity: { type: integer }
+        maxDisjointDoubleBlockCapacity: { type: integer }
+        requirements:
+          type: array
+          items: { $ref: "#/components/schemas/EffectiveSubjectRequirementResponse" }
+        diagnostics:
+          type: array
+          items: { $ref: "#/components/schemas/CurriculumDiagnostic" }
     EmploymentType:
       type: string
       enum: [FULL_TIME, PART_TIME, VISITING]
@@ -3252,9 +3417,11 @@ components:
           items: { $ref: "#/components/schemas/TeacherEligibilityItem" }
     TeacherEligibilitiesResponse:
       type: object
-      required: [teacherId, eligibilities]
+      required: [teacherId, eligibilityRevision, schedulingConfigRevision, eligibilities]
       properties:
         teacherId: { type: string, format: uuid }
+        eligibilityRevision: { type: integer, format: int64 }
+        schedulingConfigRevision: { type: integer, format: int64 }
         eligibilities:
           type: array
           items: { $ref: "#/components/schemas/TeacherEligibilityItem" }
