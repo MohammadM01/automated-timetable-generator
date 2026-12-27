@@ -220,7 +220,7 @@ ALTER TABLE time_slots
 
 Absence of `updated_at` and a stored SHA-256 hash do **not** prevent writes on their own. Enforce immutability via **three layers**:
 1. **Least-privilege DB role:** Runtime `app_role` receives `SELECT, INSERT` **only** (no `UPDATE`, no `DELETE`) on `generation_snapshots`. Retention cleanup runs strictly via a separate maintenance role checking zero references from published/archived versions.
-2. **PostgreSQL trigger (`BEFORE UPDATE OR DELETE`):** Raises exception on any `UPDATE` unconditionally, and blocks `DELETE` unless an explicit maintenance session flag (`app.allow_retention_purge = 'on'`) is set by the cleanup role.
+2. **PostgreSQL trigger (`BEFORE UPDATE OR DELETE`):** Rejects every `UPDATE` unconditionally (snapshots never mutate!), and rejects `DELETE` unless executed by the dedicated **`maintenance_role`** (distinct from `app_role`) setting `SET LOCAL app.retention_purge_approved = 'true'` **AND** verifying zero references from retained/published `timetable_versions` or active `generation_jobs` (no routine `DISABLE TRIGGER`!). See [Audit & Snapshot Retention LLD](../lld/audit-module.md#2-snapshot-immutability-vs-controlled-retention-cleanup-design-resolution).
 3. **Application immutability & integrity verification:** Immutable Java record DTO + verify `sha256(input_payload_jsonb) == payload_sha256` before starting CP-SAT.
 
 ---
