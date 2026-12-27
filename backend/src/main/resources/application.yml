@@ -1,0 +1,90 @@
+spring:
+  application:
+    name: ism-timetables-backend
+
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_APP_USER}
+    password: ${DB_APP_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      pool-name: ism-runtime-pool
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:10}
+      minimum-idle: ${DB_POOL_MIN_IDLE:2}
+      connection-timeout: 10000
+      idle-timeout: 300000
+      max-lifetime: 1800000
+      connection-test-query: SELECT 1
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        default_schema: ${DB_SCHEMA:ism_app}
+        jdbc:
+          time_zone: UTC
+        format_sql: false
+
+  flyway:
+    enabled: true
+    url: ${DB_URL}
+    user: ${DB_MIGRATOR_USER}
+    password: ${DB_MIGRATOR_PASSWORD}
+    schemas: ${DB_SCHEMA:ism_app}
+    default-schema: ${DB_SCHEMA:ism_app}
+    create-schemas: true
+    validate-on-migrate: true
+    clean-disabled: true
+    baseline-on-migrate: false
+    locations: classpath:db/migration
+    placeholders:
+      appSchema: ${DB_SCHEMA:ism_app}
+      appRuntimeRole: ${DB_APP_USER}
+
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  error:
+    include-message: never
+    include-binding-errors: never
+    include-stacktrace: never
+    include-exception: false
+  servlet:
+    session:
+      cookie:
+        name: JSESSIONID
+        http-only: true
+        same-site: lax
+
+management:
+  endpoints:
+    web:
+      base-path: /actuator
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
+      probes:
+        enabled: false
+
+ism:
+  app:
+    environment: ${ISM_ENVIRONMENT}
+    database-schema: ${DB_SCHEMA:ism_app}
+
+logging:
+  pattern:
+    level: "%5p [corr=%X{correlationId:-none}]"
+  level:
+    root: INFO
+    io.github.mohammadm01.ismtimetables: INFO
+    org.hibernate.SQL: WARN
+    org.springframework.security: INFO

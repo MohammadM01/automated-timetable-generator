@@ -2,7 +2,7 @@
 
 **iSM Timetables** is a commercial, multi-tenant school timetable generation and academic scheduling SaaS platform designed to automate school-wide timetable creation, eliminate scheduling conflicts, and optimize teacher workloads.
 
-> **Current Status:** Design and engineering foundation phase. No application source code, database migrations, or deployments exist yet.
+> **Current Status:** Phase 8 backend foundation implemented (`backend/` Spring Boot 4.2.1 + Maven Wrapper + Flyway `V1` + Testcontainers + `infrastructure/` PostgreSQL 17.12 Docker Compose). Business modules, frontend, and production scheduling remain planned/proposed.
 
 ## Problem Statement
 
@@ -72,6 +72,23 @@ flowchart LR
 | Infrastructure | Docker, Docker Compose, GitHub Actions, Spring Boot Actuator, Micrometer |
 
 Exact dependency versions will be finalized after compatibility verification and an OR-Tools proof of concept.
+
+## Local Development Quick Start (Backend Foundation)
+
+See [backend/README.md](backend/README.md) and [infrastructure/README.md](infrastructure/README.md) for complete setup instructions, Java 21 activation, Docker Compose PostgreSQL startup, Maven Wrapper commands, Testcontainers verification, and database role details.
+
+```powershell
+# 1. Start local PostgreSQL (after copying infrastructure/.env.example -> .env with random passwords)
+docker compose -p ism-timetables -f infrastructure/compose.yaml --env-file infrastructure/.env up -d --wait
+
+# 2. Verify backend (requires Java 21 active in shell + Docker Desktop running)
+cd backend
+.\mvnw.cmd -B verify
+
+# 3. Run packaged backend locally
+cd ..
+.\infrastructure\start-local-backend.ps1
+```
 
 ## Documentation Navigation
 

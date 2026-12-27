@@ -1,0 +1,18 @@
+# Test profile defaults for Testcontainers PostgreSQL integration tests.
+# Database URL, roles, and passwords are supplied dynamically per test container.
+spring:
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+
+ism:
+  app:
+    environment: test
+    database-schema: ism_app
+
+logging:
+  level:
+    root: INFO
+    io.github.mohammadm01.ismtimetables: INFO
+    org.testcontainers: INFO

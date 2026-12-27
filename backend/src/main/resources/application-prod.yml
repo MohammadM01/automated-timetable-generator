@@ -1,0 +1,20 @@
+# Hardened production profile overrides (zero secret defaults).
+# Supply DB_URL, DB_APP_USER, DB_APP_PASSWORD, DB_MIGRATOR_USER, DB_MIGRATOR_PASSWORD,
+# and DB_SCHEMA through the deployment secret manager / runtime environment.
+server:
+  servlet:
+    session:
+      cookie:
+        secure: true
+        http-only: true
+        same-site: lax
+
+ism:
+  app:
+    environment: production
+
+logging:
+  level:
+    root: INFO
+    io.github.mohammadm01.ismtimetables: INFO
+    org.springframework.security: WARN

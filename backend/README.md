@@ -1,0 +1,104 @@
+# iSM Timetables — Backend
+
+Spring Boot foundation module for **iSM Timetables** (Modular Monolith, Java 21 LTS, PostgreSQL, Flyway, Spring Security).
+
+> **Status:** Foundation phase only. Business modules (`identity`, `schoolconfig`, `generation`, `scheduler`, `timetable`, `reporting`, `audit`) contain `package-info.java` boundary markers only. No business tables, authentication endpoints, or scheduling engine code are implemented in this backend yet.
+
+## Prerequisites
+
+- **Java 21 LTS** (Eclipse Temurin 21 or compatible JDK 21). `maven-enforcer-plugin` enforces Java `[21,22)` and Maven `>= 3.9`.
+- **Docker Desktop** (Linux containers) for local PostgreSQL and Testcontainers integration tests.
+- **No global Maven installation required** once the Maven Wrapper (`mvnw` / `mvnw.cmd`) is present.
+
+## Activate Java 21 (Process-Local, Windows PowerShell)
+
+If another JDK is active on global `PATH`, activate Java 21 only inside the current shell session:
+
+```powershell
+$Java21Home = Join-Path $env:LOCALAPPDATA 'Programs\Java\temurin-21'
+if (-not (Test-Path (Join-Path $Java21Home 'bin\javac.exe'))) {
+    throw "Temurin 21 JDK not found"
+}
+$env:JAVA_HOME = $Java21Home
+$env:Path = "$Java21Home\bin;$env:Path"
+
+java -version
+javac -version
+.\mvnw.cmd -v
+```
+
+On Linux / macOS / Git Bash, use `./mvnw` (or `sh mvnw` if the executable bit is not yet set in Git).
+
+## Local Development Workflow
+
+### 1. Start Local PostgreSQL
+
+See [infrastructure/README.md](../infrastructure/README.md) to prepare your gitignored `infrastructure/.env` and start the dedicated Compose PostgreSQL container.
+
+### 2. Run Automated Tests & Package
+
+```powershell
+cd backend
+.\mvnw.cmd -B verify
+```
+
+Integration tests use **Testcontainers PostgreSQL** (`postgres:17.12-bookworm`) with disposable containers — they **never** connect to your persistent local development database and **never** use H2. Docker Desktop must be running.
+
+### 3. Start the Packaged Application Locally
+
+From the repository root (loads gitignored `infrastructure/.env` into the process only, activates local Java 21, and prints zero secrets):
+
+```powershell
+.\infrastructure\start-local-backend.ps1
+```
+
+### 4. Verify Health & Security Baseline
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8080/actuator/health
+# Expected: @{status=UP}
+```
+
+- Unauthenticated requests to any non-health route return `401 Unauthorized` (`application/problem+json`) with an `X-Correlation-Id` header.
+- Only `/actuator/health` (minimal `{"status":"UP"}`) is exposed; `/actuator/env`, `/actuator/beans`, `/actuator/heapdump`, etc. are disabled and inaccessible.
+
+### 5. Stop the Application
+
+Press `Ctrl+C` in the terminal running the backend process (graceful shutdown is enabled).
+
+## Configuration Model
+
+| File | Purpose | Tracked? |
+| --- | --- | --- |
+| `src/main/resources/application.yml` | Env-var-driven base config (zero secret defaults, `open-in-view=false`, `ddl-auto=validate`) | Yes |
+| `src/main/resources/application-prod.yml` | Hardened production profile overrides (`secure` cookies, zero secret defaults) | Yes |
+| `src/test/resources/application-test.yml` | Test profile defaults for Testcontainers integration tests | Yes |
+| `application-local.yml` | Optional local developer overrides | **No** (gitignored) |
+
+Required environment variables at startup: `DB_URL`, `DB_APP_USER`, `DB_APP_PASSWORD`, `DB_MIGRATOR_USER`, `DB_MIGRATOR_PASSWORD`, `ISM_ENVIRONMENT`. Optional: `DB_SCHEMA` (default `ism_app`), `SERVER_PORT` (default `8080`), `DB_POOL_MAX_SIZE`, `DB_POOL_MIN_IDLE`.
+
+Future integration settings (email, billing, OR-Tools solver tuning) remain intentionally optional and are not required for startup.
+
+## Flyway Migration Workflow
+
+- Migrations live in `src/main/resources/db/migration/` using `V<number>__<snake_case>.sql`.
+- Flyway connects using the dedicated **migration/schema owner role** (`DB_MIGRATOR_USER`), separate from the restricted runtime role (`DB_APP_USER`).
+- `spring.flyway.clean-disabled=true` prevents accidental database wipes.
+- Never edit or delete a migration once applied to a shared environment — always add a new forward migration (`V2__...`, `V3__...`).
+- `V1__foundation_schema.sql` establishes the dedicated `ism_app` schema and least-privilege DML defaults only. Business schema tables start at `V2+`.
+
+## Module Layout
+
+Base package: `io.github.mohammadm01.ismtimetables`
+
+- `config/` — `AppProperties`, `ClockConfig`, `CorrelationIdFilter`, `GlobalExceptionHandler` (RFC 9457), `SecurityConfig` (deny-by-default), `DatabaseStartupDiagnostics`.
+- `identity/`, `schoolconfig/`, `generation/`, `scheduler/`, `timetable/`, `reporting/`, `audit/`, `shared/` — approved modular boundaries documented via `package-info.java`.
+- Architectural rules are enforced in `ArchitectureRulesTest` (ArchUnit).
+
+## Troubleshooting
+
+- **Wrong Java version error from Maven Enforcer:** Activate Java 21 in the same shell session before invoking `.\mvnw.cmd`.
+- **Testcontainers cannot connect to Docker:** Start Docker Desktop and verify `docker ps` succeeds under the `desktop-linux` context.
+- **Missing environment variable at startup:** Verify `infrastructure/.env` exists and launch via `infrastructure\start-local-backend.ps1` (or export the required variables into your shell).
+- **Port `8080` in use:** Set `SERVER_PORT` in `infrastructure/.env` to an available port (e.g., `8081`).
+- **Maven dependency download slow/blocked:** Re-run `.\mvnw.cmd -B verify` once connectivity to `repo.maven.apache.org` is restored.

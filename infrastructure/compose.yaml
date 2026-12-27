@@ -1,0 +1,41 @@
+name: ism-timetables
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:17.12-bookworm}
+    container_name: ism-timetables-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-ism_timetables}
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:?POSTGRES_ADMIN_USER is required in infrastructure/.env}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?POSTGRES_ADMIN_PASSWORD is required in infrastructure/.env}
+      DB_SCHEMA: ${DB_SCHEMA:-ism_app}
+      DB_MIGRATOR_USER: ${DB_MIGRATOR_USER:?DB_MIGRATOR_USER is required in infrastructure/.env}
+      DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD:?DB_MIGRATOR_PASSWORD is required in infrastructure/.env}
+      DB_APP_USER: ${DB_APP_USER:?DB_APP_USER is required in infrastructure/.env}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?DB_APP_PASSWORD is required in infrastructure/.env}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    volumes:
+      - ism_timetables_pgdata:/var/lib/postgresql/data
+      - ./initdb/01-init-roles.sh:/docker-entrypoint-initdb.d/01-init-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - ism_timetables_net
+
+volumes:
+  ism_timetables_pgdata:
+    name: ism_timetables_pgdata
+
+networks:
+  ism_timetables_net:
+    name: ism_timetables_net
+    driver: bridge
