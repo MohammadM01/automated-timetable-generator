@@ -35,4 +35,5 @@ All endpoints require authenticated active `PRINCIPAL` membership; mutations req
   }
   ```
 - **Impossible Cap Guard:** Setting `exactWeeklyTarget > maxWeeklyPeriods` returns **`422 WORKLOAD_LIMIT_EXCEEDED`**.
+- **Unresolved Minor Contract Gap (Flagged in Phase 6 Audit):** Current OpenAPI defines `PUT` (write) without matching `GET` (read) endpoints for `/teachers/{teacherId}/eligibilities`, `/academic-years/{yearId}/teachers/{teacherId}/workload-policy`, and `/academic-years/{yearId}/teachers/{teacherId}/availability` — and `GET /teachers/{teacherId}` currently summarizes *"details and eligibilities"* while `TeacherResponse` omits those nested fields (similarly `class-sections/{id}/unavailability` and `locked-lessons` are `PUT`-only). Close these read endpoints prior to building the teacher/calendar edit forms.
 - **Planned Tests:** `API-IT-016`–`019`.

@@ -14,6 +14,8 @@
 ## 2. Server-Side Sessions (Spring Session JDBC)
 - **Why Sessions (Not JWTs):** Instant logout/revocation, zero token-in-`localStorage` XSS exfiltration, built-in fixation rotation, simple CSRF defense (`OQ-015`).
 - **Session Storage:** `spring_session` + `spring_session_attributes` (framework-managed JDBC tables; surviving restarts and allowing horizontal API scaling later!).
+- **Cookie Name Consistency (`SESSION` vs. `JSESSIONID`):** Spring Session JDBC **defaults to cookie name `SESSION`** (overriding Tomcat's `JSESSIONID` default). To match [openapi.yaml](../api/openapi.yaml), implementation **must explicitly configure** `DefaultCookieSerializer.setCookieName("JSESSIONID")` (never relying on `server.servlet.session.cookie.name` alone!).
+- **Spring Security Generation Note (Verify at Scaffold Time):** Spring Boot `3.5.x` (Security `6.x`) reached OSS EOL in June 2026 and `4.0.x` reaches OSS EOL Dec 31, 2026; target a supported Spring Boot `4.1.x`/`4.2.x` line (Spring Security `7.x`, Java 21 LTS compatible) and verify the exact `.csrf(...)` SPA DSL at scaffold time.
 - **Proposed Timeouts (Configurable — NOT finalized guarantees):** Idle timeout `30 min`; absolute max lifetime `12 h`.
 - **Session Fixation Protection:** Spring Security `sessionFixation().changeSessionId()` on every login/registration.
 - **Membership Revocation:** Request filter verifies active `school_memberships` status from PostgreSQL on every request (bounded short TTL optional only if measured — revoked access fails immediately with `403`!).

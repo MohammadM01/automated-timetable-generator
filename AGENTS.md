@@ -15,6 +15,7 @@ Repository-level engineering guidelines for AI coding agents working on **iSM Ti
 
 - **Architecture:** Modular Monolith, multi-tenant SaaS, PostgreSQL-backed persistence, bounded asynchronous scheduling jobs, isolated scheduling engine (future worker extraction possible when justified by measured load).
 - **Backend:** Java 21 LTS, Spring Boot, Spring Security, Spring Data JPA, Hibernate, Maven Wrapper (`mvnw`), Bean Validation, REST APIs, OpenAPI / Swagger.
+  - Because developer machines may hold another active JDK on global `PATH` (for unrelated projects), **never** alter global `PATH` or persistent `JAVA_HOME`. Activate Java 21 **process-locally** inside the same shell invocation as `java`/`javac`/`mvn` (e.g., in PowerShell: `$env:JAVA_HOME = '<local-jdk-21-dir>'; $env:Path = "$env:JAVA_HOME\bin;$env:Path"`), and enforce Java 21 in future `pom.xml` via `maven-enforcer-plugin` / compiler release `21`. Never commit machine-specific JDK paths.
 - **Database:** PostgreSQL, Flyway migrations, shared schema with school-level tenant isolation initially.
 - **Scheduling:** Google OR-Tools CP-SAT via Java integration, independent post-solver validation, configurable time limits, immutable generation input snapshots.
 - **Frontend:** React, TypeScript, Vite, **Tailwind CSS 4.1.x**, `@tailwindcss/vite`, shadcn/ui, TanStack Query, TanStack Table, TanStack Virtual, Zustand, React Hook Form, Zod, Axios, Lucide React, Recharts, Motion for React, dnd-kit.
