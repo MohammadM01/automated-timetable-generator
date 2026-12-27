@@ -36,6 +36,20 @@ public final class CpSatSchedulingEngine implements SchedulingEngine {
         SolverOptions options,
         CancellationToken cancellationToken
     ) {
+        return solveWithHint(problem, options, cancellationToken, null, null);
+    }
+
+    /**
+     * Extended solve supporting optional Stage 1 warm-start hints (NOT mandatory pins!)
+     * and optional upper bound on the exact integer objective.
+     */
+    public SolveOutcome solveWithHint(
+        SchedulingProblem problem,
+        SolverOptions options,
+        CancellationToken cancellationToken,
+        SchedulingCandidate hintCandidate,
+        Long objectiveUpperBound
+    ) {
         long overallStart = System.nanoTime();
         Runtime rt = Runtime.getRuntime();
 
@@ -104,7 +118,8 @@ public final class CpSatSchedulingEngine implements SchedulingEngine {
             }
 
             long buildStart = System.nanoTime();
-            BuiltModel built = buildModel(problem, priorCanonicalSets, options.minDiversityPlacements());
+            BuiltModel built = buildModel(problem, priorCanonicalSets, options.minDiversityPlacements(),
+                hintCandidate, objectiveUpperBound);
             totalBuildMs += elapsedMs(buildStart);
             totalDecisionVars = built.decisionVarCount;
             totalAuxVars = built.auxVarCount;
@@ -361,7 +376,9 @@ public final class CpSatSchedulingEngine implements SchedulingEngine {
     private BuiltModel buildModel(
         SchedulingProblem problem,
         List<Set<String>> priorCanonicalSets,
-        int minDiversityPlacements
+        int minDiversityPlacements,
+        SchedulingCandidate hintCandidate,
+        Long objectiveUpperBound
     ) {
         BuiltModel bm = new BuiltModel();
         CpModel model = bm.model;
@@ -688,7 +705,26 @@ public final class CpSatSchedulingEngine implements SchedulingEngine {
         }
 
         if (weights.isOptimizationEnabled()) {
-            model.minimize(objective.build());
+            LinearExpr objExpr = objective.build();
+            model.minimize(objExpr);
+            if (objectiveUpperBound != null && objectiveUpperBound >= 0) {
+                model.addLessOrEqual(objExpr, objectiveUpperBound);
+                bm.constraintCount++;
+            }
+        }
+
+        // Optional soft warm-start hint from Stage 1 (NEVER mandatory — solver may deviate freely!)
+        if (hintCandidate != null) {
+            Set<String> hintKeys = new HashSet<>();
+            for (ScheduledLesson sl : hintCandidate.lessons()) {
+                if (!sl.occupiedSlotIds().isEmpty()) {
+                    hintKeys.add(sl.assignmentId() + "|" + sl.durationPeriods() + "|" + sl.occupiedSlotIds().getFirst());
+                }
+            }
+            for (PlacementVar pv : bm.placementVars) {
+                String k = pv.assignment.id() + "|" + pv.key.duration + "|" + pv.key.startSlotId;
+                model.addHint(pv.var, hintKeys.contains(k));
+            }
         }
 
         return bm;

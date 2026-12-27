@@ -4,6 +4,9 @@ import io.github.mohammadm01.ismtimetables.solverpoc.fixture.SyntheticFixtures;
 import io.github.mohammadm01.ismtimetables.solverpoc.model.DomainModels.*;
 import io.github.mohammadm01.ismtimetables.solverpoc.solver.CpSatSchedulingEngine;
 import io.github.mohammadm01.ismtimetables.solverpoc.solver.CpSatSmokeTest;
+import io.github.mohammadm01.ismtimetables.solverpoc.solver.TwoStageSchedulingService;
+import io.github.mohammadm01.ismtimetables.solverpoc.solver.TwoStageSchedulingService.TwoStagePolicy;
+import io.github.mohammadm01.ismtimetables.solverpoc.solver.TwoStageSchedulingService.TwoStageResult;
 
 import java.time.Duration;
 import java.util.*;
@@ -34,6 +37,19 @@ public final class SolverPocApp {
             case "medium" -> runFixture(engine, SyntheticFixtures.mediumSchool(SoftWeights.balancedDefaults()), 20, 1, false);
             case "reference" -> runReference(engine, 60, args.length > 1 ? Integer.parseInt(args[1]) : 1);
             case "reference-realistic" -> runReferenceRealistic(engine, 60, args.length > 1 ? Integer.parseInt(args[1]) : 2);
+            case "twostage-small" -> runTwoStage(engine, SyntheticFixtures.smallSchool(SoftWeights.balancedDefaults()), 15, 2);
+            case "twostage-medium" -> runTwoStage(engine, SyntheticFixtures.mediumSchool(SoftWeights.balancedDefaults()), 25, 2);
+            case "twostage-ref" -> runTwoStage(engine, SyntheticFixtures.referenceSchoolRealistic(SoftWeights.balancedDefaults()).problem(), 40, 2);
+            case "twostage-ref-avail" -> runTwoStage(engine, SyntheticFixtures.referenceSchoolWithAvailability(SoftWeights.balancedDefaults()).problem(), 40, 2);
+            case "alt-small" -> runDiversity(engine, SyntheticFixtures.smallSchool(SoftWeights.feasibilityOnly()), 15, 2);
+            case "alt-medium" -> runDiversity(engine, SyntheticFixtures.mediumSchool(SoftWeights.feasibilityOnly()), 25, 2);
+            case "alt-ref" -> runDiversity(engine, SyntheticFixtures.referenceSchoolRealistic(SoftWeights.feasibilityOnly()).problem(), 40, 2);
+            case "twostage-suite" -> {
+                runTwoStage(engine, SyntheticFixtures.smallSchool(SoftWeights.balancedDefaults()), 15, 2);
+                runTwoStage(engine, SyntheticFixtures.mediumSchool(SoftWeights.balancedDefaults()), 25, 2);
+                runTwoStage(engine, SyntheticFixtures.referenceSchoolRealistic(SoftWeights.balancedDefaults()).problem(), 40, 2);
+                runTwoStage(engine, SyntheticFixtures.referenceSchoolWithAvailability(SoftWeights.balancedDefaults()).problem(), 40, 2);
+            }
             case "alternatives" -> runAlternatives(engine);
             case "infeasible" -> runInfeasible(engine);
             case "cancel" -> runCancellationExperiment(engine);
@@ -123,6 +139,38 @@ public final class SolverPocApp {
         SolveOutcome out = engine.solve(p, SolverOptions.defaults(Duration.ofSeconds(5), 1), CancellationToken.none());
         System.out.printf("[INFEASIBLE-SOLVER] status=%s raw=%s stop=%s msg=%s%n",
             out.status(), out.rawSolverStatus(), out.stopReason(), out.message());
+    }
+
+    private static void runTwoStage(CpSatSchedulingEngine engine, SchedulingProblem p, int budgetSec, int workers) {
+        TwoStageSchedulingService svc = new TwoStageSchedulingService(engine, TwoStagePolicy.defaults());
+        TwoStageResult r = svc.solveTwoStage(p, SolverOptions.defaults(Duration.ofSeconds(budgetSec), workers), CancellationToken.none());
+        String s1St = r.stage1Outcome() != null ? r.stage1Outcome().status().name() : "NONE";
+        double s1Ms = r.stage1Outcome() != null ? r.stage1Outcome().metrics().totalMs() : 0.0;
+        String s2St = r.stage2Outcome() != null ? r.stage2Outcome().status().name() : "SKIPPED";
+        double s2Ms = r.stage2Outcome() != null ? r.stage2Outcome().metrics().totalMs() : 0.0;
+        String imp = r.improvementPercent() != null ? String.format("%.2f%%", r.improvementPercent()) : "N/A";
+        System.out.printf("[TWO-STAGE:%s] final=%s src=%s stop=%s w=%d budget=%ds | S1=%s (%.1fms, pen=%s) | S2=%s (%.1fms, pen=%s) | finalPen=%s imp=%s total=%.1fms msg=%s%n",
+            p.name(), r.finalStatus(), r.selectedSource(), r.stopReason(), workers, budgetSec,
+            s1St, s1Ms, r.stage1Penalty(), s2St, s2Ms, r.stage2Penalty(),
+            r.finalPenalty(), imp, r.totalElapsedMs(), r.summaryMessage());
+        if (r.selectedCandidate() != null) {
+            System.out.printf("  -> Selected breakdown=%s%n", r.selectedCandidate().score().penaltyBreakdown());
+        }
+    }
+
+    private static void runDiversity(CpSatSchedulingEngine engine, SchedulingProblem p, int budgetSec, int workers) {
+        SolveOutcome out = engine.solve(p,
+            new SolverOptions(Duration.ofSeconds(budgetSec), workers, 3, 2, 100L), CancellationToken.none());
+        System.out.printf("[DIVERSITY:%s] status=%s stop=%s requested=3 found=%d total=%.1fms msg=%s%n",
+            p.name(), out.status(), out.stopReason(), out.candidates().size(), out.metrics().totalMs(), out.message());
+        for (int i = 0; i < out.candidates().size(); i++) {
+            System.out.printf("  -> C%d penalty=%d%n", i + 1, out.candidates().get(i).score().totalPenalty());
+            for (int j = i + 1; j < out.candidates().size(); j++) {
+                int diff = CpSatSchedulingEngine.measurePlacementDifference(
+                    out.candidates().get(i), out.candidates().get(j));
+                System.out.printf("  -> Canonical symmetric difference C%d vs C%d = %d%n", i + 1, j + 1, diff);
+            }
+        }
     }
 
     private static void runReferenceRealistic(CpSatSchedulingEngine engine, int budgetSec, int workers) {

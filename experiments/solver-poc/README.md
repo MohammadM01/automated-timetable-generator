@@ -25,10 +25,10 @@ Validate whether **Java 21 LTS + Google OR-Tools CP-SAT `9.15.6755`** loads nati
 - `Dockerfile`, `.dockerignore` — isolated Linux `glibc` build (`~151 kB` context)
 - `src/main/java/.../model/DomainModels.java` — immutable Java 21 records + `CancellationToken` / `CancellationSource`
 - `src/main/java/.../validation/` — `PreGenerationValidator`, `IndependentScheduleValidator` (zero OR-Tools imports!)
-- `src/main/java/.../solver/` — `CpSatSmokeTest`, `CpSatSchedulingEngine` (sparse block-start BoolVars)
-- `src/main/java/.../fixture/SyntheticFixtures.java` — `TINY`, `SMALL`, `MEDIUM`, `REFERENCE` (616A baseline), `REFERENCE_REALISTIC` (264A, 66 doubles), `SINGLE_SOLUTION`, `INFEASIBLE`
-- `src/main/java/.../application/SolverPocApp.java` — CLI (`smoke|tiny|small|medium|reference|reference-realistic|alternatives|infeasible|cancel|cancel-pre|benchmark|all`)
-- `src/test/java/.../SolverPocTest.java` — `32` automated JUnit 5 tests
+- `src/main/java/.../solver/` — `CpSatSmokeTest`, `CpSatSchedulingEngine` (sparse block-start BoolVars + optional warm-start hints), `TwoStageSchedulingService` (Stage 1 feasibility → Stage 2 optimization w/ shared deadline & safe 9-scenario selection)
+- `src/main/java/.../fixture/SyntheticFixtures.java` — `TINY`, `SMALL`, `MEDIUM`, `REFERENCE` (`616A` baseline), `REFERENCE_REALISTIC` (`264A`, `66` doubles), `REFERENCE_REALISTIC_AVAIL` (Day 6 off, part-time, principal admin blocks, `minFree=1`), `SINGLE_SOLUTION`, `INFEASIBLE`
+- `src/main/java/.../application/SolverPocApp.java` — CLI (`smoke|tiny|small|medium|reference|reference-realistic|twostage-small|twostage-medium|twostage-ref|twostage-ref-avail|alt-small|alt-medium|alt-ref|twostage-suite|alternatives|infeasible|cancel|cancel-pre|benchmark|all`)
+- `src/test/java/.../` — `SolverPocTest` (`32` tests) + `TwoStageSchedulingTest` (`14` tests) = **`46` automated JUnit 5 tests**
 - `boot-spike/` — separate non-web Spring Boot `4.2.1` executable JAR loading spike
 - `results/benchmark-summary.md` — measured Windows & Linux benchmark evidence
 

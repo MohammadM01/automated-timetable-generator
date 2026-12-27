@@ -466,6 +466,87 @@ public final class SyntheticFixtures {
         );
     }
 
+    /**
+     * Fixture 4C (Phase 7.1 — Realistic Reference School WITH Teacher Availability Restrictions):
+     * Preserves 44 teachers, 22 classes, 6 standards, 74 std-subj entries, 264 assignments,
+     * 66 mandatory doubles, 1,096 weekly periods, 4 unused Std VIII slots, and adds:
+     *  - Whole unavailable working day (Teacher-003 off all of Day 6)
+     *  - Part-time teacher availability (Teacher-007 unavailable P6-P9 Mon-Thu & P4-P5 Fri)
+     *  - Principal administrative blocked mornings (Principal-044 off P1-P3 Mon-Sat)
+     *  - Selected unavailable periods on 10 regular teachers (T-010..T-019)
+     *  - Guaranteed minFreeTeachingPerDay = 1 on regular teachers (breaks excluded!)
+     * ZERO witness hints passed to the solver — Stage 2 uses ONLY Stage 1's actual output.
+     */
+    public static ReferenceFixtureMeta referenceSchoolWithAvailability(SoftWeights weights) {
+        ReferenceFixtureMeta baseMeta = referenceSchoolRealistic(weights);
+        SchedulingProblem base = baseMeta.problem();
+
+        // Collect helper slot IDs
+        Set<String> day6All = new LinkedHashSet<>();
+        Set<String> partTimeOff = new LinkedHashSet<>();
+        Set<String> principalMorningOff = new LinkedHashSet<>();
+        for (TimeSlot ts : base.timeSlots()) {
+            if (!ts.isTeaching()) continue;
+            if (ts.dayOfWeek() == 6) day6All.add(ts.id());
+            if (ts.dayOfWeek() >= 1 && ts.dayOfWeek() <= 4 && ts.teachingSequenceNo() >= 6) partTimeOff.add(ts.id());
+            if (ts.dayOfWeek() == 5 && ts.teachingSequenceNo() >= 4) partTimeOff.add(ts.id());
+            if (ts.teachingSequenceNo() <= 3) principalMorningOff.add(ts.id());
+        }
+
+        // Compute actual assigned weekly load per teacher to cap part-time / day-off safely
+        Map<String, Integer> loadByTeacher = new HashMap<>();
+        for (TeachingAssignment a : base.assignments()) {
+            loadByTeacher.merge(a.teacherId(), a.weeklyPeriods(), Integer::sum);
+        }
+
+        List<Teacher> updatedTeachers = new ArrayList<>();
+        for (Teacher t : base.teachers()) {
+            Set<String> unavail = new LinkedHashSet<>(t.unavailableSlotIds());
+            TeacherWorkload w = t.workload();
+            int load = loadByTeacher.getOrDefault(t.id(), 0);
+            if ("RR-T-003".equals(t.id())) {
+                // Whole working day off (Day 6) — remaining 5 days: 4x9 + 1x5 w/ maxDaily 6 & minFree 1 => 28 achievable
+                unavail.addAll(day6All);
+                w = new TeacherWorkload(6, Math.max(load, 28), 1, 5, false);
+            } else if ("RR-T-007".equals(t.id())) {
+                // Part-time afternoon restrictions (Mon-Thu P6-P9 & Fri P4-P5 off)
+                unavail.addAll(partTimeOff);
+                // Remaining open: Mon-Thu 5/d (minFree 1 => 4/d), Fri 3 (minFree 1 => 2), Sat 9 (minFree 1 => 6) => 24 achievable
+                // Only apply minFree=1 if load <= 24; else keep minFree=null to stay strictly feasible!
+                Integer minFree = (load <= 24) ? 1 : null;
+                w = new TeacherWorkload(6, Math.max(load, 30), minFree, 5, false);
+            } else if ("RR-T-044".equals(t.id())) {
+                // Principal administrative blocked morning periods (P1-P3 every working day)
+                unavail.addAll(principalMorningOff);
+                w = new TeacherWorkload(2, 7, 1, 2, true);
+            } else if (t.id().compareTo("RR-T-010") >= 0 && t.id().compareTo("RR-T-019") <= 0) {
+                // Selected unavailable slots (3 staggered periods per teacher)
+                int idx = Integer.parseInt(t.id().substring(5));
+                int d1 = ((idx - 10) % 4) + 1;
+                int d2 = ((idx - 8) % 4) + 1;
+                unavail.add("D" + d1 + "_P1");
+                unavail.add("D" + d1 + "_P2");
+                unavail.add("D" + d2 + "_P9");
+                w = new TeacherWorkload(6, 33, 1, 5, false);
+            } else {
+                // Regular staff: guaranteed 1 free teaching period/day (excluding breaks!)
+                w = new TeacherWorkload(6, 33, 1, 5, false);
+            }
+            updatedTeachers.add(new Teacher(t.id(), t.displayName(), w, unavail, t.preferredSlotIds()));
+        }
+
+        SchedulingProblem updated = new SchedulingProblem(
+            "Reference-Realistic-Avail-44T-22C-264A-66DBL-1096P",
+            base.timeSlots(), updatedTeachers, base.classSections(), base.subjects(),
+            base.assignments(), base.lockedLessons(), weights, base.breakResetsConsecutive()
+        );
+        return new ReferenceFixtureMeta(
+            updated, baseMeta.standardCount(), baseMeta.standardSubjectEntryCount(),
+            baseMeta.totalRequiredPeriods(), baseMeta.totalClassSlots(), baseMeta.unusedClassSlots(),
+            baseMeta.nominalTeacherWeeklyCap(), baseMeta.mandatoryDoubleBlocks()
+        );
+    }
+
     /** Fixture with exactly ONE valid timetable placement (for testing honest single-solution reporting). */
     public static SchedulingProblem singleSolutionSchool() {
         List<TimeSlot> slots = buildCalendar(new int[]{2}, new int[]{});

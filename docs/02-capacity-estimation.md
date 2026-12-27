@@ -130,7 +130,7 @@ Formulas assume rough PostgreSQL row size `~200 B` (data + PK/indexes, **unmeasu
 
 ## 6. Future Benchmark Plan & Phase 7 Isolated PoC Cross-Reference
 
-> **Update (Phase 7 Isolated PoC):** Preliminary local measurements for `BM-01`, `BM-02`, `BM-03` (feasibility-only), `BM-04`, and initial `glibc` Docker `2 GiB` runs were recorded in [experiments/solver-poc/results/benchmark-summary.md](../experiments/solver-poc/results/benchmark-summary.md) (`Reference-Realistic` `44T/22C/264A/66DBL/1,096P` solved `OPTIMAL` in `1.13 s` Windows / `0.72 s` Linux Docker at `w=2`, `188.2 MiB` peak RSS). `BM-05` (`60C/120T`), `BM-06` (`512 MB`/`1 GB` caps), and full soft-optimization reference benchmarks remain pending.
+> **Update (Phase 7 & 7.1 Isolated PoC):** Preliminary local measurements for `BM-01`–`BM-04` and initial `glibc` Docker `2 GiB` runs are recorded in [experiments/solver-poc/results/benchmark-summary.md](../experiments/solver-poc/results/benchmark-summary.md). In Phase 7.1, **two-stage solving** (Stage 1 feasibility → Stage 2 warm-started optimization w/ `CpModel.addHint`) delivered verified valid schedules across `Small` (`75.14%` penalty cut), `Medium` (`75.92%` cut — previously timed out without a candidate in single-shot `20s`), `Reference-Realistic` (`34.73%` Win / `36.71%` Linux cut), and `Reference-Realistic-Avail` (`33.09%` Win / `35.63%` Linux cut). Total process working set reached `~388–394 MiB` on Windows `w=2` optimization (includes JVM heap, non-heap, stacks, native allocations, and OS libs — NOT native solver memory alone). `BM-05` (`60C/120T`) and `BM-06` (`512 MB`/`1 GB` caps) remain pending.
 
 | Benchmark | Dataset | Metrics to Record | Decision Gate |
 | --- | --- | --- | --- |

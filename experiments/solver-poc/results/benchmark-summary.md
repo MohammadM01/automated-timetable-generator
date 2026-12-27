@@ -61,3 +61,31 @@
 - `Reference-Realistic` tested **feasibility-only** (`66` mandatory doubles, `0` conflicts, zero hints); adding teacher unavailability windows, min-free periods, and full soft optimization on 22 classes will increase solve time and requires dedicated Phase 8+ tuning (e.g., two-phase feasibility-then-optimize or LNS/hints!).
 - Linux container peak RSS (`docker stats`) was not sampled for the `0.72 s` short run (completed before polling).
 - All numbers are **local synthetic PoC evidence**, NOT production SaaS SLAs.
+
+
+---
+
+## 6. Phase 7.1 — Two-Stage Scheduling Optimization Results (Actual Measured Values)
+
+*(Phase 7 baseline sections above are preserved unchanged. Note on fixture comparison: `616A` baseline and `264A` realistic fixtures have **different structures** and are NOT compared as a pure algorithmic speedup. Note on memory: **Total Process Working Set (`peakWS`)** includes JVM heap + JVM non-heap/metaspace + thread stacks + native C++ OR-Tools allocations + OS/runtime libraries — it is **NOT** exclusively native solver memory.)*
+
+### A. Two-Stage Optimization (`w=2`, `40%` Stage 1 share, `addHint` + exact upper bound, zero hard violations!)
+| Fixture | Environment | Budget | Stage 1 Status (`ms`, `pen`) | Stage 2 Status (`ms`, `pen`) | Final Pen (`Source`) | Improvement `%` | Total `ms` | Peak Process `WS` |
+| --- | --- | ---: | --- | --- | --- | ---: | ---: | ---: |
+| `Small` (`8T/4C/5×6`) | Windows 11 | `15 s` | `OPTIMAL` (`3,694.4`, `354`) | `TIMED_OUT_WITH_INCUMBENT` (`11,358.6`, `88`) | **`88`** (`STAGE_2`) | **`75.14%`** | `15,055.1` | `128.3 MiB` |
+| `Medium` (`20T/10C/39S`) | Windows 11 | `25 s` | `OPTIMAL` (`4,691.3`, `1,362`) | `TIMED_OUT_WITH_INCUMBENT` (`20,491.3`, `328`) | **`328`** (`STAGE_2`) | **`75.92%`** | `25,184.4` | `284.2 MiB` |
+| `Ref-Realistic` (`44T/22C/264A/66DBL`) | Windows 11 | `40 s` | `OPTIMAL` (`4,930.3`, `4,239`) | `TIMED_OUT_WITH_INCUMBENT` (`35,312.0`, `2,767`) | **`2,767`** (`STAGE_2`) | **`34.73%`** | `40,246.1` | `394.2 MiB` |
+| `Ref-Realistic` (`44T/22C/264A/66DBL`) | **Linux Docker** | `40 s` | `OPTIMAL` (`1,349.7`, `4,239`) | `TIMED_OUT_WITH_INCUMBENT` (`38,903.4`, `2,683`) | **`2,683`** (`STAGE_2`) | **`36.71%`** | `40,255.9` | *(not sampled)* |
+| `Ref-Realistic-Avail` *(Day6 off, PT, Prin AM block, `minFree=1`)* | Windows 11 | `40 s` | `OPTIMAL` (`4,808.4`, `4,188`) | `TIMED_OUT_WITH_INCUMBENT` (`35,417.1`, `2,802`) | **`2,802`** (`STAGE_2`) | **`33.09%`** | `40,229.0` | `388.1 MiB` |
+| `Ref-Realistic-Avail` *(Day6 off, PT, Prin AM block, `minFree=1`)* | **Linux Docker** | `40 s` | `OPTIMAL` (`1,296.4`, `4,188`) | `TIMED_OUT_WITH_INCUMBENT` (`38,983.9`, `2,696`) | **`2,696`** (`STAGE_2`) | **`35.63%`** | `40,282.3` | *(not sampled)* |
+
+*(Formula: `(stage1Penalty - finalPenalty) / stage1Penalty × 100`, strictly under identical rule weights `(3, 5, 4, 1)`.)*
+
+### B. Alternative Candidate Diversity (`3` Requested, `w=2`, Feasibility-Only, Canonical Placements, `0` Hard Violations)
+| Fixture | Env | Found | Total `ms` | Pairwise Symmetric Diffs | Peak Process `WS` |
+| --- | --- | :---: | ---: | --- | ---: |
+| `Small` (`96P`) | Windows 11 | `3 / 3` | `4,009.6 ms` | `C1–C2: 162`, `C1–C3: 164`, `C2–C3: 160` | `109.0 MiB` |
+| `Medium` (`360P`) | Windows 11 | `3 / 3` | `5,924.2 ms` | `C1–C2: 708`, `C1–C3: 698`, `C2–C3: 694` | `205.2 MiB` |
+| `Ref-Realistic` (`1,096P`) | Windows 11 | `3 / 3` | `7,164.4 ms` | `C1–C2: 1,986`, `C1–C3: 1,986`, `C2–C3: 1,992` | `232.3 MiB` |
+
+*(Docker image: `ism-timetables-solver-poc:0.1.1-poc`, `sha256:792a9a05...`. Cumulative Windows benchmark time: `139.54 s`.)*
