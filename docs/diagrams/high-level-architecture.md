@@ -21,7 +21,8 @@ flowchart TD
         APP --> EXP["Reporting & Export (Excel / PDF / Print DTO)"]
         APP --> VAL_PRE["Pre-Generation Validator"]
         VAL_PRE --> JOB_SVC["Generation Job Service (Snapshot + Enqueue)"]
-        WRK["Bounded Background Worker (In-Process)"] --> SOLVER["OR-Tools CP-SAT Solver (Pure Java)"]
+        WRK["Bounded Background Worker (In-Process)"] --> ADAPTER["Java Solver Adapter (Scheduling Domain Interfaces)"]
+        ADAPTER --> SOLVER["OR-Tools CP-SAT Runtime (Native JNI Libraries)"]
         SOLVER --> VAL_IND["Independent Result Validator (Pure Java)"]
         VAL_IND --> CAND_SVC["Candidate Persistence Service"]
         APP --> AUD["Audit Module"]
@@ -42,7 +43,7 @@ flowchart TD
 2. Spring Security authenticates the user and resolves authoritative `schoolId` membership from PostgreSQL.
 3. Authorized application services route CRUD requests to the 7 initial code boundaries (12 logical modules) inside one Spring Boot deployable.
 4. Pre-generation validation runs synchronously; valid configs write an immutable snapshot + `QUEUED` job row atomically into PostgreSQL (`TX1`).
-5. An in-process bounded background worker claims the job (`TX2`, releasing the DB connection), executes the pure-Java CP-SAT solver and independent validator, and commits verified candidates (`TX3`) with fencing checks.
+5. An in-process bounded background worker claims the job (`TX2`, releasing the DB connection), invokes the Java solver adapter backed by the **native OR-Tools CP-SAT runtime**, validates results with the independent pure-Java validator, and commits verified candidates (`TX3`) with fencing checks.
 6. Timetable queries, manual edits, publication swaps, and streamed Excel/PDF exports all flow strictly back through the API layer.
 
 ## 4. Component Responsibilities
@@ -55,7 +56,7 @@ flowchart TD
 ## 5. Key Design Decisions
 - Single deployable **Modular Monolith** (7 top-level code boundaries: `identity`, `schoolconfig`, `generation`, `scheduler`, `timetable`, `reporting`, `audit`).
 - **Zero direct frontend-to-DB communication**, zero external broker, zero external solver service initially.
-- Pure-Java `scheduler` module enables clean future worker extraction.
+- Framework-independent `scheduler` domain/adapter + isolated native OR-Tools runtime enables clean future worker extraction.
 
 ## 6. Failure Scenarios
 - Solver crash or timeout impacts only the job worker lease — published timetables and HTTP CRUD remain available.

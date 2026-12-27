@@ -18,3 +18,7 @@ This directory records significant architectural decisions, their context, trade
 | [0004](0004-asynchronous-generation.md) | Asynchronous PostgreSQL-Backed Generation Jobs | `PROPOSED` |
 | [0005](0005-multi-tenancy.md) | Shared-Schema School-Level Multi-Tenancy Initially | `PROPOSED` (RLS Pending `OQ-016`) |
 | [0006](0006-immutable-generation-snapshots.md) | Immutable Generation Input Snapshots | `PROPOSED` |
+| [0007](0007-database-identifier-strategy.md) | Database Identifier Strategy (UUIDv7) | `PROPOSED` |
+| [0008](0008-relational-integrity-and-tenant-isolation.md) | Composite Tenant Keys & Relational Integrity | `PROPOSED` |
+| [0009](0009-timetable-versioning.md) | Timetable Versioning, Occupancy & Publication Exclusivity | `PROPOSED` |
+| [0010](0010-job-concurrency-and-persistence.md) | Job Concurrency, Leasing, Fencing & Attempt History | `PROPOSED` |

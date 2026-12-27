@@ -10,7 +10,7 @@
 How should backend responsibilities be structured so the system remains simple to develop, test, and deploy today while allowing CPU-heavy scheduling workers to scale independently in the future?
 
 ## Decision
-Build the backend as a single deployable **Spring Boot Modular Monolith** with strict domain-oriented module boundaries and a pure-Java **Scheduling Engine** module containing zero Spring, JPA, or database dependencies.
+Build the backend as a single deployable **Spring Boot Modular Monolith** with strict domain-oriented module boundaries and a framework-independent Java **Scheduling Engine** boundary (Java scheduling domain + Java solver adapter wrapping the **native OR-Tools CP-SAT runtime** + independent pure-Java validator) containing zero Spring, JPA, or database dependencies.
 
 ## Alternatives Considered
 1. **Microservices from Day 1:** Separate Auth, School Config, Solver, and Reporting services communicating over HTTP/Kafka. *Rejected* — premature distributed failure modes, network latency, extra hosting cost, and heavy operational overhead for a small team.

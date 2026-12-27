@@ -80,6 +80,7 @@ Exact dependency versions will be finalized after compatibility verification and
 - [Requirements Specification](docs/01-requirements.md) — Functional, non-functional, business rules, constraints, acceptance criteria, and edge cases
 - [Capacity Estimation](docs/02-capacity-estimation.md) — Reference workloads, modeling math, storage growth, and benchmark plan
 - [High-Level Design (HLD)](docs/03-hld.md) — End-to-end architecture, job lifecycle, consistency, security, and scalability
+- [Database Design](docs/04-database-design.md) — Proposed 33-table PostgreSQL schema, constraints, indexes, concurrency, tenancy, and ERDs
 - [Domain Boundaries](docs/architecture/domain-boundaries.md) — Logical modules, ownership, and forbidden dependencies
 - [End-to-End User Flow](docs/architecture/end-to-end-user-flow.md) — Complete 30-stage principal journey with sequence diagrams
 - [Scheduling Engine Architecture](docs/architecture/scheduling-engine.md) — CP-SAT modeling, worked example, validation, and diagnostics

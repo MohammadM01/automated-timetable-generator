@@ -32,7 +32,7 @@ All backend domain modules live inside a **single deployable Spring Boot applica
 **Why this fits iSM Timetables:**
 - Eliminates distributed transactions, network serialization overhead, and multi-service deployment costs.
 - Matches a small team operating on a ₹0 development budget.
-- Keeps the **Scheduling Engine** decoupled behind pure-Java input/output contracts (`Snapshot -> Candidate[]`), making future extraction to standalone worker containers straightforward when CPU contention justifies it.
+- Keeps the **Scheduling Domain & Interfaces** framework-independent Java (`Snapshot -> Candidate[]`), isolating the **Java Solver Adapter** and **native OR-Tools runtime** so future extraction to standalone worker containers stays clean when CPU contention justifies it.
 
 ---
 
@@ -68,7 +68,8 @@ flowchart TD
         APP --> EXP["Reporting & Export (Excel / PDF / Print DTO)"]
         APP --> VAL_PRE["Pre-Generation Validator"]
         VAL_PRE --> JOB_SVC["Generation Job Service (Snapshot + Enqueue)"]
-        WRK["Bounded Background Worker (In-Process)"] --> SOLVER["OR-Tools CP-SAT Solver (Pure Java)"]
+        WRK["Bounded Background Worker (In-Process)"] --> ADAPTER["Java Solver Adapter (Scheduling Domain Interfaces)"]
+        ADAPTER --> SOLVER["OR-Tools CP-SAT Runtime (Native JNI Libraries)"]
         SOLVER --> VAL_IND["Independent Result Validator (Pure Java)"]
         VAL_IND --> CAND_SVC["Candidate Persistence Service"]
         APP --> AUD["Audit Module"]
@@ -133,7 +134,7 @@ Detailed workflow diagrams live under `docs/diagrams/`.
 - **Teaching Assignments** owns `(teacher, subject, classSection, allocatedPeriods)` mappings.
 - **Scheduling Rules** owns constraint weights, preferences, locked lessons.
 - **Generation Jobs** owns immutable input snapshots, job lifecycle rows, leases, retry counts.
-- **Scheduling Engine** owns zero database tables (pure Java solver + independent validator).
+- **Scheduling Engine** owns zero database tables (framework-independent Java scheduling domain + Java solver adapter + native OR-Tools CP-SAT runtime + independent pure-Java result validator).
 - **Timetable Management** owns timetable versions, candidates, entries, publication pointer.
 - **Reporting & Export** owns export formatting (reads committed projections only).
 - **Audit** owns append-only security and business event logs.

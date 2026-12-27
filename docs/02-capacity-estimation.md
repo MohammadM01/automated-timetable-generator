@@ -64,16 +64,19 @@ Do **not** assume every school uses the same working week. Comparing four candid
 
 ### Interaction of Weekly Capacity, Daily Limits, and Working Days
 
-| Working Week Assumption | Group 1 Max by Daily Cap (`5/6 × 6`) | Group 1 vs Listed `33` | Group 2 Max by Daily Cap (`5/6 × 2`) | Group 2 vs Listed `7` | Total Daily-Cap-Limited Weekly Capacity |
-| --- | ---: | --- | ---: | --- | ---: |
-| **5 working days** *(Assumed)* | **`30`/wk** | **Deficit `-3`/teacher (`-129` total) — cannot reach `33`!** | `10`/wk | Headroom `+3` | **`1,300`/wk** (`43×30 + 1×10`) |
-| **6 working days** *(Assumed)* | **`36`/wk** | Headroom `+3`/teacher (`+129` total) | `12`/wk | Headroom `+5` | **`1,560`/wk** (`43×36 + 1×12`) |
+| Working Week Assumption | Group 1 Daily-Cap Ceiling (`days × 6`) | Group 1 Effective Cap (`min(33, days×6)`) | Group 2 Daily-Cap Ceiling (`days × 2`) | Group 2 Effective Cap (`min(7, days×2)`) | **Combined Daily-Cap Ceiling** | **Combined Effective Upper Bound** *(if listed = max cap)* |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **5 working days** *(Assumed)* | `30`/wk | **`30`/wk** *(deficit `-3`/teacher; `-129` total)* | `10`/wk | **`7`/wk** *(capped by listed `7`)* | **`1,300`/wk** (`43×30 + 1×10`) | **`1,297`/wk** (`43×30 + 7`) |
+| **6 working days** *(Assumed)* | `36`/wk | **`33`/wk** *(capped by listed `33`)* | `12`/wk | **`7`/wk** *(capped by listed `7`)* | **`1,560`/wk** (`43×36 + 1×12`) | **`1,426`/wk** (`43×33 + 7`) |
 
 **Key Takeaways:**
-1. **Working-day coupling (`EC-013`):** A teacher capped at `6` periods/day in a **5-day week** can teach at most `30` periods — **not `33`**. Treating `33` as an exact target on a 5-day calendar is immediately mathematically infeasible during pre-validation.
-2. **Additional tightening factors:** Availability/time-off slots, guaranteed free periods (note breaks do **not** count as guaranteed free teaching periods per `OQ-003`), max consecutive limits, and subject qualifications shrink usable capacity further.
-3. **Why `+330` (`1,426 - 1,096`) never proves feasibility:** Surplus in one subject/time-window cannot cover shortages in another subject or peak double-block period.
-4. **Workload distinction (`OQ-001`):** Always separate `maxWeeklyPeriods`, `maxDailyPeriods`, optional `exactWeeklyTarget`, optional `preferredWeeklyTarget`, and `minFreePeriods`.
+1. **Daily-cap ceiling vs. combined effective upper bound:**
+   - **5-day week:** `43×(5×6) + (5×2) = 1,300` (theoretical daily-limit ceiling), whereas `43×min(33, 30) + min(7, 10) = 43×30 + 7 =` **`1,297`** (effective upper bound when listed weekly figures represent maximum capacities).
+   - **6-day week:** `43×(6×6) + (6×2) = 1,560` (theoretical daily-limit ceiling), whereas `43×min(33, 36) + min(7, 12) = 43×33 + 7 =` **`1,426`** (effective upper bound when listed weekly figures represent maximum capacities).
+2. **Working-day coupling (`EC-013`):** A teacher capped at `6` periods/day in a **5-day week** can teach at most `30` periods — **not `33`**. Treating `33` as an exact target on a 5-day calendar is immediately mathematically infeasible during pre-validation.
+3. **Actual usable capacity can be lower:** Availability/time-off slots, guaranteed free teaching periods (breaks excluded per `OQ-003`), consecutive caps, and subject qualifications shrink usable capacity below `1,297` / `1,426`.
+4. **Why aggregate headroom never proves feasibility:** Surplus in one subject/time-window cannot cover shortages in another subject or peak double-block period.
+5. **Unresolved import semantics (`OQ-001`):** Imported `weekly_periods` retains unresolved semantics (maximum capacity vs. exact target vs. preferred target). Always separate `maxWeeklyPeriods`, `maxDailyPeriods`, optional `exactWeeklyTarget`, optional `preferredWeeklyTarget`, and `minFreePeriods`.
 
 ---
 
