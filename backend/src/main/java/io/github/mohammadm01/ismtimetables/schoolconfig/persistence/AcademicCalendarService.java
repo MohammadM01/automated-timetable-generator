@@ -15,6 +15,7 @@ import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.Ver
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.WorkingDayLayoutDto;
 import io.github.mohammadm01.ismtimetables.schoolconfig.application.AcademicCalendarOperations;
 import io.github.mohammadm01.ismtimetables.schoolconfig.domain.AcademicYearStatus;
+import io.github.mohammadm01.ismtimetables.schoolconfig.domain.SlotType;
 import io.github.mohammadm01.ismtimetables.schoolconfig.persistence.CalendarValidator.ValidatedDay;
 import io.github.mohammadm01.ismtimetables.schoolconfig.persistence.CalendarValidator.ValidatedSlot;
 import io.github.mohammadm01.ismtimetables.shared.error.ApiException;
@@ -52,6 +53,7 @@ class AcademicCalendarService implements AcademicCalendarOperations {
     private final AcademicTermRepository termRepository;
     private final WorkingDayLayoutRepository dayLayoutRepository;
     private final TimeSlotRepository timeSlotRepository;
+    private final TeacherSlotPreferenceRepository teacherPreferenceRepository;
     private final AuditService auditService;
     private final EntityManager entityManager;
     private final Clock clock;
@@ -62,6 +64,7 @@ class AcademicCalendarService implements AcademicCalendarOperations {
             AcademicTermRepository termRepository,
             WorkingDayLayoutRepository dayLayoutRepository,
             TimeSlotRepository timeSlotRepository,
+            TeacherSlotPreferenceRepository teacherPreferenceRepository,
             AuditService auditService,
             EntityManager entityManager,
             Clock clock
@@ -71,6 +74,7 @@ class AcademicCalendarService implements AcademicCalendarOperations {
         this.termRepository = termRepository;
         this.dayLayoutRepository = dayLayoutRepository;
         this.timeSlotRepository = timeSlotRepository;
+        this.teacherPreferenceRepository = teacherPreferenceRepository;
         this.auditService = auditService;
         this.entityManager = entityManager;
         this.clock = clock;
@@ -384,6 +388,52 @@ class AcademicCalendarService implements AcademicCalendarOperations {
                     incomingSlotIds.add(vSlot.id());
                 }
             }
+        }
+
+        // Protect teacher availability references against destructive deletion, re-typing, or day disabling
+        List<UUID> removedOrRetypedSlotIds = new ArrayList<>();
+        for (TimeSlotEntity exSlot : existingSlots) {
+            if (!incomingSlotIds.contains(exSlot.getId())) {
+                removedOrRetypedSlotIds.add(exSlot.getId());
+            }
+        }
+        for (ValidatedDay vDay : incomingDays) {
+            for (ValidatedSlot vSlot : vDay.slots()) {
+                if (vSlot.id() != null) {
+                    TimeSlotEntity ex = existingSlotById.get(vSlot.id());
+                    if (ex.getSlotType() == SlotType.TEACHING && vSlot.slotType() != SlotType.TEACHING) {
+                        removedOrRetypedSlotIds.add(ex.getId());
+                    }
+                }
+            }
+        }
+        if (!removedOrRetypedSlotIds.isEmpty()
+                && teacherPreferenceRepository.existsBySchoolIdAndAcademicYearIdAndTimeSlotIdIn(
+                        auth.schoolId(), yearId, removedOrRetypedSlotIds)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "DEPENDENT_RESOURCE_CONFLICT",
+                    "Cannot remove or change a teaching slot referenced by teacher availability. Clear those preferences first."
+            );
+        }
+
+        Map<Integer, ValidatedDay> incomingByDow = incomingDays.stream()
+                .collect(Collectors.toMap(ValidatedDay::dayOfWeek, d -> d));
+        List<UUID> removedOrNonWorkingDayIds = new ArrayList<>();
+        for (WorkingDayLayoutEntity exDay : existingDays) {
+            ValidatedDay in = incomingByDow.get(exDay.getDayOfWeek());
+            if (in == null || (exDay.isWorkingDay() && !in.workingDay())) {
+                removedOrNonWorkingDayIds.add(exDay.getId());
+            }
+        }
+        if (!removedOrNonWorkingDayIds.isEmpty()
+                && teacherPreferenceRepository.existsBySchoolIdAndAcademicYearIdAndWorkingDayLayoutIdIn(
+                        auth.schoolId(), yearId, removedOrNonWorkingDayIds)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "DEPENDENT_RESOURCE_CONFLICT",
+                    "Cannot remove a working day referenced by teacher whole-day availability. Clear those preferences first."
+            );
         }
 
         // Skip revision bump when canonical content is strictly identical (no-op idempotent PUT)

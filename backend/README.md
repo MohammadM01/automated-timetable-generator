@@ -2,7 +2,7 @@
 
 Spring Boot foundation module for **iSM Timetables** (Modular Monolith, Java 21 LTS, PostgreSQL, Flyway, Spring Security).
 
-> **Status:** Phase 10 implemented (`identity` + `schoolconfig` profile, settings, academic years, terms, and dynamic weekly calendar). `PUT /school/logo`, teacher management, standards/subjects/assignments, generation, solver, timetable, reporting, and frontend remain deferred.
+> **Status:** Phase 11 implemented (`identity` + `schoolconfig` profile, settings, academic years, terms, dynamic weekly calendar, teachers, principal teaching profile, workload policies, availability, and pure-DP capacity analysis — `30/82` V1.0 operations). `PUT /school/logo`, teacher eligibilities, standards/subjects/assignments, generation, solver, timetable, reporting, and frontend remain deferred.
 
 ## Prerequisites
 
@@ -89,7 +89,8 @@ Future integration settings (email, billing, OR-Tools solver tuning) remain inte
 - `V2__identity_and_tenancy.sql` creates `users`, `schools`, `school_settings`, `school_memberships`, and append-only `audit_events` with explicit privilege tightening (no runtime `DELETE` on identity tables; `SELECT, INSERT` only on `audit_events`).
 - `V3__spring_session_jdbc.sql` creates `spring_session` and `spring_session_attributes` matching `spring-session-jdbc:4.2.0`.
 - `V4__academic_calendar.sql` extends `schools` with optional cosmetic profile fields, aligns `school_settings` (`ALLOW_FREE_PERIODS`, `default_max_consecutive_periods`), and creates `academic_years`, `academic_terms`, `working_day_layouts`, and `time_slots` (with half-open `btree_gist` exclusion and `DEFERRABLE INITIALLY IMMEDIATE` constraints for swap-safe stable-UUID replacement).
-- Remaining business schema tables start at `V5+`.
+- `V5__teacher_management.sql` creates `teachers`, `teacher_workload_policies`, and `teacher_slot_preferences` (XOR `time_slot_id` vs `working_day_layout_id`, `ON DELETE RESTRICT` composite FKs, partial unique principal index, normalized code uniqueness).
+- Remaining business schema tables start at `V6+`.
 
 ## Module Layout
 

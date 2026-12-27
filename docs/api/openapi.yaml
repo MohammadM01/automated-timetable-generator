@@ -9,7 +9,7 @@ info:
     - **Tenant Isolation:** School ownership is derived strictly from the authenticated user's active database membership. Client-supplied `schoolId` values are never trusted.
     - **Errors:** RFC 9457 Problem Details (`application/problem+json`) with stable `errorCode` and `correlationId`.
     - **Scope:** Strictly V1.0 Initial-Release operations. Deferred V1.1+/V2.0+ features are intentionally excluded.
-    - **Status:** `PROPOSED` design artifact — zero endpoints are implemented yet.
+    - **Status:** `PARTIALLY IMPLEMENTED` (Phase 11 — `30` of `82` V1.0 operations implemented and locally verified; remaining `52` operations remain `PROPOSED`/`DEFERRED`).
   version: 1.0.0-draft
   license:
     name: MIT (repository current license; commercial strategy under owner review)
@@ -1178,6 +1178,27 @@ paths:
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
   /academic-years/{yearId}/teachers/{teacherId}/workload-policy:
+    get:
+      tags: [Teachers & Principal]
+      operationId: getTeacherWorkloadPolicy
+      summary: Retrieve teacher workload policy, effective achievable upper bound, and diagnostics
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/TeacherId"
+      responses:
+        "200":
+          description: Workload policy (configured=false with ETag "workload-none" if not yet set)
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkloadPolicyResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
     put:
       tags: [Teachers & Principal]
       operationId: upsertTeacherWorkloadPolicy
@@ -1197,7 +1218,10 @@ paths:
               $ref: "#/components/schemas/UpsertWorkloadPolicyRequest"
       responses:
         "200":
-          description: Workload policy saved; schedulingConfigRevision bumped
+          description: Workload policy saved; schedulingConfigRevision bumped when changed
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
           content:
             application/json:
               schema:
@@ -1213,16 +1237,38 @@ paths:
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
   /academic-years/{yearId}/teachers/{teacherId}/availability:
+    get:
+      tags: [Teachers & Principal]
+      operationId: getTeacherAvailability
+      summary: Retrieve sparse teacher availability preferences, durable whole-day blocks, and resolved calendar grid
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/TeacherId"
+      responses:
+        "200":
+          description: Availability preferences and resolved grid (composite ETag "avail-r{availRev}-c{calRev}")
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeacherAvailabilityResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
     put:
       tags: [Teachers & Principal]
       operationId: replaceTeacherAvailability
-      summary: Replace teacher availability matrix (UNAVAILABLE, PREFERRED, ADMIN_FREE_REQUIRED)
+      summary: Replace teacher availability matrix (whole-day blocks and slot-level preferences)
       security:
         - sessionCookie: []
           csrfHeader: []
       parameters:
         - $ref: "#/components/parameters/YearId"
         - $ref: "#/components/parameters/TeacherId"
+        - $ref: "#/components/parameters/IfMatch"
       requestBody:
         required: true
         content:
@@ -1231,7 +1277,10 @@ paths:
               $ref: "#/components/schemas/ReplaceTeacherAvailabilityRequest"
       responses:
         "200":
-          description: Availability matrix replaced; schedulingConfigRevision bumped
+          description: Availability matrix replaced; bumps teacher availabilityRevision (and versionLock) and schedulingConfigRevision
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
           content:
             application/json:
               schema:
@@ -1242,6 +1291,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
   /academic-years/{yearId}/teachers/{teacherId}/workload-summary:
@@ -2864,7 +2915,7 @@ components:
       enum: [FULL_TIME, PART_TIME, VISITING]
     TeacherResponse:
       type: object
-      required: [id, displayName, employmentType, isPrincipalProfile, active, versionLock]
+      required: [id, displayName, employmentType, isPrincipalProfile, active, availabilityRevision, versionLock]
       properties:
         id: { type: string, format: uuid }
         teacherCode: { type: [string, "null"] }
@@ -2872,6 +2923,7 @@ components:
         employmentType: { $ref: "#/components/schemas/EmploymentType" }
         isPrincipalProfile: { type: boolean }
         active: { type: boolean }
+        availabilityRevision: { type: integer, format: int64 }
         versionLock: { type: integer, format: int64 }
     TeacherPageResponse:
       type: object
@@ -2932,12 +2984,44 @@ components:
         minFreePeriodsPerDay: { type: [integer, "null"], minimum: 0 }
         minFreePeriodsPerWeek: { type: [integer, "null"], minimum: 0 }
         maxConsecutivePeriods: { type: [integer, "null"], minimum: 1 }
+    CapacityDiagnostic:
+      type: object
+      required: [code, message, blocking]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        blocking: { type: boolean }
+    DailyCapacityBreakdown:
+      type: object
+      required:
+        - dayOfWeek
+        - workingDay
+        - teachingPeriods
+        - eligibleTeachingPeriods
+        - unavailableTeachingPeriods
+        - adminBlockedPeriods
+        - minFreePeriodsPerDay
+        - freePeriodCap
+        - consecutiveCap
+        - effectiveDailyUpperBound
+      properties:
+        dayOfWeek: { type: integer, minimum: 1, maximum: 7 }
+        workingDay: { type: boolean }
+        teachingPeriods: { type: integer }
+        eligibleTeachingPeriods: { type: integer }
+        unavailableTeachingPeriods: { type: integer }
+        adminBlockedPeriods: { type: integer }
+        minFreePeriodsPerDay: { type: integer }
+        freePeriodCap: { type: integer }
+        consecutiveCap: { type: integer }
+        effectiveDailyUpperBound: { type: integer }
     WorkloadPolicyResponse:
       type: object
-      required: [teacherId, academicYearId, teachingEnabled, maxDailyPeriods, maxWeeklyPeriods, schedulingConfigRevision, versionLock]
+      required: [teacherId, academicYearId, configured, teachingEnabled, maxDailyPeriods, maxWeeklyPeriods, effectiveWeeklyUpperBound, diagnostics, schedulingConfigRevision, versionLock]
       properties:
         teacherId: { type: string, format: uuid }
         academicYearId: { type: string, format: uuid }
+        configured: { type: boolean }
         teachingEnabled: { type: boolean }
         maxDailyPeriods: { type: integer }
         maxWeeklyPeriods: { type: integer }
@@ -2946,8 +3030,19 @@ components:
         minFreePeriodsPerDay: { type: [integer, "null"] }
         minFreePeriodsPerWeek: { type: [integer, "null"] }
         maxConsecutivePeriods: { type: [integer, "null"] }
+        effectiveWeeklyUpperBound: { type: integer }
+        diagnostics:
+          type: array
+          items: { $ref: "#/components/schemas/CapacityDiagnostic" }
         schedulingConfigRevision: { type: integer, format: int64 }
         versionLock: { type: integer, format: int64 }
+    DayUnavailabilityDto:
+      type: object
+      required: [dayOfWeek, preferenceType]
+      properties:
+        dayOfWeek: { type: integer, minimum: 1, maximum: 7 }
+        preferenceType: { type: string, enum: [UNAVAILABLE, ADMIN_FREE_REQUIRED] }
+        reason: { type: [string, "null"], maxLength: 120 }
     TeacherSlotPreferenceDto:
       type: object
       required: [timeSlotId, preferenceType]
@@ -2955,56 +3050,139 @@ components:
         timeSlotId: { type: string, format: uuid }
         preferenceType: { type: string, enum: [UNAVAILABLE, PREFERRED, ADMIN_FREE_REQUIRED] }
         reason: { type: [string, "null"], maxLength: 120 }
+    AvailabilityGridSlotDto:
+      type: object
+      required: [timeSlotId, sequenceNo, slotType, label, startTime, endTime, effectiveState]
+      properties:
+        timeSlotId: { type: string, format: uuid }
+        sequenceNo: { type: integer }
+        teachingSequenceNo: { type: [integer, "null"] }
+        slotType: { $ref: "#/components/schemas/SlotType" }
+        label: { type: string }
+        startTime: { type: string }
+        endTime: { type: string }
+        effectiveState: { type: string, enum: [AVAILABLE, UNAVAILABLE, PREFERRED, ADMIN_FREE_REQUIRED] }
+        reason: { type: [string, "null"] }
+    AvailabilityGridDayDto:
+      type: object
+      required: [dayOfWeek, workingDay, slots]
+      properties:
+        dayOfWeek: { type: integer, minimum: 1, maximum: 7 }
+        workingDay: { type: boolean }
+        wholeDayPreference: { type: [string, "null"], enum: [UNAVAILABLE, ADMIN_FREE_REQUIRED, null] }
+        slots:
+          type: array
+          items: { $ref: "#/components/schemas/AvailabilityGridSlotDto" }
     ReplaceTeacherAvailabilityRequest:
       type: object
       required: [preferences]
       properties:
+        unavailableDays:
+          type: array
+          items: { $ref: "#/components/schemas/DayUnavailabilityDto" }
         preferences:
           type: array
           items: { $ref: "#/components/schemas/TeacherSlotPreferenceDto" }
     TeacherAvailabilityResponse:
       type: object
-      required: [teacherId, academicYearId, preferences, schedulingConfigRevision]
+      required: [teacherId, academicYearId, calendarRevision, availabilityRevision, schedulingConfigRevision, unavailableDays, preferences, grid]
       properties:
         teacherId: { type: string, format: uuid }
         academicYearId: { type: string, format: uuid }
+        calendarRevision: { type: integer, format: int64 }
+        availabilityRevision: { type: integer, format: int64 }
         schedulingConfigRevision: { type: integer, format: int64 }
+        unavailableDays:
+          type: array
+          items: { $ref: "#/components/schemas/DayUnavailabilityDto" }
         preferences:
           type: array
           items: { $ref: "#/components/schemas/TeacherSlotPreferenceDto" }
+        grid:
+          type: array
+          items: { $ref: "#/components/schemas/AvailabilityGridDayDto" }
     TeacherWorkloadSummaryResponse:
       type: object
-      required: [teacherId, assignedWeeklyPeriods, maxWeeklyPeriods, maxDailyPeriods, overloaded]
+      required:
+        - teacherId
+        - displayName
+        - employmentType
+        - isPrincipalProfile
+        - active
+        - academicYearId
+        - policyConfigured
+        - teachingEnabled
+        - maxWeeklyPeriods
+        - maxDailyPeriods
+        - totalCalendarTeachingPeriods
+        - eligibleTeachingPeriods
+        - adminBlockedPeriods
+        - effectiveWeeklyUpperBound
+        - assignmentsStatus
+        - overloaded
+        - dailyBreakdowns
+        - diagnostics
       properties:
         teacherId: { type: string, format: uuid }
-        assignedWeeklyPeriods: { type: integer }
+        displayName: { type: string }
+        teacherCode: { type: [string, "null"] }
+        employmentType: { $ref: "#/components/schemas/EmploymentType" }
+        isPrincipalProfile: { type: boolean }
+        active: { type: boolean }
+        academicYearId: { type: string, format: uuid }
+        policyConfigured: { type: boolean }
+        teachingEnabled: { type: boolean }
         maxWeeklyPeriods: { type: integer }
         maxDailyPeriods: { type: integer }
         exactWeeklyTarget: { type: [integer, "null"] }
         preferredWeeklyTarget: { type: [integer, "null"] }
+        minFreePeriodsPerDay: { type: [integer, "null"] }
+        minFreePeriodsPerWeek: { type: [integer, "null"] }
+        maxConsecutivePeriods: { type: [integer, "null"] }
+        totalCalendarTeachingPeriods: { type: integer }
+        eligibleTeachingPeriods: { type: integer }
+        adminBlockedPeriods: { type: integer }
+        effectiveWeeklyUpperBound: { type: integer }
+        assignedWeeklyPeriods: { type: [integer, "null"] }
+        assignmentsStatus: { type: string }
         overloaded: { type: boolean }
+        dailyBreakdowns:
+          type: array
+          items: { $ref: "#/components/schemas/DailyCapacityBreakdown" }
+        diagnostics:
+          type: array
+          items: { $ref: "#/components/schemas/CapacityDiagnostic" }
     PrincipalProfileResponse:
       type: object
-      required: [teacherId, teachingEnabled, workloadPolicy, eligibilities, availability]
+      required: [configured, academicYearId, teachingEnabled, unavailableDays, availability, effectiveWeeklyUpperBound, diagnostics]
       properties:
-        teacherId: { type: string, format: uuid }
+        configured: { type: boolean }
+        teacherId: { type: [string, "null"], format: uuid }
+        academicYearId: { type: string, format: uuid }
         teachingEnabled: { type: boolean }
-        workloadPolicy: { $ref: "#/components/schemas/WorkloadPolicyResponse" }
-        eligibilities:
+        workloadPolicy:
+          oneOf:
+            - $ref: "#/components/schemas/WorkloadPolicyResponse"
+            - type: "null"
+        unavailableDays:
           type: array
-          items: { $ref: "#/components/schemas/TeacherEligibilityItem" }
+          items: { $ref: "#/components/schemas/DayUnavailabilityDto" }
         availability:
           type: array
           items: { $ref: "#/components/schemas/TeacherSlotPreferenceDto" }
+        effectiveWeeklyUpperBound: { type: integer }
+        diagnostics:
+          type: array
+          items: { $ref: "#/components/schemas/CapacityDiagnostic" }
     UpsertPrincipalProfileRequest:
       type: object
       required: [teachingEnabled, workloadPolicy]
       properties:
         teachingEnabled: { type: boolean }
         workloadPolicy: { $ref: "#/components/schemas/UpsertWorkloadPolicyRequest" }
-        eligibilities:
+        unavailableDays:
           type: array
-          items: { $ref: "#/components/schemas/TeacherEligibilityItem" }
+          items: { $ref: "#/components/schemas/DayUnavailabilityDto" }
         availability:
           type: array
           items: { $ref: "#/components/schemas/TeacherSlotPreferenceDto" }

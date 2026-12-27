@@ -11,6 +11,7 @@ import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.Upd
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.UpdateSchoolSettingsRequest;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.VersionedResult;
 import io.github.mohammadm01.ismtimetables.schoolconfig.application.SchoolConfigOperations;
+import io.github.mohammadm01.ismtimetables.schoolconfig.domain.TeacherCapacityCalculator.CapacityResult;
 import io.github.mohammadm01.ismtimetables.shared.error.ApiException;
 import io.github.mohammadm01.ismtimetables.shared.security.AuthorizedSchool;
 import java.time.Clock;
@@ -38,6 +39,10 @@ class SchoolConfigService implements SchoolConfigOperations {
     private final SchoolSettingsRepository settingsRepository;
     private final AcademicYearRepository yearRepository;
     private final WorkingDayLayoutRepository dayLayoutRepository;
+    private final TimeSlotRepository timeSlotRepository;
+    private final TeacherRepository teacherRepository;
+    private final TeacherWorkloadPolicyRepository policyRepository;
+    private final TeacherSlotPreferenceRepository preferenceRepository;
     private final AuditService auditService;
     private final Clock clock;
 
@@ -46,6 +51,10 @@ class SchoolConfigService implements SchoolConfigOperations {
             SchoolSettingsRepository settingsRepository,
             AcademicYearRepository yearRepository,
             WorkingDayLayoutRepository dayLayoutRepository,
+            TimeSlotRepository timeSlotRepository,
+            TeacherRepository teacherRepository,
+            TeacherWorkloadPolicyRepository policyRepository,
+            TeacherSlotPreferenceRepository preferenceRepository,
             AuditService auditService,
             Clock clock
     ) {
@@ -53,6 +62,10 @@ class SchoolConfigService implements SchoolConfigOperations {
         this.settingsRepository = settingsRepository;
         this.yearRepository = yearRepository;
         this.dayLayoutRepository = dayLayoutRepository;
+        this.timeSlotRepository = timeSlotRepository;
+        this.teacherRepository = teacherRepository;
+        this.policyRepository = policyRepository;
+        this.preferenceRepository = preferenceRepository;
         this.auditService = auditService;
         this.clock = clock;
     }
@@ -239,10 +252,94 @@ class SchoolConfigService implements SchoolConfigOperations {
             blockingIssues.add("No weekly teaching slots configured.");
         }
 
+        // Evaluate implemented Phase 11 teacher & principal readiness
+        SchoolSettingsEntity settings = settingsRepository.findById(auth.schoolId())
+                .orElseThrow(SchoolConfigService::schoolNotFound);
+        List<TeacherEntity> activeTeachers = teacherRepository.findBySchoolIdAndActiveTrueOrderByDisplayNameAscIdAsc(auth.schoolId());
+        Optional<TeacherEntity> principalTeacher = teacherRepository.findBySchoolIdAndPrincipalProfileTrue(auth.schoolId());
+
+        if (targetYear.isPresent() && principalTeacher.isPresent()) {
+            UUID yId = targetYear.get().getId();
+            Optional<TeacherWorkloadPolicyEntity> pPolicy =
+                    policyRepository.findBySchoolIdAndAcademicYearIdAndTeacherId(auth.schoolId(), yId, principalTeacher.get().getId());
+            if (pPolicy.isPresent()) {
+                String msg = pPolicy.get().isTeachingEnabled()
+                        ? "Principal teaching enabled with configured workload policy."
+                        : "Principal teaching intentionally disabled (0 periods).";
+                items.add(new DiagnosticItem("PRINCIPAL_WORKLOAD", "COMPLETE", msg, false));
+            } else {
+                items.add(new DiagnosticItem("PRINCIPAL_WORKLOAD", "MISSING",
+                        "Configure principal teaching decision for the selected academic year.", true));
+                missingSteps.add("PRINCIPAL_WORKLOAD");
+                blockingIssues.add("Principal teaching configuration not completed for selected year.");
+            }
+        } else {
+            items.add(new DiagnosticItem("PRINCIPAL_WORKLOAD", "MISSING",
+                    "Configure principal teaching decision (enable or explicitly disable teaching).", true));
+            missingSteps.add("PRINCIPAL_WORKLOAD");
+            blockingIssues.add("Principal teaching decision not configured.");
+        }
+
+        if (!activeTeachers.isEmpty()) {
+            items.add(new DiagnosticItem("TEACHERS", "COMPLETE",
+                    activeTeachers.size() + " active teacher profile(s) configured.", false));
+        } else {
+            items.add(new DiagnosticItem("TEACHERS", "MISSING",
+                    "Add at least one active teacher profile.", true));
+            missingSteps.add("TEACHERS");
+            blockingIssues.add("No active teachers configured.");
+        }
+
+        if (targetYear.isPresent() && hasCalendar && !activeTeachers.isEmpty()) {
+            UUID yId = targetYear.get().getId();
+            List<WorkingDayLayoutEntity> calDays =
+                    dayLayoutRepository.findBySchoolIdAndAcademicYearIdOrderByDayOfWeekAsc(auth.schoolId(), yId);
+            List<TimeSlotEntity> calSlots =
+                    timeSlotRepository.findBySchoolIdAndAcademicYearIdOrderByWorkingDayLayoutIdAscSequenceNoAsc(auth.schoolId(), yId);
+            List<TeacherWorkloadPolicyEntity> policies = policyRepository.findBySchoolIdAndAcademicYearId(auth.schoolId(), yId);
+            Map<UUID, TeacherWorkloadPolicyEntity> policyByTeacher = new java.util.HashMap<>();
+            for (TeacherWorkloadPolicyEntity p : policies) {
+                policyByTeacher.put(p.getTeacherId(), p);
+            }
+            List<TeacherSlotPreferenceEntity> allPrefs =
+                    preferenceRepository.findBySchoolIdAndAcademicYearId(auth.schoolId(), yId);
+            Map<UUID, List<TeacherSlotPreferenceEntity>> prefsByTeacher = allPrefs.stream()
+                    .collect(java.util.stream.Collectors.groupingBy(TeacherSlotPreferenceEntity::getTeacherId));
+
+            int missingPolicies = 0;
+            int impossibleTargets = 0;
+            for (TeacherEntity t : activeTeachers) {
+                TeacherWorkloadPolicyEntity p = policyByTeacher.get(t.getId());
+                if (p == null) {
+                    missingPolicies++;
+                    continue;
+                }
+                CapacityResult cap = TeacherCapacityAssembler.evaluate(
+                        calDays, calSlots, prefsByTeacher.getOrDefault(t.getId(), List.of()),
+                        TeacherCapacityAssembler.toPolicyInput(p), settings.isBreakResetsConsecutive()
+                );
+                if (p.getExactWeeklyTarget() != null && p.getExactWeeklyTarget() > cap.effectiveWeeklyUpperBound()) {
+                    impossibleTargets++;
+                }
+            }
+            if (missingPolicies > 0) {
+                items.add(new DiagnosticItem("TEACHER_WORKLOAD_POLICIES", "MISSING",
+                        missingPolicies + " active teacher(s) lack a workload policy for this year.", true));
+                missingSteps.add("TEACHER_WORKLOAD_POLICIES");
+                blockingIssues.add(missingPolicies + " active teacher(s) lack a workload policy.");
+            } else {
+                items.add(new DiagnosticItem("TEACHER_WORKLOAD_POLICIES", "COMPLETE",
+                        "All active teachers have workload policies configured.", false));
+            }
+            if (impossibleTargets > 0) {
+                items.add(new DiagnosticItem("WORKLOAD_FEASIBILITY", "INVALID",
+                        impossibleTargets + " teacher(s) have an exact weekly target exceeding achievable calendar capacity.", true));
+                blockingIssues.add(impossibleTargets + " teacher exact target(s) exceed achievable capacity.");
+            }
+        }
+
         // Future modules — explicitly reported honestly as NOT_IMPLEMENTED (blocking generation!)
         String[] deferredCategories = {
-                "PRINCIPAL_WORKLOAD",
-                "TEACHERS",
                 "STANDARDS_AND_DIVISIONS",
                 "SUBJECTS",
                 "TEACHING_ASSIGNMENTS",
@@ -253,15 +350,19 @@ class SchoolConfigService implements SchoolConfigOperations {
                     "This configuration module is not implemented yet.", true));
             missingSteps.add(cat);
         }
-        blockingIssues.add("Teachers, academic structure, subjects, assignments, and scheduling engine modules are not implemented yet.");
+        blockingIssues.add("Academic structure, subjects, assignments, and scheduling engine modules are not implemented yet.");
 
         String nextAction;
         if (targetYear.isEmpty()) {
             nextAction = "Create and activate an academic year.";
         } else if (!hasCalendar) {
             nextAction = "Configure the weekly academic calendar.";
+        } else if (principalTeacher.isEmpty()) {
+            nextAction = "Configure principal teaching profile.";
+        } else if (activeTeachers.isEmpty()) {
+            nextAction = "Create teacher profiles and workload policies.";
         } else {
-            nextAction = "Await implementation of standards, subjects, teachers, and assignments modules.";
+            nextAction = "Await implementation of standards, subjects, assignments, and scheduling modules.";
         }
 
         return new ConfigCompletenessResponse(

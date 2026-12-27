@@ -29,6 +29,18 @@ final class IfMatchValidator {
         return "\"cal-r" + calendarRevision + "\"";
     }
 
+    static String teacherEtag(long versionLock) {
+        return "\"teacher-v" + versionLock + "\"";
+    }
+
+    static String workloadEtag(long versionLock) {
+        return "\"workload-v" + versionLock + "\"";
+    }
+
+    static String availabilityEtag(long availabilityRevision, long calendarRevision) {
+        return "\"avail-r" + availabilityRevision + "-c" + calendarRevision + "\"";
+    }
+
     static void requireMatches(String ifMatchHeader, String expectedStrongEtag) {
         if (ifMatchHeader == null || ifMatchHeader.isBlank()) {
             throw new ApiException(

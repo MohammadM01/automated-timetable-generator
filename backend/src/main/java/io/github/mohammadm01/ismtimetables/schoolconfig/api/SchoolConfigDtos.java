@@ -195,15 +195,13 @@ public final class SchoolConfigDtos {
             Integer teachingPeriodCount,
 
             @NotNull(message = "slots must not be null.")
-            @Valid
-            List<CalendarTimeSlotDto> slots
+            List<@Valid CalendarTimeSlotDto> slots
     ) {
     }
 
     public record ReplaceCalendarRequest(
             @NotNull(message = "days must not be null.")
-            @Valid
-            List<WorkingDayLayoutDto> days
+            List<@Valid WorkingDayLayoutDto> days
     ) {
     }
 

@@ -603,6 +603,6 @@ class IdentityIntegrationTest {
                 versions.add(rs.getString("version"));
             }
         }
-        assertThat(versions).containsExactly("1", "2", "3", "4");
+        assertThat(versions).containsExactly("1", "2", "3", "4", "5");
     }
 }

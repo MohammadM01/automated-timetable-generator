@@ -1,39 +1,43 @@
 # Teacher & Principal Management API — iSM Timetables
 
-**Document Status:** `PROPOSED` (Phase 5 Design) | **Base Path:** `/api/v1` | **OpenAPI:** [openapi.yaml](openapi.yaml)
+**Document Status:** `PARTIALLY IMPLEMENTED` (Phase 11 — **`11` of `12`** operations implemented & locally verified; `PUT /teachers/{teacherId}/eligibilities` deferred until subject management phase) | **Base Path:** `/api/v1` | **OpenAPI:** [openapi.yaml](openapi.yaml)
 
 ---
 
-## 1. Endpoint Summary (`10` Operations)
+## 1. Endpoint Summary (`12` Operations)
 
 All endpoints require authenticated active `PRINCIPAL` membership; mutations require `X-XSRF-TOKEN`.
 
-| Method | Path | `operationId` | Bumps `schedulingConfigRevision`? | Key Rules | FR / AC |
-| --- | --- | --- | :---: | --- | --- |
-| `GET` | `/teachers` | `listTeachers` | — | Paginated (`page`, `size`, allowlisted `sort`), filter `active`/`employmentType`/`search` | `FR-030`, `FR-031` |
-| `POST` | `/teachers` | `createTeacher` | No (until assigned/policy set) | No login account required; duplicate `displayName` allowed (`BR-004`) | `FR-030`, `AC-010` |
-| `GET` | `/teachers/{teacherId}` | `getTeacher` | — | Returns `ETag` (`versionLock`) | `FR-030` |
-| `PATCH` | `/teachers/{teacherId}` | `updateTeacher` | **Yes** if `isActive` changes; **No** on name/label edit *(frozen in history!)* | `If-Match` checked; soft deactivation (`BR-014`) | `FR-030`, `AC-019`, `AC-030` |
-| `PUT` | `/teachers/{teacherId}/eligibilities` | `replaceTeacherEligibilities` | **Yes** | `standardId` & `academicYearId` XOR enforced (`DB-IT-006`) | `FR-031`, `AC-038` |
-| `PUT` | `/academic-years/{yearId}/teachers/{teacherId}/workload-policy` | `upsertTeacherWorkloadPolicy` | **Yes** | Separates `maxDaily`, `maxWeekly`, `exactWeeklyTarget`, `preferredWeeklyTarget`, `minFreePerDay/Week`, `maxConsecutive` (`OQ-001`) | `FR-032`, `AC-005` |
-| `PUT` | `/academic-years/{yearId}/teachers/{teacherId}/availability` | `replaceTeacherAvailability` | **Yes** | `UNAVAILABLE`, `PREFERRED`, `ADMIN_FREE_REQUIRED` (unique per slot!) | `FR-033`, `AC-038` |
-| `GET` | `/academic-years/{yearId}/teachers/{teacherId}/workload-summary` | `getTeacherWorkloadSummary` | — | Reconciles assigned weekly periods vs caps/targets | `FR-032`, `FR-038` |
-| `GET` | `/academic-years/{yearId}/principal-profile` | `getPrincipalTeachingProfile` | — | Returns linked unified `Teacher` profile | `FR-012`–`FR-015` |
-| `PUT` | `/academic-years/{yearId}/principal-profile` | `upsertPrincipalTeachingProfile` | **Yes** | Supports `teachingEnabled: false` (`0` periods, `BR-003`) | `FR-012`–`FR-015`, `AC-003`, `AC-004` |
+| Method | Path | `operationId` | Status | Bumps `schedulingConfigRevision`? | Key Rules | FR / AC |
+| --- | --- | --- | :---: | :---: | --- | --- |
+| `GET` | `/teachers` | `listTeachers` | `IMPLEMENTED` | — | Paginated (`page`, `size` ≤ 100, allowlisted `sort`), filter `active`/`employmentType`/`principalProfile`/`search` | `FR-030`, `FR-031` |
+| `POST` | `/teachers` | `createTeacher` | `IMPLEMENTED` | Yes | No login account required; duplicate `displayName` allowed (`BR-004`); normalized per-school `teacherCode` | `FR-030`, `AC-010` |
+| `GET` | `/teachers/{teacherId}` | `getTeacher` | `IMPLEMENTED` | — | Returns `ETag` (`"teacher-v{versionLock}"`) | `FR-030` |
+| `PATCH` | `/teachers/{teacherId}` | `updateTeacher` | `IMPLEMENTED` | **Yes** if `active` changes; **No** on name/code edit | `If-Match` checked (`428`/`412`); soft deactivation (`BR-014`); note availability edits advance teacher `versionLock` | `FR-030`, `AC-019`, `AC-030` |
+| `PUT` | `/teachers/{teacherId}/eligibilities` | `replaceTeacherEligibilities` | `DEFERRED` | **Yes** | Deferred until subjects/standards phase (`standardId` & `academicYearId` XOR) | `FR-031`, `AC-038` |
+| `GET` | `/academic-years/{yearId}/teachers/{teacherId}/workload-policy` | `getTeacherWorkloadPolicy` | `IMPLEMENTED` | — | Closes Phase 6 `PUT`-only gap; returns `ETag` (`"workload-v{n}"` or `"workload-none"`) + `effectiveWeeklyUpperBound` + `diagnostics` | `FR-032`, `AC-005` |
+| `PUT` | `/academic-years/{yearId}/teachers/{teacherId}/workload-policy` | `upsertTeacherWorkloadPolicy` | `IMPLEMENTED` | Yes (if changed) | Separates `maxDaily`, `maxWeekly`, `exactWeeklyTarget`, `preferredWeeklyTarget`, `minFreePerDay/Week`, `maxConsecutive` (`OQ-001`) | `FR-032`, `AC-005` |
+| `GET` | `/academic-years/{yearId}/teachers/{teacherId}/availability` | `getTeacherAvailability` | `IMPLEMENTED` | — | Closes Phase 6 `PUT`-only gap; returns sparse prefs, durable `unavailableDays`, resolved grid, composite `ETag` `"avail-r{availRev}-c{calRev}"` | `FR-033`, `AC-038` |
+| `PUT` | `/academic-years/{yearId}/teachers/{teacherId}/availability` | `replaceTeacherAvailability` | `IMPLEMENTED` | Yes (if changed) | Whole-day `UNAVAILABLE`/`ADMIN_FREE_REQUIRED` XOR slot-level prefs; bumps `availabilityRevision` & `teachers.versionLock` | `FR-033`, `AC-038` |
+| `GET` | `/academic-years/{yearId}/teachers/{teacherId}/workload-summary` | `getTeacherWorkloadSummary` | `IMPLEMENTED` | — | Pure DP daily/weekly capacity bounds + diagnostics; `assignedWeeklyPeriods: null`, `assignmentsStatus: "MODULE_NOT_IMPLEMENTED"` | `FR-032`, `FR-038` |
+| `GET` | `/academic-years/{yearId}/principal-profile` | `getPrincipalTeachingProfile` | `IMPLEMENTED` | — | Returns unified principal `Teacher` profile (`configured: false` until set) | `FR-012`–`FR-015` |
+| `PUT` | `/academic-years/{yearId}/principal-profile` | `upsertPrincipalTeachingProfile` | `IMPLEMENTED` | Yes (if changed) | Supports `teachingEnabled: false` (`0` periods, `BR-003`); concurrency-safe partial unique principal index | `FR-012`–`FR-015`, `AC-003`, `AC-004` |
 
 ---
 
-## 2. Privacy & Workload Modeling Rules
-- **Minimal PII:** V1.0 teacher APIs do **not** require or expose teacher personal phone numbers, home addresses, payroll numbers, or email login credentials (optional opaque `teacherCode` only).
+## 2. Privacy, Availability & Capacity Rules
+- **Minimal PII:** V1.0 teacher APIs do **not** require or expose teacher personal phone numbers, home addresses, payroll numbers, or email login credentials (optional opaque `teacherCode` only, normalized uppercase per school).
 - **Principal Zero-Teaching Example:**
   ```json
   {
     "teachingEnabled": false,
     "workloadPolicy": { "teachingEnabled": false, "maxDailyPeriods": 0, "maxWeeklyPeriods": 0 },
-    "eligibilities": [],
+    "unavailableDays": [],
     "availability": []
   }
   ```
-- **Impossible Cap Guard:** Setting `exactWeeklyTarget > maxWeeklyPeriods` returns **`422 WORKLOAD_LIMIT_EXCEEDED`**.
-- **Unresolved Minor Contract Gap (Flagged in Phase 6 Audit):** Current OpenAPI defines `PUT` (write) without matching `GET` (read) endpoints for `/teachers/{teacherId}/eligibilities`, `/academic-years/{yearId}/teachers/{teacherId}/workload-policy`, and `/academic-years/{yearId}/teachers/{teacherId}/availability` — and `GET /teachers/{teacherId}` currently summarizes *"details and eligibilities"* while `TeacherResponse` omits those nested fields (similarly `class-sections/{id}/unavailability` and `locked-lessons` are `PUT`-only). Close these read endpoints prior to building the teacher/calendar edit forms.
-- **Planned Tests:** `API-IT-016`–`019`.
+- **Impossible Cap Guard:** Setting `exactWeeklyTarget > maxWeeklyPeriods` or `exactWeeklyTarget > effectiveWeeklyUpperBound` returns **`422 WORKLOAD_LIMIT_EXCEEDED`**.
+- **Individual vs School-Wide Feasibility:** `effectiveWeeklyUpperBound` is computed by a bounded pure-Java dynamic program (`TeacherCapacityCalculator`, `O(S × K)`) respecting `maxDailyPeriods`, `maxWeeklyPeriods`, `minFreePeriodsPerDay`, `minFreePeriodsPerWeek`, `maxConsecutivePeriods`, `breakResetsConsecutive`, whole-day blocks, and slot blocks. **It never guarantees school-wide timetable feasibility.**
+- **Optimistic Locking Interaction:** Updating availability bumps `teachers.availability_revision` and therefore advances `teachers.version_lock` (`ETag`). Clients editing teacher profile metadata after saving availability should re-fetch `GET /teachers/{teacherId}` to obtain the fresh `ETag` (stale pre-availability ETags return `412 PRECONDITION_FAILED`).
+- **Calendar Dependency Guard:** Removing/re-typing a `TEACHING` slot or removing/disabling a working day referenced by `teacher_slot_preferences` returns **`409 DEPENDENT_RESOURCE_CONFLICT`**.
+- **Remaining Contract Gap:** `PUT /teachers/{teacherId}/eligibilities` (and its future `GET` pair) remain deferred until the subjects/standards module.
