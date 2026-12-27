@@ -12,7 +12,9 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Minimal onboarding school settings (1:1 with {@link SchoolEntity}).
+ * School-level scheduling policy settings (1:1 with {@link SchoolEntity}).
+ * Platform safety ceilings (max concurrent jobs, solver workers, max budget) are
+ * intentionally NOT editable through principal settings endpoints.
  */
 @Entity
 @Table(name = "school_settings")
@@ -28,6 +30,9 @@ public class SchoolSettingsEntity {
 
     @Column(name = "break_resets_consecutive", nullable = false)
     private boolean breakResetsConsecutive;
+
+    @Column(name = "default_max_consecutive_periods", nullable = false)
+    private short defaultMaxConsecutivePeriods;
 
     @Column(name = "max_active_generation_jobs", nullable = false)
     private short maxActiveGenerationJobs;
@@ -50,12 +55,33 @@ public class SchoolSettingsEntity {
         this.schoolId = schoolId;
         this.unusedSlotPolicy = UnusedSlotPolicy.PREFER_END_OF_DAY;
         this.breakResetsConsecutive = true;
+        this.defaultMaxConsecutivePeriods = 3;
         this.maxActiveGenerationJobs = 1;
         this.defaultTimeBudgetSeconds = 90;
         this.updatedAt = now;
     }
 
-    public UUID getSchoolId() {
-        return schoolId;
+    public boolean updatePolicies(
+            UnusedSlotPolicy unusedSlotPolicy,
+            boolean breakResetsConsecutive,
+            int defaultMaxConsecutivePeriods,
+            Instant now
+    ) {
+        boolean changed = this.unusedSlotPolicy != unusedSlotPolicy
+                || this.breakResetsConsecutive != breakResetsConsecutive
+                || this.defaultMaxConsecutivePeriods != (short) defaultMaxConsecutivePeriods;
+        if (changed) {
+            this.unusedSlotPolicy = unusedSlotPolicy;
+            this.breakResetsConsecutive = breakResetsConsecutive;
+            this.defaultMaxConsecutivePeriods = (short) defaultMaxConsecutivePeriods;
+            this.updatedAt = now;
+        }
+        return changed;
     }
+
+    public UUID getSchoolId() { return schoolId; }
+    public UnusedSlotPolicy getUnusedSlotPolicy() { return unusedSlotPolicy; }
+    public boolean isBreakResetsConsecutive() { return breakResetsConsecutive; }
+    public int getDefaultMaxConsecutivePeriods() { return defaultMaxConsecutivePeriods; }
+    public long getVersionLock() { return versionLock; }
 }

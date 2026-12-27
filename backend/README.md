@@ -2,7 +2,7 @@
 
 Spring Boot foundation module for **iSM Timetables** (Modular Monolith, Java 21 LTS, PostgreSQL, Flyway, Spring Security).
 
-> **Status:** Phase 9 identity, school onboarding, authentication, session management, and tenant isolation implemented and locally verified. Deferred modules (`schoolconfig` full domain, `generation`, `scheduler`, `timetable`, `reporting`) remain planned/proposed.
+> **Status:** Phase 10 implemented (`identity` + `schoolconfig` profile, settings, academic years, terms, and dynamic weekly calendar). `PUT /school/logo`, teacher management, standards/subjects/assignments, generation, solver, timetable, reporting, and frontend remain deferred.
 
 ## Prerequisites
 
@@ -88,7 +88,8 @@ Future integration settings (email, billing, OR-Tools solver tuning) remain inte
 - `V1__foundation_schema.sql` establishes the dedicated `ism_app` schema and least-privilege DML defaults.
 - `V2__identity_and_tenancy.sql` creates `users`, `schools`, `school_settings`, `school_memberships`, and append-only `audit_events` with explicit privilege tightening (no runtime `DELETE` on identity tables; `SELECT, INSERT` only on `audit_events`).
 - `V3__spring_session_jdbc.sql` creates `spring_session` and `spring_session_attributes` matching `spring-session-jdbc:4.2.0`.
-- Remaining business schema tables start at `V4+`.
+- `V4__academic_calendar.sql` extends `schools` with optional cosmetic profile fields, aligns `school_settings` (`ALLOW_FREE_PERIODS`, `default_max_consecutive_periods`), and creates `academic_years`, `academic_terms`, `working_day_layouts`, and `time_slots` (with half-open `btree_gist` exclusion and `DEFERRABLE INITIALLY IMMEDIATE` constraints for swap-safe stable-UUID replacement).
+- Remaining business schema tables start at `V5+`.
 
 ## Module Layout
 
@@ -96,7 +97,8 @@ Base package: `io.github.mohammadm01.ismtimetables`
 
 - `config/` — `AppProperties`, `ClockConfig`, `CorrelationIdFilter`, `GlobalExceptionHandler` (RFC 9457 aligned with OpenAPI `errorCode` / `fieldErrors`), `SecurityConfig` (deny-by-default + SPA CSRF), `DatabaseStartupDiagnostics`.
 - `identity/` — `api/` (`AuthController`, `CurrentSchoolController`, `AuthDtos`), `application/` (`RegistrationService`, `AuthenticationService`, `CurrentUserProvider`, `TenantContextResolver`, `SchoolAuthorizationService`, `SessionManagementService`, `AbsoluteSessionTimeoutFilter`, `EmailNormalizer`), `domain/`, `infrastructure/` (`AuthProperties`, `PasswordConfig` Argon2id, `SessionConfig` `JSESSIONID`, `SpaCsrfTokenRequestHandler`, `CsrfCookieFilter`, `AuthRateLimiter`), `persistence/`.
-- `schoolconfig/` — minimal onboarding write seam (`SchoolOnboardingPort` + package-private repositories for `schools`/`school_settings`).
+- `schoolconfig/` — school profile, settings, `scheduling_config_revision`, academic years/terms, dynamic calendar (`CalendarValidator` + swap-safe deferred-constraint replacement), readiness checklist, and narrow `SchoolOnboardingPort`.
+- `shared/security/` — immutable `AuthorizedSchool` & `TenantPrincipalPort` cross-module authorization seam (zero dependency from `schoolconfig` onto `identity`).
 - `audit/` — append-only `AuditService` (`MANDATORY` + `REQUIRES_NEW` independent denial logging) + `AuditEventEntity`.
 - `shared/error/` — typed `ApiException`.
 - `generation/`, `scheduler/`, `timetable/`, `reporting/` — boundary markers (`package-info.java`) only.

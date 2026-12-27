@@ -27,6 +27,15 @@ public class SchoolEntity {
     @Column(name = "name", nullable = false, length = 160)
     private String name;
 
+    @Column(name = "address", length = 400)
+    private String address;
+
+    @Column(name = "contact_email", length = 254)
+    private String contactEmail;
+
+    @Column(name = "contact_phone", length = 32)
+    private String contactPhone;
+
     @Column(name = "timezone", nullable = false, length = 64)
     private String timezone;
 
@@ -60,19 +69,27 @@ public class SchoolEntity {
         this.updatedAt = now;
     }
 
-    public UUID getId() {
-        return id;
+    public void updateProfile(String name, String address, String contactEmail, String contactPhone, String timezone, Instant now) {
+        this.name = name;
+        this.address = address;
+        this.contactEmail = contactEmail;
+        this.contactPhone = contactPhone;
+        this.timezone = timezone;
+        this.updatedAt = now;
     }
 
-    public String getName() {
-        return name;
+    public void bumpSchedulingConfigRevision(Instant now) {
+        this.schedulingConfigRevision++;
+        this.updatedAt = now;
     }
 
-    public String getTimezone() {
-        return timezone;
-    }
-
-    public SchoolStatus getStatus() {
-        return status;
-    }
+    public UUID getId() { return id; }
+    public String getName() { return name; }
+    public String getAddress() { return address; }
+    public String getContactEmail() { return contactEmail; }
+    public String getContactPhone() { return contactPhone; }
+    public String getTimezone() { return timezone; }
+    public SchoolStatus getStatus() { return status; }
+    public long getSchedulingConfigRevision() { return schedulingConfigRevision; }
+    public long getVersionLock() { return versionLock; }
 }

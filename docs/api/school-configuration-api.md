@@ -1,6 +1,6 @@
 # School Configuration & Calendar API — iSM Timetables
 
-**Document Status:** `PROPOSED` (Phase 5 Design) | **Base Path:** `/api/v1` | **OpenAPI:** [openapi.yaml](openapi.yaml)
+**Document Status:** `PARTIALLY IMPLEMENTED` (Phase 10 — **`11` of `12`** operations implemented & locally verified; **`PUT /school/logo`** deferred!) | **Base Path:** `/api/v1` | **OpenAPI:** [openapi.yaml](openapi.yaml)
 
 ---
 

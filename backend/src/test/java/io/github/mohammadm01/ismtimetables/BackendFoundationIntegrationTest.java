@@ -154,13 +154,13 @@ class BackendFoundationIntegrationTest {
         }
     }
 
-    // Check #4: Flyway executes V1 through V3 on a newly created database
+    // Check #4: Flyway executes V1 through V4 on a newly created database
     @Test
     void flywayExecutedFoundationMigrationOnFreshDatabase() {
         MigrationInfo current = flyway.info().current();
         assertThat(current).isNotNull();
-        assertThat(current.getVersion().getVersion()).isEqualTo("3");
-        assertThat(current.getDescription()).isEqualTo("spring session jdbc");
+        assertThat(current.getVersion().getVersion()).isEqualTo("4");
+        assertThat(current.getDescription()).isEqualTo("academic calendar");
         assertThat(current.getState().isApplied()).isTrue();
         assertThat(current.getChecksum()).isNotNull();
     }
@@ -229,7 +229,11 @@ class BackendFoundationIntegrationTest {
                 "school_memberships",
                 "audit_events",
                 "spring_session",
-                "spring_session_attributes"
+                "spring_session_attributes",
+                "academic_years",
+                "academic_terms",
+                "working_day_layouts",
+                "time_slots"
         );
     }
 
