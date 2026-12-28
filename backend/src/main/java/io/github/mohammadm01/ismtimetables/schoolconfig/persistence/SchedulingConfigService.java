@@ -36,6 +36,7 @@ import io.github.mohammadm01.ismtimetables.schoolconfig.domain.LockedLessonValid
 import io.github.mohammadm01.ismtimetables.schoolconfig.domain.LockedLessonValidator.TeacherMeta;
 import io.github.mohammadm01.ismtimetables.schoolconfig.domain.PreferenceType;
 import io.github.mohammadm01.ismtimetables.schoolconfig.domain.RequirementScope;
+import io.github.mohammadm01.ismtimetables.schoolconfig.domain.SchedulingDisplayMetadata;
 import io.github.mohammadm01.ismtimetables.schoolconfig.domain.SchedulingInputSnapshot;
 import io.github.mohammadm01.ismtimetables.schoolconfig.domain.SchedulingInputSnapshot.AssignmentSnapshot;
 import io.github.mohammadm01.ismtimetables.schoolconfig.domain.SchedulingInputSnapshot.ClassSnapshot;
@@ -1015,6 +1016,16 @@ class SchedulingConfigService implements
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public SchedulingInputSnapshot buildPreviewSnapshot(AuthorizedSchool auth, UUID yearId) {
+        return buildSnapshotBundleInternal(auth, yearId).snapshot();
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public SchedulingDisplayMetadata.SnapshotBundle buildSnapshotBundle(AuthorizedSchool auth, UUID yearId) {
+        return buildSnapshotBundleInternal(auth, yearId);
+    }
+
+    private SchedulingDisplayMetadata.SnapshotBundle buildSnapshotBundleInternal(AuthorizedSchool auth, UUID yearId) {
         SchoolEntity school = schoolRepository.findById(auth.schoolId()).orElseThrow(SchedulingConfigService::notFound);
         AcademicYearEntity year = yearRepository.findBySchoolIdAndId(auth.schoolId(), yearId)
                 .orElseThrow(SchedulingConfigService::notFound);
@@ -1234,13 +1245,114 @@ class SchedulingConfigService implements
         if (cov.teachersBelowExactTargetCount() > 0) blockers.add(cov.teachersBelowExactTargetCount() + " teacher(s) below exact target.");
         if (rec.invalidLockCount() > 0) blockers.add(rec.invalidLockCount() + " invalid locked lesson(s).");
 
-        return new SchedulingInputSnapshot(
+        SchedulingInputSnapshot snapshot = new SchedulingInputSnapshot(
                 school.getId(), yearId, school.getSchedulingConfigRevision(), year.getCalendarRevision(),
                 state.yearContext().breakResetsConsecutive(), weights, profName, profVer,
                 workingDaysOfWeek, teachingSlots, teacherSnaps, classSnaps, assignSnaps, prefSnaps, lockSnaps,
                 cov.totalRequiredPeriods(), totalValidAssigned, cov.totalUnassignedPeriods(),
                 totalInvalidAssigned, rec.totalLockedPeriods(), totalRemainingValid,
                 blockers.isEmpty(), blockers
+        );
+
+        SchedulingDisplayMetadata metadata = buildDisplayMetadata(snapshot, state, adjacentNextIds);
+        return new SchedulingDisplayMetadata.SnapshotBundle(snapshot, metadata);
+    }
+
+    private static SchedulingDisplayMetadata buildDisplayMetadata(
+            SchedulingInputSnapshot snapshot,
+            LockState state,
+            Set<UUID> adjacentNextIds
+    ) {
+        Map<UUID, List<TimeSlotEntity>> slotEntitiesByDay = new HashMap<>();
+        for (TimeSlotEntity s : state.slotEntities()) {
+            slotEntitiesByDay.computeIfAbsent(s.getWorkingDayLayoutId(), k -> new ArrayList<>()).add(s);
+        }
+
+        List<SchedulingDisplayMetadata.DayMetadata> dayMetas = state.calendarDays().stream()
+                .sorted(Comparator.comparingInt(CalendarDaySlots::dayOfWeek))
+                .map(d -> {
+                    List<SchedulingDisplayMetadata.SlotMetadata> slotMetas =
+                            slotEntitiesByDay.getOrDefault(d.dayId(), List.of()).stream()
+                                    .sorted(Comparator.comparingInt(TimeSlotEntity::getSequenceNo))
+                                    .map(s -> new SchedulingDisplayMetadata.SlotMetadata(
+                                            s.getId(),
+                                            s.getSequenceNo(),
+                                            s.getTeachingSequenceNo(),
+                                            s.getBreakGroupNo(),
+                                            s.getSlotType().name(),
+                                            s.getLabel(),
+                                            s.getStartTime().toString(),
+                                            s.getEndTime().toString(),
+                                            adjacentNextIds.contains(s.getId())
+                                    ))
+                                    .toList();
+                    return new SchedulingDisplayMetadata.DayMetadata(d.dayId(), d.dayOfWeek(), d.workingDay(), slotMetas);
+                })
+                .toList();
+
+        YearContext yCtx = state.yearContext();
+        List<SchedulingDisplayMetadata.ClassMetadata> classMetas = snapshot.classes().stream()
+                .map(c -> {
+                    ClassSectionEntity ce = yCtx.classById().get(c.classSectionId());
+                    StandardEntity se = ce != null ? yCtx.stdById().get(ce.getStandardId()) : null;
+                    return new SchedulingDisplayMetadata.ClassMetadata(
+                            c.classSectionId(),
+                            c.standardId(),
+                            se != null ? se.getName() : "",
+                            ce != null ? ce.getDivisionLabel() : "",
+                            c.displayName(),
+                            c.effectiveAvailablePeriods(),
+                            c.unavailableSlotIds()
+                    );
+                })
+                .sorted(Comparator.comparing(SchedulingDisplayMetadata.ClassMetadata::displayName))
+                .toList();
+
+        List<SchedulingDisplayMetadata.TeacherMetadata> teacherMetas = snapshot.teachers().stream()
+                .map(t -> {
+                    TeacherEntity te = yCtx.teacherById().get(t.teacherId());
+                    return new SchedulingDisplayMetadata.TeacherMetadata(
+                            t.teacherId(),
+                            te != null ? te.getTeacherCode() : "",
+                            te != null ? te.getDisplayName() : t.teacherId().toString(),
+                            t.principalProfile(),
+                            t.maxDailyPeriods(),
+                            t.maxWeeklyPeriods(),
+                            t.hardBlockedSlotIds(),
+                            t.adminFreeSlotIds(),
+                            t.preferredSlotIds()
+                    );
+                })
+                .sorted(Comparator.comparing(SchedulingDisplayMetadata.TeacherMetadata::displayName))
+                .toList();
+
+        Set<UUID> usedSubjectIds = snapshot.assignments().stream()
+                .map(AssignmentSnapshot::subjectId)
+                .collect(Collectors.toSet());
+        List<SchedulingDisplayMetadata.SubjectMetadata> subjectMetas = yCtx.subjectById().values().stream()
+                .filter(s -> usedSubjectIds.contains(s.id()))
+                .map(s -> new SchedulingDisplayMetadata.SubjectMetadata(
+                        s.id(), s.code(), s.name(), s.colorHex(), s.category().name()))
+                .sorted(Comparator.comparing(SchedulingDisplayMetadata.SubjectMetadata::name))
+                .toList();
+
+        List<SchedulingDisplayMetadata.AssignmentMetadata> assignMetas = snapshot.assignments().stream()
+                .map(a -> new SchedulingDisplayMetadata.AssignmentMetadata(
+                        a.assignmentId(), a.classSectionId(), a.subjectId(), a.teacherId(),
+                        a.requiredSingles() + (2 * a.requiredDoubles()),
+                        a.requiredSingles(), a.requiredDoubles(),
+                        a.lockedSingles() + (2 * a.lockedDoubles())
+                ))
+                .toList();
+
+        return new SchedulingDisplayMetadata(
+                snapshot.academicYearId(),
+                snapshot.schedulingConfigRevision(),
+                snapshot.calendarRevision(),
+                snapshot.ruleProfileName(),
+                snapshot.ruleProfileVersion(),
+                snapshot.breakResetsConsecutive(),
+                dayMetas, classMetas, teacherMetas, subjectMetas, assignMetas
         );
     }
 

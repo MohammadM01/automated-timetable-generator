@@ -208,6 +208,18 @@ class Phase155GenerationJobsIntegrationTest {
         JsonNode done = mapper.readTree(pollRes.getResponse().getContentAsString());
         assertThat(done.get("status").asText()).isEqualTo("SUCCEEDED");
         assertThat(done.get("returnedAlternatives").asInt()).isEqualTo(3);
+
+        // 8b. Verify V11 immutable historical display metadata endpoint (zero sensitive fields / raw solver JSON)
+        MvcResult metaRes = mockMvc.perform(get("/api/v1/generation-jobs/" + job1Id + "/metadata")
+                        .cookie(schoolA.jsession()))
+                .andExpect(status().isOk())
+                .andReturn();
+        String metaBody = metaRes.getResponse().getContentAsString();
+        JsonNode metaJson = mapper.readTree(metaBody);
+        assertThat(metaJson.get("classes")).hasSize(22);
+        assertThat(metaJson.get("teachers")).hasSize(44);
+        assertThat(metaJson.get("assignments")).hasSize(264);
+        assertThat(metaBody).doesNotContain("password").doesNotContain("email");
         assertThat(done.get("attemptCount").asInt()).isEqualTo(2);
         assertThat(done.get("minPairwiseDiversityPct").asDouble()).isGreaterThan(0.0);
         // Never leaks input snapshot JSON!

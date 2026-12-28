@@ -168,21 +168,33 @@ public class GenerationJobStore {
             long snapshotConfigRevision,
             long snapshotCalendarRevision,
             String inputSnapshotJson,
+            String displayMetadataJson,
             int maxAttempts,
             Instant now
     ) {
         String sql = "INSERT INTO " + tbl("generation_jobs") + " ("
                 + "id, school_id, academic_year_id, requested_by_user_id, idempotency_key, request_fingerprint, "
                 + "execution_mode, requested_alternatives, time_budget_seconds, random_seed, "
-                + "snapshot_config_revision, snapshot_calendar_revision, snapshot_schema_version, input_snapshot_json, "
+                + "snapshot_config_revision, snapshot_calendar_revision, snapshot_schema_version, "
+                + "input_snapshot_json, display_metadata_json, "
                 + "status, stage, attempt_count, max_attempts, created_at, updated_at"
-                + ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1,CAST(? AS jsonb),'QUEUED','QUEUED',0,?,?,?)";
+                + ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1,CAST(? AS jsonb),CAST(? AS jsonb),'QUEUED','QUEUED',0,?,?,?)";
         jdbc.update(sql,
                 jobId, schoolId, academicYearId, requestedByUserId, idempotencyKey, requestFingerprint,
                 executionMode.name(), requestedAlternatives, timeBudgetSeconds, randomSeed,
-                snapshotConfigRevision, snapshotCalendarRevision, inputSnapshotJson,
+                snapshotConfigRevision, snapshotCalendarRevision, inputSnapshotJson, displayMetadataJson,
                 maxAttempts, ts(now), ts(now)
         );
+    }
+
+    public Optional<String> findDisplayMetadataJsonForSchool(UUID schoolId, UUID jobId) {
+        String sql = "SELECT display_metadata_json::text AS meta FROM " + tbl("generation_jobs")
+                + " WHERE school_id = ? AND id = ?";
+        List<String> rows = jdbc.query(sql, (rs, i) -> rs.getString("meta"), schoolId, jobId);
+        if (rows.isEmpty() || rows.get(0) == null) {
+            return Optional.empty();
+        }
+        return Optional.of(rows.get(0));
     }
 
     public Optional<JobRecord> findJobByIdForSchool(UUID schoolId, UUID jobId) {

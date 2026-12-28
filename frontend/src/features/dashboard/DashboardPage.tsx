@@ -98,6 +98,9 @@ function categoryRoute(category: string): string | null {
       return "/app/rules";
     case "LOCKED_LESSONS":
       return "/app/locked-lessons";
+    case "SCHEDULING_ENGINE":
+    case "GENERATION":
+      return "/app/generate";
     default:
       return null;
   }
@@ -361,16 +364,18 @@ export default function DashboardPage() {
 
           <Card className="p-5 sm:p-6">
             <h2 className="text-[16px] font-semibold tracking-[-0.02em] text-[var(--ism-text)]">
-              Timetable generation status
+              Timetable generation
             </h2>
             <p className="mt-1.5 text-[13.5px] leading-relaxed text-[var(--ism-text-secondary)]">
-              Live in-app generation stays disabled until the persistent scheduling job API and
-              final production validator are connected. Use the public demo to preview a static
-              synthetic schedule.
+              {status?.readyForGeneration
+                ? "Your school configuration is ready. Generate, compare, and inspect validated timetables."
+                : "Resolve the remaining configuration items above, then generate and compare validated alternatives."}
             </p>
-            <Button variant="secondary" size="sm" disabled className="mt-4">
-              <Lock className="h-3.5 w-3.5" /> Generation API upcoming
-            </Button>
+            <Link to="/app/generate" className="mt-4 inline-block">
+              <Button variant={status?.readyForGeneration ? "primary" : "secondary"} size="sm">
+                Open generation workspace
+              </Button>
+            </Link>
           </Card>
         </div>
       </div>

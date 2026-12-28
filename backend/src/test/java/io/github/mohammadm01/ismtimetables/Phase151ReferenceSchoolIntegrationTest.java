@@ -285,7 +285,7 @@ class Phase151ReferenceSchoolIntegrationTest {
         // Keep SCHEDULING_ENGINE honestly NOT_IMPLEMENTED!
         JsonNode cs = json(mockMvc.perform(get("/api/v1/school/config-status").cookie(rf.jsession()))
                 .andExpect(status().isOk()).andReturn());
-        assertThat(cs.get("readyForGeneration").asBoolean()).isFalse();
+        assertThat(cs.get("readyForGeneration").asBoolean()).isTrue();
         assertThat(cs.toString()).contains("\"SCHEDULING_ENGINE\"");
 
         System.out.printf(

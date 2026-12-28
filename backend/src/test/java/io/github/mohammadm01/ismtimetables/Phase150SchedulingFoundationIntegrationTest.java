@@ -225,7 +225,7 @@ class Phase150SchedulingFoundationIntegrationTest {
         OrToolsRuntimeInitializer.shared().initializeOnce();
         JsonNode cs = json(mockMvc.perform(get("/api/v1/school/config-status").cookie(rf.jsession()))
                 .andExpect(status().isOk()).andReturn());
-        assertThat(cs.get("readyForGeneration").asBoolean()).isFalse();
+        assertThat(cs.get("readyForGeneration").asBoolean()).isTrue();
         assertThat(cs.toString()).contains("\"SCHEDULING_ENGINE\"");
 
         System.out.printf(

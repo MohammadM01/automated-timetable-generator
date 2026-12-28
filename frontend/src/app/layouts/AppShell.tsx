@@ -57,7 +57,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
       { label: "Assignments", to: "/app/assignments", icon: Link2 },
       { label: "Rules & prefs", to: "/app/rules", icon: SlidersHorizontal },
       { label: "Locked lessons", to: "/app/locked-lessons", icon: LockKeyhole },
-      { label: "Generate", icon: Sparkles, upcoming: true },
+      { label: "Generate", to: "/app/generate", icon: Sparkles },
     ],
   },
   {

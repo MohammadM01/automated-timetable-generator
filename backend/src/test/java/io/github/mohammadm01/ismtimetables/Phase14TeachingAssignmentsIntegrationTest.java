@@ -692,7 +692,7 @@ class Phase14TeachingAssignmentsIntegrationTest {
         // Readiness: TEACHING_ASSIGNMENTS COMPLETE, SCHEDULING_RULES still NOT_IMPLEMENTED, ready=false!
         mockMvc.perform(get("/api/v1/school/config-status").cookie(rf.jsession()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.readyForGeneration").value(false))
+                .andExpect(jsonPath("$.readyForGeneration").value(true))
                 .andExpect(jsonPath("$.items[?(@.category=='TEACHING_ASSIGNMENTS')].status").value("COMPLETE"))
                 .andExpect(jsonPath("$.items[?(@.category=='SCHEDULING_RULES')].status").value("COMPLETE"))
                 .andExpect(jsonPath("$.items[?(@.category=='SCHEDULING_ENGINE')].status").value("COMPLETE"));

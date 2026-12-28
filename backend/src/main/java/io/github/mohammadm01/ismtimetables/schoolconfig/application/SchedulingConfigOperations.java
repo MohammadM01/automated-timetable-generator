@@ -11,6 +11,7 @@ import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchedulingConfigDtos
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchedulingConfigDtos.SubjectSlotPrefsResponse;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchedulingConfigDtos.UpdateRuleProfileRequest;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.VersionedResult;
+import io.github.mohammadm01.ismtimetables.schoolconfig.domain.SchedulingDisplayMetadata;
 import io.github.mohammadm01.ismtimetables.schoolconfig.domain.SchedulingInputSnapshot;
 import io.github.mohammadm01.ismtimetables.shared.security.AuthorizedSchool;
 import java.util.UUID;
@@ -146,5 +147,9 @@ public interface SchedulingConfigOperations {
 
     interface SchedulingInputs {
         SchedulingInputSnapshot buildPreviewSnapshot(AuthorizedSchool auth, UUID yearId);
+
+        default SchedulingDisplayMetadata.SnapshotBundle buildSnapshotBundle(AuthorizedSchool auth, UUID yearId) {
+            return new SchedulingDisplayMetadata.SnapshotBundle(buildPreviewSnapshot(auth, yearId), null);
+        }
     }
 }

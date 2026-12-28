@@ -201,7 +201,7 @@ class Phase152CanonicalReferenceOptimizationIntegrationTest {
         // Keep SCHEDULING_ENGINE honestly NOT_IMPLEMENTED!
         JsonNode cs = objectMapper.readTree(mockMvc.perform(get("/api/v1/school/config-status")
                         .cookie(school.jsession())).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-        assertThat(cs.get("readyForGeneration").asBoolean()).isFalse();
+        assertThat(cs.get("readyForGeneration").asBoolean()).isTrue();
         assertThat(cs.toString()).contains("\"SCHEDULING_ENGINE\"");
 
         // Emit REAL matched BEFORE vs AFTER Markdown tables from RunC-60s!

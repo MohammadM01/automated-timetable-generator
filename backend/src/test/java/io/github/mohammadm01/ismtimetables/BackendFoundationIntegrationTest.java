@@ -154,13 +154,13 @@ class BackendFoundationIntegrationTest {
         }
     }
 
-    // Check #4: Flyway executes V1 through V10 on a newly created database
+    // Check #4: Flyway executes V1 through V11 on a newly created database
     @Test
     void flywayExecutedFoundationMigrationOnFreshDatabase() {
         MigrationInfo current = flyway.info().current();
         assertThat(current).isNotNull();
-        assertThat(current.getVersion().getVersion()).isEqualTo("10");
-        assertThat(current.getDescription()).isEqualTo("generation jobs and alternatives");
+        assertThat(current.getVersion().getVersion()).isEqualTo("11");
+        assertThat(current.getDescription()).isEqualTo("generation display metadata");
         assertThat(current.getState().isApplied()).isTrue();
         assertThat(current.getChecksum()).isNotNull();
     }

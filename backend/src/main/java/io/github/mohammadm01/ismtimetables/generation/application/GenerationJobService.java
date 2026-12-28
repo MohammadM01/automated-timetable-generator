@@ -19,6 +19,7 @@ import io.github.mohammadm01.ismtimetables.generation.infrastructure.GenerationP
 import io.github.mohammadm01.ismtimetables.scheduler.domain.ExecutionMode;
 import io.github.mohammadm01.ismtimetables.scheduler.domain.SchedulingProblem;
 import io.github.mohammadm01.ismtimetables.schoolconfig.application.SchedulingConfigOperations;
+import io.github.mohammadm01.ismtimetables.schoolconfig.domain.SchedulingDisplayMetadata;
 import io.github.mohammadm01.ismtimetables.schoolconfig.domain.SchedulingInputSnapshot;
 import io.github.mohammadm01.ismtimetables.shared.error.ApiException;
 import io.github.mohammadm01.ismtimetables.shared.security.AuthorizedSchool;
@@ -108,8 +109,10 @@ public class GenerationJobService {
                     "Generation queue is temporarily full. Please retry shortly.", 5L);
         }
 
-        // 3. Validate readiness & capture immutable snapshot atomically (422 => zero job row created!)
-        SchedulingInputSnapshot snapshot = schedulingInputs.buildPreviewSnapshot(auth, req.academicYearId());
+        // 3. Validate readiness & capture immutable snapshot + safe display metadata atomically (422 => zero job row created!)
+        SchedulingDisplayMetadata.SnapshotBundle bundle =
+                schedulingInputs.buildSnapshotBundle(auth, req.academicYearId());
+        SchedulingInputSnapshot snapshot = bundle.snapshot();
         if (!snapshot.inputsValid()) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_SCHEDULING_INPUT",
                     "Scheduling configuration is incomplete or invalid: "
@@ -125,6 +128,9 @@ public class GenerationJobService {
         // Adapt into pure immutable SchedulingProblem JSONB payload
         SchedulingProblem problem = SchedulingInputAdapter.adapt(snapshot);
         String snapshotJson = mapper.writeValueAsString(problem);
+        String displayMetadataJson = bundle.displayMetadata() != null
+                ? mapper.writeValueAsString(bundle.displayMetadata())
+                : null;
         long seed = req.randomSeed() != null ? req.randomSeed() : Math.abs(RNG.nextLong());
         UUID jobId = UUID.randomUUID();
         Instant now = Instant.now(clock);
@@ -134,7 +140,7 @@ public class GenerationJobService {
                     jobId, auth.schoolId(), req.academicYearId(), auth.userId(),
                     idemKey, fingerprint, mode, requestedAlts, budgetSeconds, seed,
                     snapshot.schedulingConfigRevision(), snapshot.calendarRevision(),
-                    snapshotJson, props.maxAttempts(), now
+                    snapshotJson, displayMetadataJson, props.maxAttempts(), now
             );
         } catch (DuplicateKeyException ex) {
             // Re-check idempotency race vs one-active-job-per-school race!
@@ -250,6 +256,16 @@ public class GenerationJobService {
                 stale, s.valid(), s.hardViolationCount(), s.qualityScore(),
                 rec.lessons().size(), periodCount, rec.lessons()
         );
+    }
+
+    public SchedulingDisplayMetadata getJobDisplayMetadata(AuthorizedSchool auth, UUID jobId) {
+        if (store.findJobByIdForSchool(auth.schoolId(), jobId).isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "JOB_NOT_FOUND", "Generation job was not found.");
+        }
+        String metaJson = store.findDisplayMetadataJsonForSchool(auth.schoolId(), jobId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "DISPLAY_METADATA_UNAVAILABLE",
+                        "Historical display metadata is not available for this legacy generation job."));
+        return mapper.readValue(metaJson, SchedulingDisplayMetadata.class);
     }
 
     private GenerationJobResponse toResponse(JobRecord j, long currentRev) {

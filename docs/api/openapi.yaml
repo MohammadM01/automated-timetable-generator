@@ -2493,6 +2493,73 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /generation-jobs/{jobId}/alternatives:
+    get:
+      tags: [Generation Jobs]
+      operationId: listJobAlternatives
+      summary: List independently validated timetable alternatives produced by a job (preferred alias of /candidates)
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Validated alternative summaries with penalty breakdowns and diversity metrics
+          content:
+            application/json:
+              schema:
+                type: object
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /generation-jobs/{jobId}/alternatives/{alternativeId}/placements:
+    get:
+      tags: [Generation Jobs]
+      operationId: getAlternativePlacements
+      summary: Retrieve immutable persisted lesson placements for a validated timetable alternative
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - name: alternativeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Persisted ScheduledLesson placements and validation summary
+          content:
+            application/json:
+              schema:
+                type: object
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /generation-jobs/{jobId}/metadata:
+    get:
+      tags: [Generation Jobs]
+      operationId: getJobDisplayMetadata
+      summary: Retrieve safe immutable historical display metadata captured at job submission (V11)
+      description: |
+        Returns display-only calendar days, breaks, classes, teachers, subjects, and assignments
+        captured with the generation snapshot so historical timetables remain readable after mutable
+        school configuration changes. Never exposes raw solver snapshot JSON or personal account data.
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Immutable display metadata for historical timetable views
+          content:
+            application/json:
+              schema:
+                type: object
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /academic-years/{yearId}/timetables:
     get:
       tags: [Timetables & Publication]

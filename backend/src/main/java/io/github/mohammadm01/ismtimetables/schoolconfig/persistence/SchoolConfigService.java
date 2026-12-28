@@ -647,12 +647,16 @@ class SchoolConfigService implements SchoolConfigOperations {
         } else if (missingSteps.contains("TEACHING_ASSIGNMENTS")) {
             nextAction = "Complete valid teaching assignments for all required subjects.";
         } else {
-            nextAction = "All V1.0 scheduling inputs are configured; await Phase 15 scheduling engine.";
+            nextAction = "Ready to generate timetables.";
         }
+
+        boolean readyForGeneration = targetYear.isPresent()
+                && missingSteps.isEmpty()
+                && blockingIssues.isEmpty();
 
         return new ConfigCompletenessResponse(
                 school.getSchedulingConfigRevision(),
-                false,
+                readyForGeneration,
                 targetYear.map(AcademicYearEntity::getId).orElse(null),
                 weeklyCapacity,
                 missingSteps,

@@ -7,6 +7,7 @@ import io.github.mohammadm01.ismtimetables.generation.api.GenerationJobDtos.Gene
 import io.github.mohammadm01.ismtimetables.generation.api.GenerationJobDtos.SubmitGenerationJobRequest;
 import io.github.mohammadm01.ismtimetables.generation.application.GenerationJobService;
 import io.github.mohammadm01.ismtimetables.generation.domain.GenerationJobStatus;
+import io.github.mohammadm01.ismtimetables.schoolconfig.domain.SchedulingDisplayMetadata;
 import io.github.mohammadm01.ismtimetables.shared.security.AuthorizedSchool;
 import io.github.mohammadm01.ismtimetables.shared.security.TenantPrincipalPort;
 import jakarta.validation.Valid;
@@ -99,5 +100,13 @@ public class GenerationJobController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(service.getAlternativePlacements(auth, jobId, alternativeId));
+    }
+
+    @GetMapping("/{jobId}/metadata")
+    public ResponseEntity<SchedulingDisplayMetadata> getJobMetadata(@PathVariable UUID jobId) {
+        AuthorizedSchool auth = tenantPrincipalPort.requireActivePrincipal();
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(service.getJobDisplayMetadata(auth, jobId));
     }
 }

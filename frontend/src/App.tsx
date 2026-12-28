@@ -25,6 +25,8 @@ const CurriculumPage = lazy(() => import("./features/curriculum/CurriculumPage")
 const AssignmentsPage = lazy(() => import("./features/assignments/AssignmentsPage"));
 const RulesPage = lazy(() => import("./features/rules/RulesPage"));
 const LockedLessonsPage = lazy(() => import("./features/locked-lessons/LockedLessonsPage"));
+const GeneratePage = lazy(() => import("./features/generation/GeneratePage"));
+const JobDetailPage = lazy(() => import("./features/generation/JobDetailPage"));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -85,6 +87,8 @@ export function App() {
                       <Route path="assignments" element={<AssignmentsPage />} />
                       <Route path="rules" element={<RulesPage />} />
                       <Route path="locked-lessons" element={<LockedLessonsPage />} />
+                      <Route path="generate" element={<GeneratePage />} />
+                      <Route path="generate/jobs/:jobId" element={<JobDetailPage />} />
                     </Route>
                     <Route path="*" element={<Navigate to="/" replace />} />
                   </Routes>
