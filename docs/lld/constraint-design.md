@@ -1,33 +1,45 @@
 # Scheduling Constraint Implementation Matrix & Independent Validator — iSM Timetables
 
-**Document Status:** `PROPOSED` (Phase 4 Design — All `20` Hard + `10` Soft Constraints Accounted For)
+**Document Status:** `UPDATED` (Phase 14.2 — All `20` Hard + `10` Soft Constraints Explicitly Mapped to Current Pre-Solver Status)
+
+---
+
+## 0. Current Pre-Solver Status Legend (Phase 14.2)
+
+- **`CONFIGURED`** — Schema, API, and snapshot inputs exist; not yet pre-validated globally.
+- **`PREVALIDATED`** — Domain/service pre-validation & snapshot checks exist; **CP-SAT enforcement still pending Phase 15**.
+- **`SOLVER_ENFORCEMENT_PENDING`** — Inputs & necessary pre-checks ready; full global enforcement requires Phase 15 OR-Tools CP-SAT + independent post-solver validator.
+- **`DEFERRED`** — Intentionally outside V1.0 scope.
+- **`MISSING`** — Required input/validation gap remaining.
+
+> **Important:** Zero hard constraints are claimed as fully solver-enforced until Phase 15 ships the production CP-SAT engine and independent post-solver validator.
 
 ---
 
 ## 1. Hard Constraint Implementation Matrix (`CON-H01`–`CON-H20`)
 
-| ID | Meaning | Required Inputs | CP-SAT Representation (Adapter) | Independent Validator Check (Pure Java) | Pre-Val? | Release Scope |
+| ID | Description | Config Source | DB Representation | Domain Validation / Snapshot Field | Status (Phase 14.2) | Future Phase 15 Enforcement |
 | --- | --- | --- | --- | --- | --- | --- |
-| `CON-H01` | Teacher collision prevention | Assignments, `occupiedSlots` | `∀(T,t): Σ occ[a,t] <= 1` (`addAtMostOne`) | `OccupancyValidator`: `Map<(T,t), Lesson>` collision check | Lock check | Initial |
-| `CON-H02` | Class collision prevention | Assignments, `occupiedSlots` | `∀(C,t): Σ occ[a,t] <= 1` (`addAtMostOne`) | `OccupancyValidator`: `Map<(C,t), Lesson>` collision check | Lock check | Initial |
-| `CON-H03` | Room collision prevention | Rooms, room assignments | *Deferred* | *Deferred* | *Deferred* | **Deferred (V1.2)** |
-| `CON-H04` | Exact weekly allocation | Assignments, `weeklyPeriods` | `∀a: Σ duration × x[a,k,s] == weeklyPeriods[a]` | `WeeklyDemandValidator`: sum occupied slots per `a` | Yes (`BR-006`) | Initial |
-| `CON-H05` | Teacher daily capacity | `maxDailyPeriods`, calendar | `∀(T,d): Σ teaches[T,d,t] <= maxDaily` | `WorkloadValidator`: count taught slots per `(T,d)` | Yes (`EC-013`) | Initial |
-| `CON-H06` | Teacher weekly cap & exact target | `maxWeekly`, opt `exactTarget` | `Σ teaches <= maxWeekly` (and `== exactTarget` if set) | `WorkloadValidator`: weekly sum check | Yes (`OQ-001`) | Initial |
-| `CON-H07` | Principal teaching limits | Linked `Teacher(isPrincipalProfile)` | Unified teacher rules (`CON-H05`, `06`, `11`, `12`) | Same `WorkloadValidator` (unified!) | Yes (`BR-003`) | Initial |
-| `CON-H08` | Blocked/break/assembly slots | `time_slots.slot_type` | Excluded from valid domains | `AvailabilityValidator`: every slot has `slot_type == TEACHING` | Yes | Initial |
-| `CON-H09` | Teacher unavailability | `teacher.unavailableSlots` | Pruned from valid start domains | `AvailabilityValidator`: zero overlap w/ unavailable | Yes (open ≥ demand) | Initial |
-| `CON-H10` | Class unavailability | `class.blockedSlots` | Pruned from valid start domains | `AvailabilityValidator`: zero overlap w/ blocked | Yes (open ≥ req) | Initial |
-| `CON-H11` | Mandatory free teaching periods | `minFreeDay/Week`, `adminFreeRequiredSlots` | `assigned <= teachingSlots - minFree`; admin-free pruned | `WorkloadValidator`: excludes breaks (`OQ-003`) | Yes | Initial |
-| `CON-H12` | Max consecutive teaching periods | `maxConsecutive`, `breakResetsConsecutive` | Sliding window sum `<= maxConsec` (reset per `breakGroupNo` if true) | `WorkloadValidator`: linear run-length scan per day | Low bound | Initial |
-| `CON-H13` | Mandatory lesson blocks | `LessonBlock(duration, count)` | `∀(a,k): Σ_s x[a,k,s] == count[a,k]` | `LessonBlockValidator`: histogram of `(a, duration)` counts | Yes (`BR-005`) | Initial |
-| `CON-H14` | Block continuity | `time_slots.teachingSequenceNo` | Atomic multi-slot variable `x[a,k,s]` | `OccupancyValidator`: exact count `== dur`, offsets `0..dur-1`, contiguous `teachingSeq` | Yes | Initial |
-| `CON-H15` | Break boundaries | `time_slots.breakGroupNo` | Prune start slots whose `k` slots differ in `breakGroupNo` | `OccupancyValidator`: all occupied slots share identical `breakGroupNo` | Yes | Initial |
-| `CON-H16` | Day boundaries | `time_slots.dayOfWeek` | Prune per day | `OccupancyValidator`: all occupied slots share identical `dayOfWeek` | Yes | Initial |
-| `CON-H17` | Locked lessons | `locked_lessons` | Fix corresponding `x[a,k,s] == 1` | `LockedLessonValidator`: exact `(a, startSlot, dur)` present | Yes (clash check) | Initial |
-| `CON-H18` | Assignment eligibility | `teaching_assignments`, eligibilities | Model built strictly from valid assignments | `WeeklyDemandValidator`: assignment IDs match problem | Yes | Initial |
-| `CON-H19` | Valid school calendar | `working_day_layouts`, `time_slots` | Only configured slots enter domains | `AvailabilityValidator`: every slot ID in calendar | Yes | Initial |
-| `CON-H20` | Room eligibility & capacity | Rooms, capacities | *Deferred* | *Deferred* | *Deferred* | **Deferred (V1.2)** |
+| `CON-H01` | Teacher collision prevention | Assignments, locks | `locked_lesson_slots.uq_lls_teacher_slot` | `LockedLessonValidator`, `lockedLessons` | `PREVALIDATED` / `SOLVER_ENFORCEMENT_PENDING` | CP-SAT `addAtMostOne` + validator |
+| `CON-H02` | Class collision prevention | Assignments, locks | `locked_lesson_slots.uq_lls_class_slot` | `LockedLessonValidator`, `lockedLessons` | `PREVALIDATED` / `SOLVER_ENFORCEMENT_PENDING` | CP-SAT `addAtMostOne` + validator |
+| `CON-H03` | Room collision prevention | *N/A* | *Deferred* | *Deferred* | `DEFERRED` (V1.2 rooms) | Room pool `addAtMostOne` |
+| `CON-H04` | Exact weekly allocation | Curriculum reqs | `subject_requirements`, `teaching_assignments` | `TeachingCoverageResolver`, `assignments` | `PREVALIDATED` / `SOLVER_ENFORCEMENT_PENDING` | CP-SAT equality sum + validator |
+| `CON-H05` | Teacher daily capacity | Workload policy | `teacher_workload_policies.max_daily_periods` | `TeacherCapacityCalculator` (residual), `teachers.maxDailyPeriods` | `PREVALIDATED` / `SOLVER_ENFORCEMENT_PENDING` | CP-SAT daily sum `<= cap` |
+| `CON-H06` | Teacher weekly cap & exact target | Workload policy | `teacher_workload_policies.max_weekly_periods` / `exact_weekly_target` | `TeacherCapacityCalculator`, `teachers` | `PREVALIDATED` / `SOLVER_ENFORCEMENT_PENDING` | CP-SAT weekly sum `<= max` / `== exact` |
+| `CON-H07` | Principal teaching limits | Principal profile | `teachers.is_principal_profile` + policy | Unified `TeacherCapacityCalculator`, `teachers.principalProfile` | `PREVALIDATED` / `SOLVER_ENFORCEMENT_PENDING` | Same unified teacher rules |
+| `CON-H08` | Blocked/break/assembly slots | Dynamic calendar | `time_slots.slot_type` | `CalendarValidator`, `teachingSlots` (TEACHING only) | `PREVALIDATED` / `SOLVER_ENFORCEMENT_PENDING` | Excluded from valid domains |
+| `CON-H09` | Teacher unavailability | Teacher prefs | `teacher_slot_preferences` | `TeacherCapacityCalculator`, `teachers.hardBlockedSlotIds` | `PREVALIDATED` / `SOLVER_ENFORCEMENT_PENDING` | Domain pruning + validator |
+| `CON-H10` | Class unavailability | Class unavail | `class_slot_unavailabilities` | `ClassCapacityCalculator`, `classes.unavailableSlotIds` | `PREVALIDATED` / `SOLVER_ENFORCEMENT_PENDING` | Domain pruning + validator |
+| `CON-H11` | Mandatory free teaching periods | Workload policy + admin-free | `min_free_periods_per_day/week`, `ADMIN_FREE_REQUIRED` | `TeacherCapacityCalculator` (residual), `teachers.adminFreeSlotIds` | `PREVALIDATED` / `SOLVER_ENFORCEMENT_PENDING` | `assigned <= open - minFree` + admin-free pruned |
+| `CON-H12` | Max consecutive teaching periods | Policy + `breakResetsConsecutive` | `max_consecutive_periods`, `school_settings.break_resets_consecutive` | `TeacherCapacityCalculator.maxTotalWithFixedOccupancy` (incl. clock gaps!), `breakResetsConsecutive` | `PREVALIDATED` / `SOLVER_ENFORCEMENT_PENDING` | Sliding-window sum `<= maxConsec` |
+| `CON-H13` | Mandatory lesson blocks (singles/doubles) | Curriculum reqs | `subject_requirements` | `LessonBlockRules`, `assignments.required/remaining` | `PREVALIDATED` / `SOLVER_ENFORCEMENT_PENDING` | Exact block-start sum `== count` |
+| `CON-H14` | Block continuity | Dynamic calendar | `time_slots.teaching_sequence_no`, `locked_lesson_slots` | `LockedLessonValidator.resolveOccupiedSlots`, `teachingSlots.adjacentToNextTeachingSlot` | `PREVALIDATED` / `SOLVER_ENFORCEMENT_PENDING` | Atomic multi-slot vars + `OccupancyValidator` |
+| `CON-H15` | Break boundaries (incl. clock gaps) | Dynamic calendar | `time_slots.break_group_no` | `CalendarValidator`, `AcademicCalendarService` break-split guard (independent of `breakResetsConsecutive`!) | `PREVALIDATED` / `SOLVER_ENFORCEMENT_PENDING` | Prune starts crossing `breakGroupNo` |
+| `CON-H16` | Working-day boundaries | Dynamic calendar | `working_day_layouts` | `LockedLessonValidator.resolveOccupiedSlots`, `teachingSlots.dayId` | `PREVALIDATED` / `SOLVER_ENFORCEMENT_PENDING` | Prune per day |
+| `CON-H17` | Locked lessons | Locked lessons | `locked_lessons`, `locked_lesson_slots` | `LockedLessonValidator`, `lockedLessons` | `PREVALIDATED` / `SOLVER_ENFORCEMENT_PENDING` | Fix `x[a,k,s] == 1` + validator |
+| `CON-H18` | Assignment eligibility | Eligibilities & assignments | `teacher_subject_eligibilities`, `teaching_assignments` | `TeachingCoverageResolver`, `assignments` | `PREVALIDATED` / `SOLVER_ENFORCEMENT_PENDING` | Built strictly from valid assignments |
+| `CON-H19` | Valid school calendar | Academic calendar | `working_day_layouts`, `time_slots` | `CalendarValidator`, `workingDaysOfWeek`, `teachingSlots` | `PREVALIDATED` / `SOLVER_ENFORCEMENT_PENDING` | Only configured working-day slots |
+| `CON-H20` | Room eligibility & capacity | *N/A* | *Deferred* | *Deferred* | `DEFERRED` (V1.2 rooms) | Room eligibility & capacity |
 
 *(Failure messages are typed `ConstraintViolation(constraintId, severity, entityRefs, safeMessage)` records — never raw stack traces or display-name-only references.)*
 
@@ -35,18 +47,18 @@
 
 ## 2. Soft Constraint Implementation Matrix (`CON-S01`–`CON-S10`)
 
-| ID | Meaning | Required Inputs | CP-SAT Objective Term | Scoring / Validator Check | Release Scope |
-| --- | --- | --- | --- | --- | --- |
-| `CON-S01` | Balanced daily workload | Daily loads, weight | Penalize `max(0, load - target) + max(0, target - load)` (L1 spread) | Recomputed independently in `SolutionScore` | Initial |
-| `CON-S02` | Minimize teacher idle gaps | Daily taught slot vector, weight | Auxiliary `gap[T,d,t] == 1` iff taught before & after `t` while free at `t` | Linear scan counting internal empty slots | Initial |
-| `CON-S03` | Subject spread across days | `minDistinctDays`, weight | `subjectDay[C,S,d]` boolean; penalize shortfalls & duplicate same-day singles | Distinct-day count per `(C, S)` | Initial |
-| `CON-S04` | Preferred morning subjects | `preferredSlots` (rank), weight | Linear penalty for slots outside preferred morning rank | Count misplaced occurrences | Initial |
-| `CON-S05` | Avoid difficult subjects late | `restrictedSlots`, weight | Linear penalty `w × occ` on late periods | Count restricted-slot hits | Initial |
-| `CON-S06` | Preferred teacher periods / weekly target | `teacher.preferredSlots`, `preferredWeeklyTarget` | Penalty on missed preferred slots + `\|weeklyLoad - preferredTarget\|` | Count deviations | Initial |
-| `CON-S07` | Balanced free-period spread | Daily free teaching counts | L1 deviation from average daily free periods | Variance/L1 metric | Initial |
-| `CON-S08` | Minimal change on regen | Base version lessons | Hamming penalty for unlocked moves vs base version | *Deferred* | **Deferred (V1.1)** |
-| `CON-S09` | Avoid back-to-back unrequested repeats | Same subject singles | Penalize adjacent single blocks of same `(C, S)` | Pairwise adjacent single scan | Initial |
-| `CON-S10` | Balanced room utilization | Room bookings | *Deferred* | *Deferred* | **Deferred (V1.2)** |
+| ID | Description | Config Source | DB Representation | Snapshot Field | Status (Phase 14.2) | Future Phase 15 Objective |
+| --- | --- | --- | --- | --- | --- | --- |
+| `CON-S01` | Balanced daily workload | Rule profile (`0..1000`) | `scheduling_rule_profiles.w_balanced_daily_load` | `softWeights.balancedDailyLoad` | `CONFIGURED` / `SOLVER_ENFORCEMENT_PENDING` | L1 spread vs target |
+| `CON-S02` | Minimize teacher idle gaps | Rule profile (`0..1000`) | `w_minimize_teacher_gaps` | `softWeights.minimizeTeacherGaps` | `CONFIGURED` / `SOLVER_ENFORCEMENT_PENDING` | Exact gap indicators |
+| `CON-S03` | Subject spread across days | Rule profile + `minDistinctDays` | `w_subject_distribution` | `softWeights.subjectDistribution`, `assignments.minDistinctDays` | `CONFIGURED` / `SOLVER_ENFORCEMENT_PENDING` | Distinct-day shortfall penalty |
+| `CON-S04` | Preferred morning subjects | Rule profile + `FR-028` | `w_preferred_morning_subjects`, `subject_slot_preferences` | `softWeights.preferredMorningSubjects`, `subjectSlotPreferences` | `CONFIGURED` / `SOLVER_ENFORCEMENT_PENDING` | Misplaced occurrence penalty |
+| `CON-S05` | Avoid difficult subjects late | Rule profile + `FR-028` | `w_avoid_late_subjects`, `subject_slot_preferences` | `softWeights.avoidLateSubjects`, `subjectSlotPreferences` | `CONFIGURED` / `SOLVER_ENFORCEMENT_PENDING` | Restricted-slot hit penalty |
+| `CON-S06` | Preferred teacher periods / weekly target | Rule profile + teacher prefs | `w_preferred_teacher_periods`, `teacher_slot_preferences` | `teachers.preferredSlotIds`, `preferredWeeklyTarget` | `CONFIGURED` / `SOLVER_ENFORCEMENT_PENDING` | Missed preference + target L1 |
+| `CON-S07` | Balanced free-period spread | Rule profile (`0..1000`) | `w_balanced_free_spread` | `softWeights.balancedFreeSpread` | `CONFIGURED` / `SOLVER_ENFORCEMENT_PENDING` | Daily free-period L1 |
+| `CON-S08` | Minimal change on regen | *N/A* | *Deferred* | *Deferred* | `DEFERRED` (V1.1 / `FR-050`) | Hamming distance vs base |
+| `CON-S09` | Avoid back-to-back unrequested repeats | Rule profile (`0..1000`) | `w_avoid_adjacent_singles` | `softWeights.avoidAdjacentSingles` | `CONFIGURED` / `SOLVER_ENFORCEMENT_PENDING` | Adjacent single-block penalty |
+| `CON-S10` | Balanced room utilization | *N/A* | *Deferred* | *Deferred* | `DEFERRED` (V1.2 rooms) | Room balance metric |
 
 ---
 

@@ -68,6 +68,7 @@ class TeachingAssignmentService implements TeachingAssignmentOperations {
     private final SubjectRepository subjectRepository;
     private final TeacherRepository teacherRepository;
     private final TeachingAssignmentRepository assignmentRepository;
+    private final LockedLessonRepository lockRepository;
     private final TeachingAssignmentBatchLoader batchLoader;
     private final AuditService auditService;
     private final Clock clock;
@@ -80,6 +81,7 @@ class TeachingAssignmentService implements TeachingAssignmentOperations {
             SubjectRepository subjectRepository,
             TeacherRepository teacherRepository,
             TeachingAssignmentRepository assignmentRepository,
+            LockedLessonRepository lockRepository,
             TeachingAssignmentBatchLoader batchLoader,
             AuditService auditService,
             Clock clock
@@ -91,6 +93,7 @@ class TeachingAssignmentService implements TeachingAssignmentOperations {
         this.subjectRepository = subjectRepository;
         this.teacherRepository = teacherRepository;
         this.assignmentRepository = assignmentRepository;
+        this.lockRepository = lockRepository;
         this.batchLoader = batchLoader;
         this.auditService = auditService;
         this.clock = clock;
@@ -293,6 +296,11 @@ class TeachingAssignmentService implements TeachingAssignmentOperations {
         IfMatchValidator.requireMatches(ifMatch,
                 IfMatchValidator.assignmentEtag(assignment.getId(), assignment.getVersionLock()));
 
+        if (lockRepository.existsBySchoolIdAndAcademicYearIdAndTeachingAssignmentId(
+                auth.schoolId(), yearId, assignment.getId())) {
+            throw conflict("Cannot remove a teaching assignment that has locked lessons. Unlock them first.");
+        }
+
         // Idempotent no-op when reassigning to the same teacher!
         UUID oldTeacherId = assignment.getTeacherId();
         UUID newTeacherId = request.teacherId();
@@ -303,6 +311,11 @@ class TeachingAssignmentService implements TeachingAssignmentOperations {
                     toResponse(ev, yearId, ctx, school.getSchedulingConfigRevision()),
                     IfMatchValidator.assignmentEtag(assignment.getId(), assignment.getVersionLock())
             );
+        }
+
+        if (lockRepository.existsBySchoolIdAndAcademicYearIdAndTeachingAssignmentId(
+                auth.schoolId(), yearId, assignment.getId())) {
+            throw conflict("Cannot reassign a teaching assignment that has locked lessons. Unlock them first.");
         }
 
         TeacherEntity newTeacher = lockedTeachers.get(newTeacherId);
@@ -363,6 +376,11 @@ class TeachingAssignmentService implements TeachingAssignmentOperations {
         }
         IfMatchValidator.requireMatches(ifMatch,
                 IfMatchValidator.assignmentEtag(assignment.getId(), assignment.getVersionLock()));
+
+        if (lockRepository.existsBySchoolIdAndAcademicYearIdAndTeachingAssignmentId(
+                auth.schoolId(), yearId, assignment.getId())) {
+            throw conflict("Cannot remove a teaching assignment that has locked lessons. Unlock them first.");
+        }
 
         Instant now = Instant.now(clock);
         UUID deletedId = assignment.getId();

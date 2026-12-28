@@ -75,6 +75,22 @@ final class IfMatchValidator {
         return "\"ta-" + id + "-v" + versionLock + "\"";
     }
 
+    static String ruleProfileEtag(UUID id, long versionLock) {
+        return "\"rp-" + id + "-v" + versionLock + "\"";
+    }
+
+    static String lockedLessonEtag(UUID id, long versionLock) {
+        return "\"ll-" + id + "-v" + versionLock + "\"";
+    }
+
+    static String subjectPrefStdEtag(long prefRevision, long calendarRevision) {
+        return "\"subj-pref-std-r" + prefRevision + "-c" + calendarRevision + "\"";
+    }
+
+    static String subjectPrefClsEtag(long prefRevision, long calendarRevision) {
+        return "\"subj-pref-cls-r" + prefRevision + "-c" + calendarRevision + "\"";
+    }
+
     static String eligibilityEtag(long eligibilityRevision) {
         return "\"elig-r" + eligibilityRevision + "\"";
     }

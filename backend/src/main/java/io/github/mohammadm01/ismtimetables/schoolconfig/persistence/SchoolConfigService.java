@@ -57,6 +57,8 @@ class SchoolConfigService implements SchoolConfigOperations {
     private final SubjectRequirementRepository subjectRequirementRepository;
     private final TeacherSubjectEligibilityRepository eligibilityRepository;
     private final TeachingAssignmentRepository assignmentRepository;
+    private final SchedulingRuleProfileRepository ruleProfileRepository;
+    private final LockedLessonRepository lockedLessonRepository;
     private final AuditService auditService;
     private final Clock clock;
 
@@ -76,6 +78,8 @@ class SchoolConfigService implements SchoolConfigOperations {
             SubjectRequirementRepository subjectRequirementRepository,
             TeacherSubjectEligibilityRepository eligibilityRepository,
             TeachingAssignmentRepository assignmentRepository,
+            SchedulingRuleProfileRepository ruleProfileRepository,
+            LockedLessonRepository lockedLessonRepository,
             AuditService auditService,
             Clock clock
     ) {
@@ -94,6 +98,8 @@ class SchoolConfigService implements SchoolConfigOperations {
         this.subjectRequirementRepository = subjectRequirementRepository;
         this.eligibilityRepository = eligibilityRepository;
         this.assignmentRepository = assignmentRepository;
+        this.ruleProfileRepository = ruleProfileRepository;
+        this.lockedLessonRepository = lockedLessonRepository;
         this.auditService = auditService;
         this.clock = clock;
     }
@@ -595,11 +601,33 @@ class SchoolConfigService implements SchoolConfigOperations {
             missingSteps.add("TEACHING_ASSIGNMENTS");
         }
 
-        // Future modules — explicitly reported honestly as NOT_IMPLEMENTED (blocking generation!)
-        items.add(new DiagnosticItem("SCHEDULING_RULES", "NOT_IMPLEMENTED",
-                "This configuration module is not implemented yet.", true));
-        missingSteps.add("SCHEDULING_RULES");
-        blockingIssues.add("Scheduling rules and scheduling engine modules are not implemented yet.");
+        // Evaluate Phase 14.1 scheduling rules & locked lessons (default profile is sufficient; 0 locks is valid!)
+        if (targetYear.isPresent()) {
+            UUID yId = targetYear.get().getId();
+            Optional<SchedulingRuleProfileEntity> defProf =
+                    ruleProfileRepository.findBySchoolIdAndAcademicYearIdAndIsDefaultTrue(auth.schoolId(), yId);
+            String profMsg = defProf.isPresent()
+                    ? "Active rule profile '" + defProf.get().getName() + "' (v" + defProf.get().getProfileVersion() + ")."
+                    : "Using default 'Balanced Default' rule profile (custom profile optional).";
+            items.add(new DiagnosticItem("SCHEDULING_RULES", "COMPLETE", profMsg, false));
+
+            long lockCount = lockedLessonRepository.findBySchoolIdAndAcademicYearId(auth.schoolId(), yId).size();
+            items.add(new DiagnosticItem("LOCKED_LESSONS", "COMPLETE",
+                    lockCount == 0
+                            ? "0 locked lessons configured (optional)."
+                            : lockCount + " locked lesson(s) configured and DB-constraint protected.",
+                    false));
+        } else {
+            items.add(new DiagnosticItem("SCHEDULING_RULES", "MISSING",
+                    "Activate an academic year to review scheduling rules.", true));
+            missingSteps.add("SCHEDULING_RULES");
+        }
+
+        // Future module — explicitly reported honestly as NOT_IMPLEMENTED (blocking generation!)
+        items.add(new DiagnosticItem("SCHEDULING_ENGINE", "NOT_IMPLEMENTED",
+                "Production OR-Tools CP-SAT scheduling engine is not implemented yet.", true));
+        missingSteps.add("SCHEDULING_ENGINE");
+        blockingIssues.add("Production scheduling engine module is not implemented yet.");
 
         String nextAction;
         if (targetYear.isEmpty()) {
@@ -621,7 +649,7 @@ class SchoolConfigService implements SchoolConfigOperations {
         } else if (missingSteps.contains("TEACHING_ASSIGNMENTS")) {
             nextAction = "Complete valid teaching assignments for all required subjects.";
         } else {
-            nextAction = "Await implementation of scheduling rules and scheduling engine modules.";
+            nextAction = "All V1.0 scheduling inputs are configured; await Phase 15 scheduling engine.";
         }
 
         return new ConfigCompletenessResponse(

@@ -223,6 +223,295 @@ public final class TeacherCapacityCalculator {
     }
 
     /**
+     * Exact bounded DP returning the maximum TOTAL teaching slots (fixed locked + optional
+     * remaining) assignable on a single day given fixed locked teaching occupancy, optional
+     * eligible slots, breaks/clock gaps ({@code breakGroupNo}), and {@code maxConsecutive}.
+     * <p>
+     * Locked teaching slots MUST be taught — they can never be skipped or reset the active run.
+     * Unmodeled clock-time gaps (a change in {@code breakGroupNo} between consecutive TEACHING
+     * slots with no explicit break row) reset the run iff {@code breakResetsConsecutive == true}.
+     * <p>
+     * Returns {@code -1} if the fixed locked slots themselves are already infeasible (e.g., exceed
+     * {@code maxConsecutive} or occupy a non-teaching/unavailable slot).
+     * <p>
+     * Complexity: {@code O(S * K)} time, {@code O(K)} space where {@code S} = slots on the day
+     * and {@code K = maxConsecutive} (or {@code O(S)} when {@code maxConsecutive == null}).
+     */
+    public static int maxTotalWithFixedOccupancy(
+            List<ResidualSlotInput> orderedSlots,
+            Integer maxConsecutive,
+            boolean breakResetsConsecutive
+    ) {
+        if (orderedSlots.isEmpty()) {
+            return 0;
+        }
+        if (maxConsecutive == null) {
+            int total = 0;
+            for (ResidualSlotInput slot : orderedSlots) {
+                if (slot.fixedOccupied()) {
+                    if (slot.slotType() != SlotType.TEACHING) {
+                        return -1;
+                    }
+                    total++;
+                } else if (isEligibleTeachingSlot(slot)) {
+                    total++;
+                }
+            }
+            return total;
+        }
+        if (maxConsecutive <= 0) {
+            for (ResidualSlotInput slot : orderedSlots) {
+                if (slot.fixedOccupied()) {
+                    return -1;
+                }
+            }
+            return 0;
+        }
+
+        int negInf = -1_000_000;
+        int[] dp = new int[maxConsecutive + 1];
+        Arrays.fill(dp, negInf);
+        dp[0] = 0;
+        Integer prevTeachingBreakGroup = null;
+
+        for (ResidualSlotInput slot : orderedSlots) {
+            int[] next = new int[maxConsecutive + 1];
+            Arrays.fill(next, negInf);
+
+            if (slot.slotType() == SlotType.TEACHING) {
+                // An unmodeled clock gap between two TEACHING slots acts like a break boundary
+                if (breakResetsConsecutive
+                        && prevTeachingBreakGroup != null
+                        && prevTeachingBreakGroup != slot.breakGroupNo()) {
+                    int bestBeforeGap = maxValue(dp);
+                    Arrays.fill(dp, negInf);
+                    dp[0] = bestBeforeGap;
+                }
+                int bestOverall = maxValue(dp);
+
+                if (slot.fixedOccupied()) {
+                    if (!isEligibleTeachingSlot(slot)) {
+                        return -1;
+                    }
+                    // Mandatory locked teaching slot: MUST extend every feasible run < maxConsecutive
+                    for (int r = 0; r < maxConsecutive; r++) {
+                        if (dp[r] >= 0) {
+                            next[r + 1] = Math.max(next[r + 1], dp[r] + 1);
+                        }
+                    }
+                } else if (isEligibleTeachingSlot(slot)) {
+                    // Optional eligible slot: leave free (reset streak) OR teach (extend run < maxConsecutive)
+                    next[0] = bestOverall;
+                    for (int r = 0; r < maxConsecutive; r++) {
+                        if (dp[r] >= 0) {
+                            next[r + 1] = Math.max(next[r + 1], dp[r] + 1);
+                        }
+                    }
+                } else {
+                    // Hard UNAVAILABLE or ADMIN_FREE_REQUIRED teaching slot: forced free resets streak
+                    next[0] = bestOverall;
+                }
+                prevTeachingBreakGroup = slot.breakGroupNo();
+            } else {
+                // Non-TEACHING slot (RECESS, LUNCH, ASSEMBLY, BLOCKED)
+                if (slot.fixedOccupied()) {
+                    return -1;
+                }
+                if (breakResetsConsecutive) {
+                    next[0] = maxValue(dp);
+                } else {
+                    System.arraycopy(dp, 0, next, 0, dp.length);
+                }
+            }
+            dp = next;
+        }
+        int best = maxValue(dp);
+        return best < 0 ? -1 : best;
+    }
+
+    /**
+     * Calculates residual (remaining assignable) teacher capacity after treating fixed locked
+     * lessons as mandatory occupied teaching slots across daily, weekly, free-period, and
+     * consecutive constraints.
+     * <p>
+     * Complexity: {@code O(D * S * K)} time, {@code O(D + K)} space. Computes a <em>necessary</em>
+     * individual teacher upper bound — never proves school-wide timetable feasibility.
+     */
+    public static ResidualCapacityResult calculateResidual(
+            List<ResidualDayInput> days,
+            PolicyInput policy,
+            boolean breakResetsConsecutive
+    ) {
+        List<ResidualDayInput> orderedDays = new ArrayList<>(days);
+        orderedDays.sort(Comparator.comparingInt(ResidualDayInput::dayOfWeek));
+
+        int totalEligible = 0;
+        int totalLocked = 0;
+        int sumResidualDaily = 0;
+        boolean feasible = true;
+        List<CapacityDiagnostic> diagnostics = new ArrayList<>();
+        List<ResidualDayCapacity> dayResults = new ArrayList<>(orderedDays.size());
+
+        int minFreePerDay = policy.minFreePeriodsPerDay() != null ? policy.minFreePeriodsPerDay() : 0;
+
+        for (ResidualDayInput day : orderedDays) {
+            List<ResidualSlotInput> orderedSlots = day.slots().stream()
+                    .sorted(Comparator.comparingInt(ResidualSlotInput::sequenceNo))
+                    .toList();
+
+            int dayEligible = 0;
+            int dayLocked = 0;
+            for (ResidualSlotInput s : orderedSlots) {
+                if (s.slotType() == SlotType.TEACHING) {
+                    if (isEligibleTeachingSlot(s)) {
+                        dayEligible++;
+                    }
+                    if (s.fixedOccupied()) {
+                        dayLocked++;
+                    }
+                } else if (s.fixedOccupied()) {
+                    feasible = false;
+                    diagnostics.add(new CapacityDiagnostic(
+                            "LOCKED_ON_NON_TEACHING_SLOT",
+                            "Day " + day.dayOfWeek() + " has a fixed locked lesson on a non-teaching slot.",
+                            true));
+                }
+            }
+            totalEligible += dayEligible;
+            totalLocked += dayLocked;
+
+            if (!day.workingDay()) {
+                if (dayLocked > 0) {
+                    feasible = false;
+                    diagnostics.add(new CapacityDiagnostic(
+                            "LOCKED_ON_NON_WORKING_DAY",
+                            "Non-working day " + day.dayOfWeek() + " contains fixed locked teaching slot(s).",
+                            true));
+                }
+                dayResults.add(new ResidualDayCapacity(day.dayOfWeek(), false, dayEligible, dayLocked, 0, 0, true));
+                continue;
+            }
+
+            if (!policy.teachingEnabled()) {
+                if (dayLocked > 0) {
+                    feasible = false;
+                    diagnostics.add(new CapacityDiagnostic(
+                            "LOCKED_WITH_TEACHING_DISABLED",
+                            "Day " + day.dayOfWeek() + " has locked lessons while teaching is disabled.",
+                            true));
+                }
+                dayResults.add(new ResidualDayCapacity(day.dayOfWeek(), true, dayEligible, dayLocked, 0, 0, dayLocked == 0));
+                continue;
+            }
+
+            int freeAllowedTotal = minFreePerDay > dayEligible ? 0 : (dayEligible - minFreePerDay);
+            int dpMaxTotal = maxTotalWithFixedOccupancy(orderedSlots, policy.maxConsecutivePeriods(), breakResetsConsecutive);
+            boolean dayFeasible = dpMaxTotal >= dayLocked
+                    && dayLocked <= policy.maxDailyPeriods()
+                    && dayLocked <= freeAllowedTotal;
+
+            if (!dayFeasible) {
+                feasible = false;
+                if (dpMaxTotal < dayLocked) {
+                    diagnostics.add(new CapacityDiagnostic(
+                            "RESIDUAL_CONSECUTIVE_INFEASIBLE",
+                            "Day " + day.dayOfWeek() + " fixed locked lessons violate maxConsecutivePeriods="
+                                    + policy.maxConsecutivePeriods() + ".",
+                            true));
+                }
+                if (dayLocked > policy.maxDailyPeriods()) {
+                    diagnostics.add(new CapacityDiagnostic(
+                            "RESIDUAL_DAILY_CAP_EXCEEDED",
+                            "Day " + day.dayOfWeek() + " locked periods (" + dayLocked
+                                    + ") exceed maxDailyPeriods (" + policy.maxDailyPeriods() + ").",
+                            true));
+                }
+                if (dayLocked > freeAllowedTotal) {
+                    diagnostics.add(new CapacityDiagnostic(
+                            "RESIDUAL_MIN_FREE_EXCEEDED",
+                            "Day " + day.dayOfWeek() + " locked periods (" + dayLocked
+                                    + ") exceed free-period allowance (" + freeAllowedTotal + ").",
+                            true));
+                }
+            }
+
+            int dayTotalUpper = dpMaxTotal < 0
+                    ? 0
+                    : Math.max(0, Math.min(policy.maxDailyPeriods(), Math.min(freeAllowedTotal, dpMaxTotal)));
+            int dayRemaining = dayFeasible ? Math.max(0, dayTotalUpper - dayLocked) : 0;
+            sumResidualDaily += dayRemaining;
+            dayResults.add(new ResidualDayCapacity(
+                    day.dayOfWeek(), true, dayEligible, dayLocked, dayTotalUpper, dayRemaining, dayFeasible));
+        }
+
+        int weeklyCap = policy.teachingEnabled() ? policy.maxWeeklyPeriods() : 0;
+        int weeklyFreeCap = policy.minFreePeriodsPerWeek() == null
+                ? totalEligible
+                : Math.max(0, totalEligible - policy.minFreePeriodsPerWeek());
+        if (policy.teachingEnabled() && totalLocked > weeklyCap) {
+            feasible = false;
+            diagnostics.add(new CapacityDiagnostic(
+                    "RESIDUAL_WEEKLY_CAP_EXCEEDED",
+                    "Locked periods (" + totalLocked + ") exceed maxWeeklyPeriods (" + weeklyCap + ").",
+                    true));
+        }
+        if (policy.teachingEnabled() && totalLocked > weeklyFreeCap) {
+            feasible = false;
+            diagnostics.add(new CapacityDiagnostic(
+                    "RESIDUAL_WEEKLY_FREE_EXCEEDED",
+                    "Locked periods (" + totalLocked + ") exceed weekly free-period allowance (" + weeklyFreeCap + ").",
+                    true));
+        }
+
+        int totalWeeklyUpper = Math.min(totalLocked + sumResidualDaily, Math.min(weeklyCap, weeklyFreeCap));
+        int residualWeeklyCapacity = feasible ? Math.max(0, totalWeeklyUpper - totalLocked) : 0;
+
+        return new ResidualCapacityResult(
+                totalEligible, totalLocked, Math.max(0, totalWeeklyUpper), residualWeeklyCapacity,
+                feasible, dayResults, diagnostics
+        );
+    }
+
+    private static boolean isEligibleTeachingSlot(ResidualSlotInput slot) {
+        return slot.slotType() == SlotType.TEACHING
+                && (slot.state() == AvailabilityState.AVAILABLE || slot.state() == AvailabilityState.PREFERRED);
+    }
+
+    public record ResidualSlotInput(
+            int sequenceNo,
+            int breakGroupNo,
+            SlotType slotType,
+            AvailabilityState state,
+            boolean fixedOccupied
+    ) {
+    }
+
+    public record ResidualDayInput(int dayOfWeek, boolean workingDay, List<ResidualSlotInput> slots) {
+    }
+
+    public record ResidualDayCapacity(
+            int dayOfWeek,
+            boolean workingDay,
+            int eligibleSlots,
+            int lockedSlots,
+            int maxTotalAssignable,
+            int maxRemainingAssignable,
+            boolean feasible
+    ) {
+    }
+
+    public record ResidualCapacityResult(
+            int totalEligibleSlots,
+            int totalLockedSlots,
+            int maxTotalWeeklyAssignable,
+            int residualWeeklyCapacity,
+            boolean feasible,
+            List<ResidualDayCapacity> dailyCapacities,
+            List<CapacityDiagnostic> diagnostics
+    ) {
+    }
+
+    /**
      * Resolves effective slot availability given optional whole-day and slot-level sparse preferences.
      * Precedence: hard day/slot blocks ({@code UNAVAILABLE} / {@code ADMIN_FREE_REQUIRED}) always
      * override soft {@code PREFERRED}.

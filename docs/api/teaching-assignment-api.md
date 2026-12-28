@@ -32,8 +32,13 @@ All endpoints require authenticated active `PRINCIPAL` membership; mutations req
 ---
 
 ## 3. Global Lock Hierarchy & Write-Skew Prevention
-Every scheduling-relevant write acquires locks in one deterministic order:
-`schools` → `academic_years` → `standards` → `class_sections` → `subjects` → **`teachers` (ascending UUID order)** → `teaching_assignments`.
+Under PostgreSQL's default **`READ COMMITTED`** isolation level, participating scheduling-configuration writes acquire locks in one deterministic order:
+`schools` → `academic_years` → `standards` → `class_sections` → `subjects` → **`teachers` (ascending UUID order)** → `teaching_assignments` → `scheduling_rule_profiles` / `locked_lessons`.
+
+> **Honest Concurrency Scope (Phase 14.1 Carry-Forward Correction):**
+> - This protocol prevents aggregate teacher write skew and lost updates **among participating application writers**, not universally across arbitrary out-of-band SQL sessions.
+> - PostgreSQL's `READ COMMITTED` is **not** strict serializability; passing concurrent tests demonstrate expected serialization under tested races rather than mathematically proving universal deadlock freedom.
+> - Coarse-grained `schools FOR UPDATE` locking simplifies correctness for single-principal schools today, at the cost of serializing concurrent writes within the same school (trade-off documented for future narrowing if high multi-admin contention is measured).
 
 ```mermaid
 sequenceDiagram

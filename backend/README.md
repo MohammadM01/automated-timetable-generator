@@ -2,7 +2,7 @@
 
 Spring Boot foundation module for **iSM Timetables** (Modular Monolith, Java 21 LTS, PostgreSQL, Flyway, Spring Security).
 
-> **Status:** Phase 14 implemented (`identity` + `schoolconfig` incl. `V8` teaching assignments, single-teacher V1.0 cardinality, derived curriculum demand, write-skew-safe locking, availability intersection, coverage reconciliation, advisory candidates, live readiness, `HTTP 405`, and incarnation-scoped ETags — `66/98` V1.0 operations; unit/ArchUnit `32/32` passing, Docker Testcontainers/live verification pending Docker Desktop). `PUT /school/logo`, scheduling rule profiles, locked lessons, generation, solver, timetable, reporting, and frontend remain deferred.
+> **Status:** Phase 14.1 implemented (`identity` + complete `schoolconfig` V1.0 scheduling inputs incl. `V9` rule profiles, `FR-028` subject slot preferences, `CON-H17` locked lessons w/ DB multi-slot occupancy, demand reconciliation, immutable `SchedulingInputSnapshot` preview, and honest `SCHEDULING_ENGINE = NOT_IMPLEMENTED` readiness — **`83/113`** V1.0 operations). `PUT /school/logo`, production OR-Tools CP-SAT solver, generation jobs, timetable, reporting, and frontend remain deferred.
 
 ## Prerequisites
 
@@ -93,7 +93,8 @@ Future integration settings (email, billing, OR-Tools solver tuning) remain inte
 - `V6__academic_structure.sql` creates `standards` (`arw`), `class_sections` (`arw`, derived display label omitted from DB), and `class_slot_unavailabilities` (`arwd`, XOR `time_slot_id` vs `working_day_layout_id`, `ON DELETE RESTRICT` composite FKs).
 - `V7__curriculum_and_teacher_eligibility.sql` adds `curriculum_revision` (`standards`, `class_sections`) & `eligibility_revision` (`teachers`), and creates `subjects` (`arw`), `subject_requirements` (`arwd`, inline `single_periods` + `double_blocks` with DB-level `ck_sr_block_sum_exact`), and `teacher_subject_eligibilities` (`arwd`, `UNIQUE NULLS NOT DISTINCT`).
 - `V8__teaching_assignments.sql` creates `teaching_assignments` (`arwd`, single active teacher per `(school_id, academic_year_id, class_section_id, subject_id)` anchored to stable class-subject identity with derived weekly demand; no duplicate `allocated_weekly_periods` column).
-- Remaining business schema tables start at `V9+`.
+- `V9__scheduling_rules_and_locked_lessons.sql` adds `subject_pref_revision` (`standards`, `class_sections`) & `uq_ta_consistency` (`teaching_assignments`), and creates `scheduling_rule_profiles` (`arw`, typed bounded `0..1000` weights for `CON-S01..S07`, `CON-S09`), `subject_slot_preferences` (`arwd`, `FR-028` sparse `PREFERRED`/`AVOIDED`/`PROHIBITED`), `locked_lessons` (`arwd`, `CON-H17`), and `locked_lesson_slots` (`arwd`, DB-enforced multi-slot class/teacher collision prevention).
+- Remaining business schema tables start at `V10+`.
 
 ## Module Layout
 

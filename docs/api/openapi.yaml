@@ -1939,7 +1939,7 @@ paths:
     get:
       tags: [Teaching Assignments & Rules]
       operationId: listRuleProfiles
-      summary: List soft-constraint weight rule profiles
+      summary: List scheduling rule profiles for an academic year
       parameters:
         - $ref: "#/components/parameters/YearId"
       responses:
@@ -1947,21 +1947,56 @@ paths:
           description: Rule profiles
           content:
             application/json:
-              schema:
-                type: object
-                required: [items]
-                properties:
-                  items:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/RuleProfileResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [Teaching Assignments & Rules]
+      operationId: createRuleProfile
+      summary: Create a scheduling rule profile with typed bounded soft-constraint weights
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "201":
+          description: Rule profile created
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+  /academic-years/{yearId}/rule-profiles/effective:
+    get:
+      tags: [Teaching Assignments & Rules]
+      operationId: getEffectiveRuleProfile
+      summary: Retrieve the active default rule profile (or Balanced Default virtual fallback)
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+      responses:
+        "200":
+          description: Effective rule profile
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /academic-years/{yearId}/rule-profiles/{profileId}:
     put:
       tags: [Teaching Assignments & Rules]
       operationId: updateRuleProfile
-      summary: Update integer soft-constraint weights (CON-S01..S09)
+      summary: Update typed integer soft-constraint weights (CON-S01..S07, CON-S09)
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -1973,30 +2008,228 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              $ref: "#/components/schemas/UpdateRuleProfileRequest"
+            schema: { type: object }
       responses:
         "200":
           description: Rule profile updated
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
           content:
             application/json:
-              schema:
-                $ref: "#/components/schemas/RuleProfileResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "412":
-          $ref: "#/components/responses/PreconditionFailed"
-        "422":
-          $ref: "#/components/responses/UnprocessableEntity"
-  /academic-years/{yearId}/locked-lessons:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+  /academic-years/{yearId}/rule-profiles/{profileId}/reset-defaults:
+    post:
+      tags: [Teaching Assignments & Rules]
+      operationId: resetRuleProfileDefaults
+      summary: Restore Balanced Default integer weights on a rule profile
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/ProfileId"
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: Defaults restored
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+  /academic-years/{yearId}/rule-profiles/{profileId}/activate:
+    post:
+      tags: [Teaching Assignments & Rules]
+      operationId: activateRuleProfile
+      summary: Activate a named rule profile as the single default for the academic year
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/ProfileId"
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: Rule profile activated
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+  /academic-years/{yearId}/standards/{standardId}/subjects/{subjectId}/slot-preferences:
+    get:
+      tags: [Teaching Assignments & Rules]
+      operationId: getStandardSubjectSlotPreferences
+      summary: Retrieve standard-scoped subject slot preferences (FR-028) with composite ETag
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/StandardId"
+        - $ref: "#/components/parameters/SubjectId"
+      responses:
+        "200":
+          description: Standard subject slot preferences
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
     put:
       tags: [Teaching Assignments & Rules]
-      operationId: replaceLockedLessons
-      summary: Replace locked/pinned lessons for regeneration (CON-H17)
+      operationId: replaceStandardSubjectSlotPreferences
+      summary: Replace standard-scoped subject slot preferences atomically
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/StandardId"
+        - $ref: "#/components/parameters/SubjectId"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: Preferences saved
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+    delete:
+      tags: [Teaching Assignments & Rules]
+      operationId: clearStandardSubjectSlotPreferences
+      summary: Clear all standard-scoped subject slot preferences
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/StandardId"
+        - $ref: "#/components/parameters/SubjectId"
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204": { description: Cleared }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+  /academic-years/{yearId}/class-sections/{classSectionId}/subjects/{subjectId}/slot-preferences:
+    get:
+      tags: [Teaching Assignments & Rules]
+      operationId: getClassSubjectSlotPreferences
+      summary: Retrieve effective class subject slot preferences (CLASS_OVERRIDE over STANDARD)
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/ClassSectionId"
+        - $ref: "#/components/parameters/SubjectId"
+      responses:
+        "200":
+          description: Effective class subject slot preferences
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [Teaching Assignments & Rules]
+      operationId: replaceClassSubjectSlotPreferences
+      summary: Replace class-level subject slot preference overrides atomically
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/ClassSectionId"
+        - $ref: "#/components/parameters/SubjectId"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: Preferences saved
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+    delete:
+      tags: [Teaching Assignments & Rules]
+      operationId: clearClassSubjectSlotPreferences
+      summary: Clear all class-level subject slot preference overrides
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/ClassSectionId"
+        - $ref: "#/components/parameters/SubjectId"
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204": { description: Cleared }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+  /academic-years/{yearId}/locked-lessons:
+    get:
+      tags: [Teaching Assignments & Rules]
+      operationId: listLockedLessons
+      summary: List locked lessons (CON-H17) with demand reconciliation and collision summaries
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - name: classSectionId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: teacherId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: subjectId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: dayOfWeek
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 7 }
+      responses:
+        "200":
+          description: Locked lessons and demand reconciliation
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [Teaching Assignments & Rules]
+      operationId: createLockedLesson
+      summary: Pin a teaching assignment lesson to a valid teaching slot (or double block)
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -2006,23 +2239,107 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              $ref: "#/components/schemas/ReplaceLockedLessonsRequest"
+            schema: { type: object }
       responses:
-        "200":
-          description: Locked lessons saved; schedulingConfigRevision bumped
+        "201":
+          description: Locked lesson created with DB per-slot occupancy
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
           content:
             application/json:
-              schema:
-                $ref: "#/components/schemas/LockedLessonsResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "422":
-          $ref: "#/components/responses/UnprocessableEntity"
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+  /academic-years/{yearId}/locked-lessons/{lockId}:
+    get:
+      tags: [Teaching Assignments & Rules]
+      operationId: getLockedLesson
+      summary: Retrieve a locked lesson with its incarnation-scoped ETag
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - name: lockId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Locked lesson details
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Teaching Assignments & Rules]
+      operationId: moveLockedLesson
+      summary: Atomically move or resize a locked lesson (If-Match required)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - name: lockId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: Locked lesson moved atomically
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+    delete:
+      tags: [Teaching Assignments & Rules]
+      operationId: deleteLockedLesson
+      summary: Unlock a lesson and restore its remaining unscheduled demand (If-Match required)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - name: lockId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204": { description: Unlocked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+  /academic-years/{yearId}/scheduling-inputs/preview:
+    get:
+      tags: [Teaching Assignments & Rules]
+      operationId: previewSchedulingInputs
+      summary: Assemble an immutable solver-independent scheduling input snapshot for a single consistent revision
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+      responses:
+        "200":
+          description: Immutable scheduling input snapshot
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /generation-jobs:
     post:

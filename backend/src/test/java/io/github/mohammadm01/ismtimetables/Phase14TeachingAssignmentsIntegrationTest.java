@@ -694,7 +694,8 @@ class Phase14TeachingAssignmentsIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.readyForGeneration").value(false))
                 .andExpect(jsonPath("$.items[?(@.category=='TEACHING_ASSIGNMENTS')].status").value("COMPLETE"))
-                .andExpect(jsonPath("$.items[?(@.category=='SCHEDULING_RULES')].status").value("NOT_IMPLEMENTED"));
+                .andExpect(jsonPath("$.items[?(@.category=='SCHEDULING_RULES')].status").value("COMPLETE"))
+                .andExpect(jsonPath("$.items[?(@.category=='SCHEDULING_ENGINE')].status").value("NOT_IMPLEMENTED"));
 
         // Measure reference school SQL statement counts!
         String sampleCls = classesByStd.get(0).get(0);

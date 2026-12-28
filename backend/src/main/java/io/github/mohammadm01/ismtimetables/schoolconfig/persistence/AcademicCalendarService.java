@@ -55,6 +55,8 @@ class AcademicCalendarService implements AcademicCalendarOperations {
     private final TimeSlotRepository timeSlotRepository;
     private final TeacherSlotPreferenceRepository teacherPreferenceRepository;
     private final ClassSlotUnavailabilityRepository classUnavailabilityRepository;
+    private final SubjectSlotPreferenceRepository subjectPreferenceRepository;
+    private final LockedLessonSlotRepository lockedLessonSlotRepository;
     private final AuditService auditService;
     private final EntityManager entityManager;
     private final Clock clock;
@@ -67,6 +69,8 @@ class AcademicCalendarService implements AcademicCalendarOperations {
             TimeSlotRepository timeSlotRepository,
             TeacherSlotPreferenceRepository teacherPreferenceRepository,
             ClassSlotUnavailabilityRepository classUnavailabilityRepository,
+            SubjectSlotPreferenceRepository subjectPreferenceRepository,
+            LockedLessonSlotRepository lockedLessonSlotRepository,
             AuditService auditService,
             EntityManager entityManager,
             Clock clock
@@ -78,6 +82,8 @@ class AcademicCalendarService implements AcademicCalendarOperations {
         this.timeSlotRepository = timeSlotRepository;
         this.teacherPreferenceRepository = teacherPreferenceRepository;
         this.classUnavailabilityRepository = classUnavailabilityRepository;
+        this.subjectPreferenceRepository = subjectPreferenceRepository;
+        this.lockedLessonSlotRepository = lockedLessonSlotRepository;
         this.auditService = auditService;
         this.entityManager = entityManager;
         this.clock = clock;
@@ -440,6 +446,70 @@ class AcademicCalendarService implements AcademicCalendarOperations {
                     "DEPENDENT_RESOURCE_CONFLICT",
                     "Cannot remove or change a teaching slot referenced by class unavailability. Clear those restrictions first."
             );
+        }
+        if (!removedOrRetypedSlotIds.isEmpty()
+                && subjectPreferenceRepository.existsBySchoolIdAndAcademicYearIdAndTimeSlotIdIn(
+                        auth.schoolId(), yearId, removedOrRetypedSlotIds)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "DEPENDENT_RESOURCE_CONFLICT",
+                    "Cannot remove or change a teaching slot referenced by subject slot preferences. Clear those preferences first."
+            );
+        }
+        if (!removedOrRetypedSlotIds.isEmpty()
+                && lockedLessonSlotRepository.existsBySchoolIdAndAcademicYearIdAndTimeSlotIdIn(
+                        auth.schoolId(), yearId, removedOrRetypedSlotIds)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "DEPENDENT_RESOURCE_CONFLICT",
+                    "Cannot remove or change a teaching slot occupied by a locked lesson. Unlock those lessons first."
+            );
+        }
+
+        // Prevent calendar edits from splitting an existing locked double block across a newly inserted
+        // break, non-teaching slot, or clock-time gap!
+        List<LockedLessonSlotEntity> existingLockSlots =
+                lockedLessonSlotRepository.findBySchoolIdAndAcademicYearId(auth.schoolId(), yearId);
+        if (!existingLockSlots.isEmpty()) {
+            Map<UUID, ValidatedSlot> incomingSlotById = new HashMap<>();
+            Map<UUID, Integer> incomingDayDowBySlotId = new HashMap<>();
+            for (ValidatedDay vDay : incomingDays) {
+                if (!vDay.workingDay()) {
+                    continue;
+                }
+                for (ValidatedSlot vSlot : vDay.slots()) {
+                    if (vSlot.id() != null) {
+                        incomingSlotById.put(vSlot.id(), vSlot);
+                        incomingDayDowBySlotId.put(vSlot.id(), vDay.dayOfWeek());
+                    }
+                }
+            }
+            Map<UUID, List<LockedLessonSlotEntity>> byLock = existingLockSlots.stream()
+                    .collect(Collectors.groupingBy(LockedLessonSlotEntity::getLockedLessonId));
+            for (List<LockedLessonSlotEntity> occ : byLock.values()) {
+                if (occ.size() == 2) {
+                    occ.sort(Comparator.comparingInt(LockedLessonSlotEntity::getSlotOffset));
+                    UUID id0 = occ.get(0).getTimeSlotId();
+                    UUID id1 = occ.get(1).getTimeSlotId();
+                    ValidatedSlot s0 = incomingSlotById.get(id0);
+                    ValidatedSlot s1 = incomingSlotById.get(id1);
+                    Integer d0 = incomingDayDowBySlotId.get(id0);
+                    Integer d1 = incomingDayDowBySlotId.get(id1);
+                    boolean stillContiguous = s0 != null && s1 != null
+                            && Objects.equals(d0, d1)
+                            && s0.slotType() == SlotType.TEACHING
+                            && s1.slotType() == SlotType.TEACHING
+                            && s0.breakGroupNo() == s1.breakGroupNo()
+                            && s1.sequenceNo() == s0.sequenceNo() + 1;
+                    if (!stillContiguous) {
+                        throw new ApiException(
+                                HttpStatus.CONFLICT,
+                                "DEPENDENT_RESOURCE_CONFLICT",
+                                "Cannot modify calendar in a way that splits an existing locked double lesson across a break or gap."
+                        );
+                    }
+                }
+            }
         }
 
         Map<Integer, ValidatedDay> incomingByDow = incomingDays.stream()

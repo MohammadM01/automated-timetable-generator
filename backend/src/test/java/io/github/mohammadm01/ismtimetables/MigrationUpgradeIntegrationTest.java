@@ -77,6 +77,21 @@ class MigrationUpgradeIntegrationTest {
         assertThat(v7Flyway.info().current().getChecksum()).isEqualTo(-460463372);
 
         // Step 3: Upgrade from V7 to V8 (Phase 14 teaching_assignments)
+        Flyway v8Flyway = Flyway.configure()
+                .dataSource(POSTGRES.getJdbcUrl(), MIGRATOR_USER, MIGRATOR_PASSWORD)
+                .schemas("ism_app")
+                .defaultSchema("ism_app")
+                .placeholders(Map.of("appSchema", "ism_app", "appRuntimeRole", APP_USER))
+                .locations("classpath:db/migration")
+                .target("8")
+                .cleanDisabled(true)
+                .load();
+        MigrateResult r3 = v8Flyway.migrate();
+        assertThat(r3.migrationsExecuted).isEqualTo(1);
+        assertThat(v8Flyway.info().current().getVersion().getVersion()).isEqualTo("8");
+        assertThat(v8Flyway.info().current().getChecksum()).isEqualTo(1452699375);
+
+        // Step 4: Upgrade from V8 to V9 (Phase 14.1 scheduling rules & locked lessons)
         Flyway latestFlyway = Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), MIGRATOR_USER, MIGRATOR_PASSWORD)
                 .schemas("ism_app")
@@ -85,17 +100,18 @@ class MigrationUpgradeIntegrationTest {
                 .locations("classpath:db/migration")
                 .cleanDisabled(true)
                 .load();
-        MigrateResult r3 = latestFlyway.migrate();
-        assertThat(r3.migrationsExecuted).isEqualTo(1);
-        assertThat(latestFlyway.info().current().getVersion().getVersion()).isEqualTo("8");
+        MigrateResult r4 = latestFlyway.migrate();
+        assertThat(r4.migrationsExecuted).isEqualTo(1);
+        assertThat(latestFlyway.info().current().getVersion().getVersion()).isEqualTo("9");
         latestFlyway.validate();
 
-        // Confirm V1 and V7 checksums preserved untouched
+        // Confirm V1, V7, V8 checksums preserved untouched
         assertThat(latestFlyway.info().applied()[0].getChecksum()).isEqualTo(v1Checksum);
         assertThat(latestFlyway.info().applied()[6].getChecksum()).isEqualTo(-460463372);
+        assertThat(latestFlyway.info().applied()[7].getChecksum()).isEqualTo(1452699375);
 
-        // Step 4: Re-run is a no-op
-        MigrateResult r4 = latestFlyway.migrate();
-        assertThat(r4.migrationsExecuted).isZero();
+        // Step 5: Re-run is a no-op
+        MigrateResult r5 = latestFlyway.migrate();
+        assertThat(r5.migrationsExecuted).isZero();
     }
 }

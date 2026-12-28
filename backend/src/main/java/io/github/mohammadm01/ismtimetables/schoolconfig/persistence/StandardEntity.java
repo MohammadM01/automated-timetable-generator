@@ -39,6 +39,9 @@ public class StandardEntity {
     @Column(name = "curriculum_revision", nullable = false)
     private long curriculumRevision;
 
+    @Column(name = "subject_pref_revision", nullable = false)
+    private long subjectPrefRevision;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -68,6 +71,7 @@ public class StandardEntity {
         this.sortOrder = sortOrder;
         this.active = true;
         this.curriculumRevision = 0L;
+        this.subjectPrefRevision = 0L;
         this.createdAt = now;
         this.updatedAt = now;
     }
@@ -84,6 +88,11 @@ public class StandardEntity {
         this.updatedAt = now;
     }
 
+    public void bumpSubjectPrefRevision(Instant now) {
+        this.subjectPrefRevision++;
+        this.updatedAt = now;
+    }
+
     public UUID getId() { return id; }
     public UUID getSchoolId() { return schoolId; }
     public UUID getAcademicYearId() { return academicYearId; }
@@ -92,5 +101,6 @@ public class StandardEntity {
     public int getSortOrder() { return sortOrder; }
     public boolean isActive() { return active; }
     public long getCurriculumRevision() { return curriculumRevision; }
+    public long getSubjectPrefRevision() { return subjectPrefRevision; }
     public long getVersionLock() { return versionLock; }
 }
