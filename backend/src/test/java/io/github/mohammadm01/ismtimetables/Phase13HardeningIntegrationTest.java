@@ -468,15 +468,26 @@ class Phase13HardeningIntegrationTest {
                                 .content(objectMapper.writeValueAsString(Map.of("eligibilities", List.of(Map.of("subjectId", eng))))))
                         .andReturn().getResponse().getStatus()
         );
-        // Teacher must stay inactive (never reactivated!) and readiness must NOT count inactive teacher!
-        assertThat(res).contains(200);
-        assertThat(res).allMatch(st -> st == 200 || st == 412);
-        mockMvc.perform(get("/api/v1/teachers/" + t1).cookie(a.jsession()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.active").value(false));
-        mockMvc.perform(get("/api/v1/school/config-status").cookie(a.jsession()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.readyForGeneration").value(false))
-                .andExpect(jsonPath("$.items[?(@.category=='TEACHER_ELIGIBILITIES')].status").value("MISSING"));
+        // Either PATCH wins first (200 -> active=false, PUT=200) or PUT wins first (200 -> version_lock=1, PATCH=412, active=true).
+        // Never allow silent overwrite or an inactive teacher to count toward readiness!
+        int patchStatus = res.get(0);
+        int putStatus = res.get(1);
+        assertThat(patchStatus).isIn(200, 412);
+        assertThat(putStatus).isEqualTo(200);
+        if (patchStatus == 200) {
+            mockMvc.perform(get("/api/v1/teachers/" + t1).cookie(a.jsession()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.active").value(false));
+            mockMvc.perform(get("/api/v1/school/config-status").cookie(a.jsession()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.readyForGeneration").value(false))
+                    .andExpect(jsonPath("$.items[?(@.category=='TEACHER_ELIGIBILITIES')].status").value("MISSING"));
+        } else {
+            mockMvc.perform(get("/api/v1/teachers/" + t1).cookie(a.jsession()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.active").value(true));
+            mockMvc.perform(get("/api/v1/teachers/" + t1 + "/eligibilities").cookie(a.jsession()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.eligibilities.length()").value(1));
+        }
     }
 
     @Test

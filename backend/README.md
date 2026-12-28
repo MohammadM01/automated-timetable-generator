@@ -2,7 +2,7 @@
 
 Spring Boot foundation module for **iSM Timetables** (Modular Monolith, Java 21 LTS, PostgreSQL, Flyway, Spring Security).
 
-> **Status:** Phase 14.1 implemented (`identity` + complete `schoolconfig` V1.0 scheduling inputs incl. `V9` rule profiles, `FR-028` subject slot preferences, `CON-H17` locked lessons w/ DB multi-slot occupancy, demand reconciliation, immutable `SchedulingInputSnapshot` preview, and honest `SCHEDULING_ENGINE = NOT_IMPLEMENTED` readiness — **`83/113`** V1.0 operations). `PUT /school/logo`, production OR-Tools CP-SAT solver, generation jobs, timetable, reporting, and frontend remain deferred.
+> **Status:** Phase 15.2 verified (`132/132` tests passing; `identity` + complete `schoolconfig` V1.0 scheduling inputs + **two-stage Google OR-Tools CP-SAT engine**: Stage 1 feasibility-only covering all `18` active V1.0 hard constraints `CON-H01`, `H02`, `H04`–`H19`, followed by Stage 2 warm-started weighted soft optimization covering all `8` active V1.0 soft constraints `CON-S01`–`S07`, `CON-S09`, `IndependentPenaltyEvaluator`, `TimetableQualityReport`, and strict objective parity verification). **Canonical Fixture A** (`44T` incl. principal `load=2`, `22C`, `264A`, `1,096P`, `Mon–Thu=9, Fri=5, Sat=9, Sun=closed`, `ASSEMBLY`+`RECESS`) improved **`15,326 → 12,545` (`10 s`, `-18.15%`), `11,108` (`30 s`, `-27.52%`), `9,794` (`60 s`, `-36.10%`)** with `0` hard violations and exact parity. Multiple alternatives (Phase 15.3), production independent hard validator (Phase 15.4), persistent generation jobs, publication, `PUT /school/logo`, reporting, and frontend remain deferred (`SCHEDULING_ENGINE = NOT_IMPLEMENTED`, `readyForGeneration = false`).
 
 ## Prerequisites
 
@@ -106,7 +106,12 @@ Base package: `io.github.mohammadm01.ismtimetables`
 - `shared/security/` — immutable `AuthorizedSchool` & `TenantPrincipalPort` cross-module authorization seam (zero dependency from `schoolconfig` onto `identity`).
 - `audit/` — append-only `AuditService` (`MANDATORY` + `REQUIRES_NEW` independent denial logging) + `AuditEventEntity`.
 - `shared/error/` — typed `ApiException`.
-- `generation/`, `scheduler/`, `timetable/`, `reporting/` — boundary markers (`package-info.java`) only.
+- `generation/` — `application/SchedulingInputAdapter` (anti-corruption adapter converting `schoolconfig.domain.SchedulingInputSnapshot` → `scheduler.domain.SchedulingProblem`; persistent jobs deferred to Phase 15.1+).
+- `scheduler/` — **zero Spring/JPA/HTTP/schoolconfig imports** (`ArchitectureRulesTest` enforced):
+  - `domain/` — pure immutable contracts (`SchedulingProblem`, `IndexedSchedulingProblem`, `LessonDemand`, `LessonDemandNormalizer`, `CandidatePlacement`, `CandidateDomain`, `SparseCandidateGenerator`, `CandidateDomainValidator`, `SchedulingOptions`, `ExecutionDeadline`, `CancellationToken`/`Source`, `SolverStatusMapper`, `SchedulingStatus`).
+  - `application/` — `SchedulingEngine`, `SolverRuntimeAvailability`, `SchedulingPreparationService`.
+  - `infrastructure/ortools/` — isolated native JNI runtime (`OrToolsRuntimeInitializer`, `CpSatCancellationWatcher`, `OrToolsSmokeRunner`).
+- `timetable/`, `reporting/` — boundary markers (`package-info.java`) only.
 - Architectural rules are enforced in `ArchitectureRulesTest` (ArchUnit).
 
 ## Troubleshooting

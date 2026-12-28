@@ -47,18 +47,20 @@
 
 ## 2. Soft Constraint Implementation Matrix (`CON-S01`–`CON-S10`)
 
-| ID | Description | Config Source | DB Representation | Snapshot Field | Status (Phase 14.2) | Future Phase 15 Objective |
+| ID | Description | Config Source | DB Representation | Snapshot / Problem Field | Status (Phase 15.2) | CP-SAT & Independent Evaluator Formula |
 | --- | --- | --- | --- | --- | --- | --- |
-| `CON-S01` | Balanced daily workload | Rule profile (`0..1000`) | `scheduling_rule_profiles.w_balanced_daily_load` | `softWeights.balancedDailyLoad` | `CONFIGURED` / `SOLVER_ENFORCEMENT_PENDING` | L1 spread vs target |
-| `CON-S02` | Minimize teacher idle gaps | Rule profile (`0..1000`) | `w_minimize_teacher_gaps` | `softWeights.minimizeTeacherGaps` | `CONFIGURED` / `SOLVER_ENFORCEMENT_PENDING` | Exact gap indicators |
-| `CON-S03` | Subject spread across days | Rule profile + `minDistinctDays` | `w_subject_distribution` | `softWeights.subjectDistribution`, `assignments.minDistinctDays` | `CONFIGURED` / `SOLVER_ENFORCEMENT_PENDING` | Distinct-day shortfall penalty |
-| `CON-S04` | Preferred morning subjects | Rule profile + `FR-028` | `w_preferred_morning_subjects`, `subject_slot_preferences` | `softWeights.preferredMorningSubjects`, `subjectSlotPreferences` | `CONFIGURED` / `SOLVER_ENFORCEMENT_PENDING` | Misplaced occurrence penalty |
-| `CON-S05` | Avoid difficult subjects late | Rule profile + `FR-028` | `w_avoid_late_subjects`, `subject_slot_preferences` | `softWeights.avoidLateSubjects`, `subjectSlotPreferences` | `CONFIGURED` / `SOLVER_ENFORCEMENT_PENDING` | Restricted-slot hit penalty |
-| `CON-S06` | Preferred teacher periods / weekly target | Rule profile + teacher prefs | `w_preferred_teacher_periods`, `teacher_slot_preferences` | `teachers.preferredSlotIds`, `preferredWeeklyTarget` | `CONFIGURED` / `SOLVER_ENFORCEMENT_PENDING` | Missed preference + target L1 |
-| `CON-S07` | Balanced free-period spread | Rule profile (`0..1000`) | `w_balanced_free_spread` | `softWeights.balancedFreeSpread` | `CONFIGURED` / `SOLVER_ENFORCEMENT_PENDING` | Daily free-period L1 |
+| `CON-S01` | Balanced daily workload | Rule profile (`0..1000`, def `10`) | `scheduling_rule_profiles.w_balanced_daily_load` | `softWeights.balancedDailyLoad` | `IMPLEMENTED / VERIFIED` | `max(L_{t,d}) - min(L_{t,d})` across eligible days (`|D_t| >= 2`) via exact `addMaxEquality`/`addMinEquality` |
+| `CON-S02` | Minimize teacher idle gaps | Rule profile (`0..1000`, def `15`) | `w_minimize_teacher_gaps` | `softWeights.minimizeTeacherGaps` | `IMPLEMENTED / VERIFIED` | Linear prefix/suffix + bidirectional `g_i == (p_i && q_i && !b_i)` on non-blocked internal teaching slots |
+| `CON-S03` | Subject spread across days | Rule profile (`0..1000`, def `10`) | `w_subject_distribution` | `softWeights.subjectDistribution` | `IMPLEMENTED / VERIFIED` | `max(0, K_{a,d} - 1)` per assignment-day (block count: double = `1` block) via `addMaxEquality` |
+| `CON-S04` | Preferred morning / subject slots | Rule profile (`0..1000`, def `5`) + `FR-028` | `w_preferred_morning_subjects`, `subject_slot_preferences` | `softWeights.preferredMorningSubjects`, `subjectSlotPreferences` | `IMPLEMENTED / VERIFIED` | `+1` per occupied teaching period NOT in `PREFERRED` (only when `(c,s)` has `>=1` `PREFERRED` slot) |
+| `CON-S05` | Avoid restricted / late subjects | Rule profile (`0..1000`, def `5`) + `FR-028` | `w_avoid_late_subjects`, `subject_slot_preferences` | `softWeights.avoidLateSubjects`, `subjectSlotPreferences` | `IMPLEMENTED / VERIFIED` | `+1` per occupied teaching period IN `AVOIDED` (`PROHIBITED` remains strictly HARD) |
+| `CON-S06` | Preferred teacher periods / weekly target | Rule profile (`0..1000`, def `8`) + teacher prefs | `w_preferred_teacher_periods`, `teacher_slot_preferences` | `teachers.preferredSlotIds`, `preferredWeeklyTarget` | `IMPLEMENTED / VERIFIED` | `+1` per occupied period NOT in `preferredSlotIds` + constant `|weekly - preferredWeeklyTarget|` |
+| `CON-S07` | Balanced free-period spread | Rule profile (`0..1000`, def `5`) | `w_balanced_free_spread` | `softWeights.balancedFreeSpread` | `IMPLEMENTED / VERIFIED` | `max(F_{t,d}) - min(F_{t,d})` where `F = eligible - L` across eligible days (`|D_t| >= 2`) |
 | `CON-S08` | Minimal change on regen | *N/A* | *Deferred* | *Deferred* | `DEFERRED` (V1.1 / `FR-050`) | Hamming distance vs base |
-| `CON-S09` | Avoid back-to-back unrequested repeats | Rule profile (`0..1000`) | `w_avoid_adjacent_singles` | `softWeights.avoidAdjacentSingles` | `CONFIGURED` / `SOLVER_ENFORCEMENT_PENDING` | Adjacent single-block penalty |
+| `CON-S09` | Avoid back-to-back unrequested repeats | Rule profile (`0..1000`, def `12`) | `w_avoid_adjacent_singles` | `softWeights.avoidAdjacentSingles` | `IMPLEMENTED / VERIFIED` | Exact bidirectional AND `rep == (s1 && s2)` for same-assignment adjacent singles in same break group |
 | `CON-S10` | Balanced room utilization | *N/A* | *Deferred* | *Deferred* | `DEFERRED` (V1.2 rooms) | Room balance metric |
+
+*(Exact overflow safety enforced via `Math.addExact`/`Math.multiplyExact` + IEEE-754 exact double-integer bound `<= 2^53 - 1`. Deferred `CON-S08`/`CON-S10` remain excluded from active optimization.)*
 
 ---
 

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="iSM Timetables — Professional school timetable generation and academic scheduling workspace for school principals."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>iSM Timetables — School Timetable Scheduling</title>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("ism-theme");
+          if (t === "dark" || (!t && window.matchMedia("(prefers-color-scheme: dark)").matches)) {
+            document.documentElement.classList.add("dark");
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

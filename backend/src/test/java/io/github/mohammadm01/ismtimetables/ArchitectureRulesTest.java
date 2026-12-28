@@ -11,9 +11,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /**
  * Automated architectural guardrails for the iSM Timetables Modular Monolith.
- * Rules targeting populated packages ({@code config}, {@code identity}, {@code schoolconfig},
- * {@code audit}) execute strictly non-empty. Forward rules on empty modules ({@code scheduler})
- * are documented explicitly with {@code allowEmptyShould(true)}.
+ * All Phase 15.0 {@code scheduler} and {@code generation} rules execute strictly non-empty.
  */
 @AnalyzeClasses(
         packages = "io.github.mohammadm01.ismtimetables",
@@ -71,7 +69,6 @@ class ArchitectureRulesTest {
                     "..reporting.."
             );
 
-    // Forward guardrail — currently empty (package-info.java only)
     @ArchTest
     static final ArchRule schedulerRemainsFrameworkAndModuleFree = noClasses()
             .that().resideInAPackage("..scheduler..")
@@ -85,6 +82,18 @@ class ArchitectureRulesTest {
                     "..timetable..",
                     "..reporting..",
                     "..audit.."
-            )
-            .allowEmptyShould(true);
+            );
+
+    @ArchTest
+    static final ArchRule schedulerDomainAndApplicationDoNotImportOrTools = noClasses()
+            .that().resideInAnyPackage("..scheduler.domain..", "..scheduler.application..")
+            .should().dependOnClassesThat().resideInAPackage("com.google.ortools..");
+
+    @ArchTest
+    static final ArchRule generationAdapterDoesNotBypassSchoolConfigPersistenceOrNativeSolver = noClasses()
+            .that().resideInAPackage("..generation..")
+            .should().dependOnClassesThat().resideInAnyPackage(
+                    "..schoolconfig.persistence..",
+                    "..scheduler.infrastructure.ortools.."
+            );
 }

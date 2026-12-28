@@ -1,9 +1,82 @@
 # Scheduling Engine & CP-SAT Adapter LLD — iSM Timetables
 
-**Document Status:** `PROPOSED` (Phase 4 Design — Verified OR-Tools API Concepts; PoC Still Required)  
-**Module:** `scheduler` — **ZERO Spring, JPA, Servlet, HTTP, or PostgreSQL imports!**
+**Document Status:** `PARTIALLY IMPLEMENTED` (Phase 15.0 foundations + Phase 15.1 feasibility-only CP-SAT engine covering all `18` active V1.0 hard constraints `CON-H01`, `H02`, `H04`–`H19` + Phase 15.1.1 canonical Fixture A verification + **Phase 15.2 two-stage feasibility-first soft optimization** covering all `8` active V1.0 soft constraints `CON-S01`–`S07`, `CON-S09`, `IndependentPenaltyEvaluator`, `TimetableQualityReport`, and exact objective parity verification; **`132/132` backend tests passing**. On Canonical Fixture A `RunC-60s`, weighted penalty dropped **`15,326 → 9,794` (`-5,532`, `-36.10%`)** with `0` hard violations and exact parity. Multiple alternatives Phase 15.3, production independent hard validator Phase 15.4, persistent jobs, and publication remain `PLANNED`.)  
+**Module:** `scheduler` — **ZERO Spring, JPA, Servlet, HTTP, PostgreSQL, or `schoolconfig` imports!**
 
 > **Terminology Accuracy:** The **scheduling domain model, interfaces, and independent validator** are framework-independent pure Java. The **OR-Tools CP-SAT solver adapter** calls Google OR-Tools' **native C++ JNI runtime**.
+
+---
+
+## 0. Phase 15.0 Architecture Diagrams
+
+### 1. Production Scheduler Module Architecture
+```mermaid
+flowchart LR
+  SC["schoolconfig.domain (SchedulingInputSnapshot)"]
+  AD["generation.application (SchedulingInputAdapter)"]
+  DOM["scheduler.domain (Immutable Model, Indexing, Demands, Sparse Candidates)"]
+  APP["scheduler.application (SchedulingEngine, Preparation, Readiness)"]
+  ORT["scheduler.infrastructure.ortools (Native Init, Watcher, Smoke)"]
+  FUT["Phase 15.1 Planned: Full CP-SAT Model + Independent Validator"]
+  SC --> AD --> DOM
+  APP --> DOM
+  ORT --> APP
+  ORT --> DOM
+  ORT -. "planned" .-> FUT
+```
+
+### 2. Configuration Snapshot → Scheduling Problem Conversion
+```mermaid
+flowchart LR
+  TX["REPEATABLE_READ TX: buildPreviewSnapshot"] --> SNAP["Deeply Immutable SchedulingInputSnapshot"]
+  SNAP -->|"DB TX closed!"| ADAPT["SchedulingInputAdapter.adapt"]
+  ADAPT --> PROB["SchedulingProblem (zero JPA/proxies/PII)"]
+  PROB --> IDX["IndexedSchedulingProblem (dense 0..N-1)"]
+  IDX --> DEM["LessonDemandNormalizer (required = locked + rem)"]
+```
+
+### 3. Sparse Candidate Placement Generation
+```mermaid
+flowchart TD
+  D["Active LessonDemand (remaining > 0)"] --> S["Scan Teaching Slots (day, seq, slotId)"]
+  S --> H{"Pass hard checks? (blocked, admin-free, class unavail, PROHIBITED, locks)"}
+  H -->|"No"| X["Prune (never prune soft prefs!)"]
+  H -->|"Yes"| DUR{"duration == 2?"}
+  DUR -->|"No"| CAP["Check fixed maxDaily & maxConsec"]
+  DUR -->|"Yes"| ADJ{"nextAdjacentTeachingSlot >= 0 & slot#2 legal?"}
+  ADJ -->|"No"| X
+  ADJ -->|"Yes"| CAP
+  CAP -->|"Valid"| ADD["Emit CandidatePlacement + update reverse indexes (both slots for dbl!)"]
+```
+
+### 4. Future Solver Execution & Cancellation Flow *(PLANNED — Phase 15.1)*
+```mermaid
+sequenceDiagram
+  autonumber
+  participant W as GenerationWorker (planned)
+  participant CS as CancellationSource
+  participant ENG as CpSatSchedulingEngine (planned)
+  participant CW as CpSatCancellationWatcher
+  participant CP as CpSolver (native)
+  W->>ENG: solve(problem, options, CS.token())
+  ENG->>CW: attach(solver, token)
+  ENG->>CP: solve(model)
+  Note over W,CS: Cancel requested -> CS.requestCancel()
+  CW->>CP: solver.stopSearch()
+  CP-->>ENG: native status
+  ENG-->>W: SchedulingResult (never maps UNKNOWN -> INFEASIBLE)
+```
+
+### 5. Future Feasibility-First & Optimization Stages *(PLANNED — Phase 15.1)*
+```mermaid
+flowchart LR
+  P["PreparedSchedulingInput"] --> S1["Stage 1: Feasibility Solve (shared deadline slice)"]
+  S1 -->|"INFEASIBLE_PROVEN"| INF["Stop & return diagnostics"]
+  S1 -->|"UNKNOWN / timeout"| TO["TIMED_OUT_NO_SOLUTION"]
+  S1 -->|"Valid Candidate"| S2["Stage 2: Hint + Optimize (remaining shared deadline)"]
+  S2 --> V["Independent Java Validator (zero OR-Tools imports)"]
+  V -->|"Valid"| RES["Eligible Candidate (FEASIBLE / OPTIMAL_PROVEN / TIMED_OUT_WITH_INCUMBENT)"]
+```
 
 ---
 
@@ -133,8 +206,78 @@ function solve(problem, options, cancellationToken):
 ---
 
 ## 4. Complexity Distinction (Model Building vs. Solver Search)
-- **Model Construction:** Polynomial in pruned input size — `O(A × S_valid)` boolean vars (`~10,560` on medium `22C/44T/54S` school, plus `~5k–25k` auxiliaries). Fast and predictable.
-- **Solver Search:** **NP-hard worst case** (exponential in tightest conflict cliques). **No polynomial-time guarantee** exists; bounded wall-time budgets + honest `TIMED_OUT_NO_SOLUTION` handling (`BR-009`) are mandatory.
+- **Model Construction:** Polynomial in pruned input size — `O(A × S_valid)` boolean vars (`13,252` on Canonical Fixture A, plus `17,118` Stage 2 auxiliaries and `41,862` constraints when all soft rules are enabled). Fast and predictable (`~90–220 ms` Stage 2 build).
+- **Solver Search:** **NP-hard worst case** (exponential in tightest conflict cliques). **No polynomial-time guarantee** exists; bounded wall-time budgets + honest `TIMED_OUT_WITH_INCUMBENT` / `TIMED_OUT_NO_SOLUTION` handling (`BR-009`) are mandatory.
+
+---
+
+## 5. Phase 15.2 Two-Stage Optimization Diagrams
+
+### 5.1 Two-Stage Solve Execution (Shared Monotonic Deadline)
+```mermaid
+flowchart LR
+  IN["SchedulingProblem"] --> PREP["Prepare (index, demands, sparse candidates)"]
+  PREP --> S1["Stage 1: Feasibility-Only CP-SAT"]
+  S1 -->|"No solution"| FAIL["INFEASIBLE_PROVEN / TIMED_OUT_NO_SOLUTION"]
+  S1 -->|"Valid incumbent"| EVAL1["IndependentPenaltyEvaluator (S1)"]
+  EVAL1 --> SKIP{"Zero weights, var==0, or budget<100ms?"}
+  SKIP -->|"Yes"| RET1["Return S1 + TimetableQualityReport"]
+  SKIP -->|"No"| S2["Stage 2: Fresh Model + Soft Obj + S1 Hints + UB<=S1"]
+  S2 --> CHK["Decode + Independent Eval + Parity Check"]
+  CHK --> OUT["Accept Better / Preserve S1 on Tie, Timeout, or Mismatch"]
+```
+
+### 5.2 Soft Objective Construction (`CON-S01..S07`, `S09`)
+```mermaid
+flowchart TD
+  W["Validate weights [0..1000] + Math.multiplyExact bound <= 2^53-1"] --> L["Shared Teacher Day Loads (L) & Frees (F)"]
+  L --> S01["CON-S01: max(L)-min(L)"]
+  L --> S07["CON-S07: max(F)-min(F)"]
+  W --> S02["CON-S02: Linear prefix/suffix + bidirectional gap"]
+  W --> S03["CON-S03: max(0, blocks_ad - 1)"]
+  W --> S045["CON-S04/S05: Direct linear coeffs on occ slots"]
+  W --> S06["CON-S06: Missed pref slots + constant target L1"]
+  W --> S09["CON-S09: Bidirectional AND on adjacent singles"]
+  S01 & S07 & S02 & S03 & S045 & S06 & S09 --> MIN["Minimize weighted integer sum (with S1 upper bound)"]
+```
+
+### 5.3 Independent Score & Parity Verification
+```mermaid
+sequenceDiagram
+  autonumber
+  participant ENG as CpSatSchedulingEngine
+  participant CP as Stage 2 CpSolver
+  participant DEC as TimetableSolutionDecoder
+  participant EV as IndependentPenaltyEvaluator
+  ENG->>CP: solve(optModel)
+  CP-->>ENG: native status + objectiveValue()
+  ENG->>DEC: decode(solver, indexed, registry)
+  DEC-->>ENG: Immutable ScheduledLesson list
+  ENG->>EV: evaluate(problem, s2Lessons)
+  EV-->>ENG: totalWeightedPenalty + breakdown
+  ENG->>ENG: Exact check: finite integer <= 2^53 && round(obj) == eval
+```
+
+### 5.4 Optimization Timeout Fallback
+```mermaid
+flowchart TD
+  T["Stage 2 finishes"] --> C{"Cancelled?"}
+  C -->|"Yes"| CAN["Return CANCELLED (never disguised as success)"]
+  C -->|"No"| H{"Stage 2 has candidate?"}
+  H -->|"No (UNKNOWN / timeout)"| FB["Return TIMED_OUT_WITH_INCUMBENT + Stage 1 lessons"]
+  H -->|"No (INFEASIBLE / MODEL_INVALID)"| ERR["Surface INTERNAL_ERROR / MODEL_INVALID + Stage 1 preserved"]
+  H -->|"Yes"| PAR{"Parity matched?"}
+  PAR -->|"No"| REJ["Reject S2 (OBJECTIVE_PARITY_MISMATCH) + preserve S1"]
+  PAR -->|"Yes"| ACC["Proceed to Candidate Acceptance"]
+```
+
+### 5.5 Candidate Acceptance Decision
+```mermaid
+flowchart LR
+  P["Verified S2 total vs S1 total"] -->|"S2 < S1"| A["Accept S2 (improvedOverStage1=true)"]
+  P -->|"S2 == S1"| TIE["Deterministic Tie: Preserve S1 (keep S2 optimalProven)"]
+  P -->|"S2 > S1"| W["Reject S2: Preserve S1"]
+```
 
 ---
 

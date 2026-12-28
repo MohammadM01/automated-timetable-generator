@@ -1,0 +1,76 @@
+import { Suspense, lazy } from "react";
+import { Navigate, Route, Routes } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MotionConfig } from "motion/react";
+import { ThemeProvider } from "./app/providers/ThemeProvider";
+import { ToastProvider } from "./components/ui/Feedback";
+import { ErrorBoundary } from "./components/shared/ErrorBoundary";
+import { BrandLogo } from "./components/shared/BrandLogo";
+import { AuthProvider } from "./features/auth/AuthProvider";
+import { ProtectedRoute } from "./features/auth/ProtectedRoute";
+import { LoginPage, RegisterPage } from "./features/auth/AuthPages";
+import { AppShell } from "./app/layouts/AppShell";
+import LandingPage from "./features/landing/LandingPage";
+
+const DemoPage = lazy(() => import("./features/demo/DemoPage"));
+const DashboardPage = lazy(() => import("./features/dashboard/DashboardPage"));
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 30_000,
+      retry: (count, error) => {
+        const status = (error as { status?: number })?.status;
+        if (status && status >= 400 && status < 500) return false;
+        return count < 1;
+      },
+      refetchOnWindowFocus: false,
+    },
+  },
+});
+
+function RouteFallback() {
+  return (
+    <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3">
+      <BrandLogo />
+      <p className="text-[13px] text-[var(--ism-text-secondary)]">Loading…</p>
+    </div>
+  );
+}
+
+export function App() {
+  return (
+    <ErrorBoundary>
+      <ThemeProvider>
+        <MotionConfig reducedMotion="user">
+          <QueryClientProvider client={queryClient}>
+            <ToastProvider>
+              <AuthProvider>
+                <Suspense fallback={<RouteFallback />}>
+                  <Routes>
+                    <Route path="/" element={<LandingPage />} />
+                    <Route path="/demo" element={<DemoPage />} />
+                    <Route path="/login" element={<LoginPage />} />
+                    <Route path="/register" element={<RegisterPage />} />
+                    <Route
+                      path="/app"
+                      element={
+                        <ProtectedRoute>
+                          <AppShell />
+                        </ProtectedRoute>
+                      }
+                    >
+                      <Route index element={<Navigate to="dashboard" replace />} />
+                      <Route path="dashboard" element={<DashboardPage />} />
+                    </Route>
+                    <Route path="*" element={<Navigate to="/" replace />} />
+                  </Routes>
+                </Suspense>
+              </AuthProvider>
+            </ToastProvider>
+          </QueryClientProvider>
+        </MotionConfig>
+      </ThemeProvider>
+    </ErrorBoundary>
+  );
+}

@@ -133,6 +133,6 @@ flowchart LR
 
 ### Deep Snapshot Immutability, MVCC Isolation & Stale-Generation Protection
 - `SchedulingInputSnapshot` defensively copies every collection with `List.copyOf(...)` in compact constructors (zero mutable lists, JPA entities, or proxies leak out).
-- `buildPreviewSnapshot` runs under `@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)` — MVCC single-point-in-time read with **zero writer blocking and zero DB locks held**.
+- `buildPreviewSnapshot` runs under `@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)` — PostgreSQL MVCC captures a consistent single-point-in-time snapshot at the first query, acquiring only lightweight relation-level `ACCESS SHARE` locks (no row-level write locks and no blocking of concurrent DML writers, though DDL like `ALTER TABLE` still coordinates).
 - **Non-double-counted accounting:** `totalRequiredPeriods = totalValidAssignedPeriods + totalUnassignedPeriods` (and when `invalidAssignmentCount == 0 && invalidLockCount == 0`, `totalValidAssignedPeriods = totalLockedPeriods + totalRemainingPeriods`).
 - **Future Phase 15 Stale Detection:** Persisted generation jobs record `schedulingConfigRevision`; any candidate result whose revision is older than `schools.scheduling_config_revision` is rejected as stale before publication.
