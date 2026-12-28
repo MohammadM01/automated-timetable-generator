@@ -463,13 +463,14 @@ class AcademicStructureIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode").value("DEPENDENT_RESOURCE_CONFLICT"));
 
-        // Config status reports STANDARDS_AND_DIVISIONS COMPLETE, SUBJECTS MISSING (real Phase 13 check!), TEACHING_ASSIGNMENTS NOT_IMPLEMENTED, ready=false!
+        // Config status reports STANDARDS_AND_DIVISIONS COMPLETE, SUBJECTS MISSING (real Phase 13 check!), TEACHING_ASSIGNMENTS MISSING (real Phase 14 check!), ready=false!
         mockMvc.perform(get("/api/v1/school/config-status").cookie(a.jsession()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.readyForGeneration").value(false))
                 .andExpect(jsonPath("$.items[?(@.category=='STANDARDS_AND_DIVISIONS')].status").value("COMPLETE"))
                 .andExpect(jsonPath("$.items[?(@.category=='SUBJECTS')].status").value("MISSING"))
-                .andExpect(jsonPath("$.items[?(@.category=='TEACHING_ASSIGNMENTS')].status").value("NOT_IMPLEMENTED"));
+                .andExpect(jsonPath("$.items[?(@.category=='TEACHING_ASSIGNMENTS')].status").value("MISSING"))
+                .andExpect(jsonPath("$.items[?(@.category=='SCHEDULING_RULES')].status").value("NOT_IMPLEMENTED"));
 
         // Direct DB checks: runtime cannot DELETE standards/class_sections (42501), cross-school FK (23503), XOR (23514)
         final String fClass = firstClassId;

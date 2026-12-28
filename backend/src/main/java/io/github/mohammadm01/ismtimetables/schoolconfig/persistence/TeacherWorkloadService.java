@@ -46,6 +46,7 @@ class TeacherWorkloadService implements TeacherOperations.Workload, TeacherOpera
     private final TimeSlotRepository timeSlotRepository;
     private final TeacherSlotPreferenceRepository preferenceRepository;
     private final TeacherAvailabilityService availabilityService;
+    private final TeachingAssignmentBatchLoader batchLoader;
     private final AuditService auditService;
     private final Clock clock;
 
@@ -59,6 +60,7 @@ class TeacherWorkloadService implements TeacherOperations.Workload, TeacherOpera
             TimeSlotRepository timeSlotRepository,
             TeacherSlotPreferenceRepository preferenceRepository,
             TeacherAvailabilityService availabilityService,
+            TeachingAssignmentBatchLoader batchLoader,
             AuditService auditService,
             Clock clock
     ) {
@@ -71,6 +73,7 @@ class TeacherWorkloadService implements TeacherOperations.Workload, TeacherOpera
         this.timeSlotRepository = timeSlotRepository;
         this.preferenceRepository = preferenceRepository;
         this.availabilityService = availabilityService;
+        this.batchLoader = batchLoader;
         this.auditService = auditService;
         this.clock = clock;
     }
@@ -196,6 +199,13 @@ class TeacherWorkloadService implements TeacherOperations.Workload, TeacherOpera
         Optional<TeacherWorkloadPolicyEntity> optPolicy =
                 policyRepository.findBySchoolIdAndAcademicYearIdAndTeacherId(auth.schoolId(), yearId, teacherId);
 
+        TeachingAssignmentBatchLoader.YearContext ctx = batchLoader.load(school.getId(), yearId);
+        int assignedPeriods = ctx.coverage().teacherReconciliations().stream()
+                .filter(tr -> tr.teacherId().equals(teacherId))
+                .mapToInt(io.github.mohammadm01.ismtimetables.schoolconfig.domain.TeachingCoverageResolver.TeacherWorkloadReconciliation::assignedWeeklyPeriods)
+                .findFirst()
+                .orElse(0);
+
         if (optPolicy.isEmpty()) {
             CapacityResult calOnly = computeCapacity(
                     school.getId(), yearId, teacherId,
@@ -211,9 +221,9 @@ class TeacherWorkloadService implements TeacherOperations.Workload, TeacherOpera
                     calOnly.totalEligibleTeachingPeriods(),
                     calOnly.totalAdminBlockedPeriods(),
                     0,
-                    null,
-                    "MODULE_NOT_IMPLEMENTED",
-                    false,
+                    assignedPeriods,
+                    "ACTIVE",
+                    assignedPeriods > 0,
                     calOnly.dailyBreakdowns(),
                     List.of(new CapacityDiagnostic("WORKLOAD_POLICY_MISSING",
                             "Configure a workload policy for this teacher and academic year.", true))
@@ -226,7 +236,9 @@ class TeacherWorkloadService implements TeacherOperations.Workload, TeacherOpera
                 TeacherCapacityAssembler.toPolicyInput(p),
                 settings.isBreakResetsConsecutive()
         );
-        boolean overloaded = p.getExactWeeklyTarget() != null && p.getExactWeeklyTarget() > cap.effectiveWeeklyUpperBound();
+        boolean overloaded = assignedPeriods > cap.effectiveWeeklyUpperBound()
+                || (p.getExactWeeklyTarget() != null && (p.getExactWeeklyTarget() > cap.effectiveWeeklyUpperBound()
+                || assignedPeriods > p.getExactWeeklyTarget()));
 
         return new TeacherWorkloadSummaryResponse(
                 teacher.getId(), teacher.getDisplayName(), teacher.getTeacherCode(),
@@ -240,8 +252,8 @@ class TeacherWorkloadService implements TeacherOperations.Workload, TeacherOpera
                 cap.totalEligibleTeachingPeriods(),
                 cap.totalAdminBlockedPeriods(),
                 cap.effectiveWeeklyUpperBound(),
-                null,
-                "MODULE_NOT_IMPLEMENTED",
+                assignedPeriods,
+                "ACTIVE",
                 overloaded,
                 cap.dailyBreakdowns(),
                 cap.diagnostics()

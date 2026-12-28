@@ -341,18 +341,22 @@ class CurriculumAndEligibilityIntegrationTest {
         assertThat(putOverride(a, yA, g2, mar, null, 0, List.of())
                 .getResponse().getStatus()).isEqualTo(200);
 
-        // Update Standard V English 6 -> 7: G1=7, G2=7, G3 STAYS 5!
-        assertThat(putStdReq(a, yA, stdV, eng, "\"sr-v0\"", 7, List.of(Map.of("durationPeriods", 1, "count", 7)), null)
+        // Update Standard V English 6 -> 7 using HTTP-discovered incarnation ETag: G1=7, G2=7, G3 STAYS 5!
+        String stdEngEtag = mockMvc.perform(get("/api/v1/academic-years/" + yA + "/standards/" + stdV + "/subject-requirements/" + eng)
+                        .cookie(a.jsession())).andExpect(status().isOk()).andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+        assertThat(putStdReq(a, yA, stdV, eng, stdEngEtag, 7, List.of(Map.of("durationPeriods", 1, "count", 7)), null)
                 .getResponse().getStatus()).isEqualTo(200);
         mockMvc.perform(get("/api/v1/academic-years/" + yA + "/class-sections/" + g1 + "/curriculum").cookie(a.jsession()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalRequiredPeriods").value(14));
         mockMvc.perform(get("/api/v1/academic-years/" + yA + "/class-sections/" + g3 + "/curriculum").cookie(a.jsession()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalRequiredPeriods").value(12));
 
-        // Remove G3 override -> restores inherited 7 (total 14)!
+        // Remove G3 override using HTTP-discovered incarnation ETag -> restores inherited 7 (total 14)!
+        String g3EngEtag = mockMvc.perform(get("/api/v1/academic-years/" + yA + "/class-sections/" + g3 + "/subject-requirements/" + eng)
+                        .cookie(a.jsession())).andExpect(status().isOk()).andReturn().getResponse().getHeader(HttpHeaders.ETAG);
         mockMvc.perform(delete("/api/v1/academic-years/" + yA + "/class-sections/" + g3 + "/subject-requirements/" + eng)
                         .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
-                        .header(HttpHeaders.IF_MATCH, "\"sr-v0\""))
+                        .header(HttpHeaders.IF_MATCH, g3EngEtag))
                 .andExpect(status().isNoContent());
         mockMvc.perform(get("/api/v1/academic-years/" + yA + "/class-sections/" + g3 + "/curriculum").cookie(a.jsession()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalRequiredPeriods").value(14));
@@ -493,7 +497,9 @@ class CurriculumAndEligibilityIntegrationTest {
         assertThat(totalRem).isEqualTo(4);
 
         // Invalid scenario 1: VIII Computer (1 weekly) + mandatory double block -> 422!
-        assertThat(putStdReq(a, y, stdIds.get(3), sIds.get(7), "\"sr-v0\"", 1,
+        String viiiCompEtag = mockMvc.perform(get("/api/v1/academic-years/" + y + "/standards/" + stdIds.get(3) + "/subject-requirements/" + sIds.get(7))
+                        .cookie(a.jsession())).andExpect(status().isOk()).andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+        assertThat(putStdReq(a, y, stdIds.get(3), sIds.get(7), viiiCompEtag, 1,
                 List.of(Map.of("durationPeriods", 2, "count", 1)), null).getResponse().getStatus()).isEqualTo(422);
 
         // Invalid scenario 5: LAB (used in IX & X) has zero eligible teachers -> visible in config-status!
@@ -601,10 +607,12 @@ class CurriculumAndEligibilityIntegrationTest {
         assertThat(r3).containsExactlyInAnyOrder(200, 412);
 
         // 4. Two requests update same requirement with same ETag -> [200, 412]
+        String s1ReqEtag = mockMvc.perform(get("/api/v1/academic-years/" + y + "/standards/" + stdV + "/subject-requirements/" + s1)
+                        .cookie(a.jsession())).andExpect(status().isOk()).andReturn().getResponse().getHeader(HttpHeaders.ETAG);
         assertThat(runTwoConcurrent(
-                () -> putStdReq(a, y, stdV, s1, "\"sr-v0\"", 5, List.of(Map.of("durationPeriods", 1, "count", 5)), null)
+                () -> putStdReq(a, y, stdV, s1, s1ReqEtag, 5, List.of(Map.of("durationPeriods", 1, "count", 5)), null)
                         .getResponse().getStatus(),
-                () -> putStdReq(a, y, stdV, s1, "\"sr-v0\"", 6, List.of(Map.of("durationPeriods", 1, "count", 6)), null)
+                () -> putStdReq(a, y, stdV, s1, s1ReqEtag, 6, List.of(Map.of("durationPeriods", 1, "count", 6)), null)
                         .getResponse().getStatus()
         )).containsExactlyInAnyOrder(200, 412);
 

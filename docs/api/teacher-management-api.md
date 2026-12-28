@@ -1,10 +1,10 @@
 # Teacher & Principal Management API — iSM Timetables
 
-**Document Status:** `IMPLEMENTED` (Phase 13.1 — **`13` of `13`** operations implemented & locally verified across Phases 11, 13 & 13.1) | **Base Path:** `/api/v1` | **OpenAPI:** [openapi.yaml](openapi.yaml)
+**Document Status:** `IMPLEMENTED` (Phase 14 — **`14` of `14`** operations implemented; `workload-summary` now returns live `assignedWeeklyPeriods`, and `workload-detail` returns class-subject breakdown) | **Base Path:** `/api/v1` | **OpenAPI:** [openapi.yaml](openapi.yaml)
 
 ---
 
-## 1. Endpoint Summary (`13` Operations)
+## 1. Endpoint Summary (`14` Operations)
 
 All endpoints require authenticated active `PRINCIPAL` membership; mutations require `X-XSRF-TOKEN`.
 
@@ -20,7 +20,8 @@ All endpoints require authenticated active `PRINCIPAL` membership; mutations req
 | `PUT` | `/academic-years/{yearId}/teachers/{teacherId}/workload-policy` | `upsertTeacherWorkloadPolicy` | `IMPLEMENTED` | Yes (if changed) | Separates `maxDaily`, `maxWeekly`, `exactWeeklyTarget`, `preferredWeeklyTarget`, `minFreePerDay/Week`, `maxConsecutive` (`OQ-001`) | `FR-032`, `AC-005` |
 | `GET` | `/academic-years/{yearId}/teachers/{teacherId}/availability` | `getTeacherAvailability` | `IMPLEMENTED` | — | Closes Phase 6 `PUT`-only gap; returns sparse prefs, durable `unavailableDays`, resolved grid, composite `ETag` `"avail-r{availRev}-c{calRev}"` | `FR-033`, `AC-038` |
 | `PUT` | `/academic-years/{yearId}/teachers/{teacherId}/availability` | `replaceTeacherAvailability` | `IMPLEMENTED` | Yes (if changed) | Whole-day `UNAVAILABLE`/`ADMIN_FREE_REQUIRED` XOR slot-level prefs; bumps `availabilityRevision` & `teachers.versionLock` | `FR-033`, `AC-038` |
-| `GET` | `/academic-years/{yearId}/teachers/{teacherId}/workload-summary` | `getTeacherWorkloadSummary` | `IMPLEMENTED` | — | Pure DP daily/weekly capacity bounds + diagnostics; `assignedWeeklyPeriods: null`, `assignmentsStatus: "MODULE_NOT_IMPLEMENTED"` | `FR-032`, `FR-038` |
+| `GET` | `/academic-years/{yearId}/teachers/{teacherId}/workload-summary` | `getTeacherWorkloadSummary` | `IMPLEMENTED` | — | Pure DP daily/weekly capacity bounds + live `assignedWeeklyPeriods` (`assignmentsStatus: "ACTIVE"`) | `FR-032`, `FR-038` |
+| `GET` | `/academic-years/{yearId}/teachers/{teacherId}/workload-detail` | `getTeacherWorkloadDetail` | `IMPLEMENTED` | — | Full reconciliation + assignment breakdown by class & subject | `FR-032`, `FR-038` |
 | `GET` | `/academic-years/{yearId}/principal-profile` | `getPrincipalTeachingProfile` | `IMPLEMENTED` | — | Returns unified principal `Teacher` profile (`configured: false` until set) | `FR-012`–`FR-015` |
 | `PUT` | `/academic-years/{yearId}/principal-profile` | `upsertPrincipalTeachingProfile` | `IMPLEMENTED` | Yes (if changed) | Supports `teachingEnabled: false` (`0` periods, `BR-003`); concurrency-safe partial unique principal index | `FR-012`–`FR-015`, `AC-003`, `AC-004` |
 

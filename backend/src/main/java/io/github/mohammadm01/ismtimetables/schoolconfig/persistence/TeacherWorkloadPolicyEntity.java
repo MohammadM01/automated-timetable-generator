@@ -84,6 +84,7 @@ public class TeacherWorkloadPolicyEntity {
         this.academicYearId = academicYearId;
         this.teacherId = teacherId;
         this.createdAt = now;
+        this.updatedAt = now;
         applyValues(teachingEnabled, maxDailyPeriods, maxWeeklyPeriods, exactWeeklyTarget,
                 preferredWeeklyTarget, minFreePeriodsPerDay, minFreePeriodsPerWeek, maxConsecutivePeriods, now);
     }

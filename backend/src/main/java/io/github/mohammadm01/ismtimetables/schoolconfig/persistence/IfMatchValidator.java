@@ -1,6 +1,7 @@
 package io.github.mohammadm01.ismtimetables.schoolconfig.persistence;
 
 import io.github.mohammadm01.ismtimetables.shared.error.ApiException;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
 
 /**
@@ -57,8 +58,21 @@ final class IfMatchValidator {
         return "\"subj-v" + versionLock + "\"";
     }
 
-    static String requirementEtag(long versionLock) {
-        return "\"sr-v" + versionLock + "\"";
+    /**
+     * Incarnation-scoped ETag for subject requirements (STANDARD &amp; CLASS_OVERRIDE).
+     * Binding the entity UUID prevents a stale ETag from a deleted override incarnation
+     * from ever matching a newly recreated override starting at version_lock 0.
+     */
+    static String requirementEtag(UUID id, long versionLock) {
+        return "\"sr-" + id + "-v" + versionLock + "\"";
+    }
+
+    /**
+     * Incarnation-scoped ETag for teaching assignments.
+     * Prevents deleted-and-recreated assignments from colliding on version_lock 0.
+     */
+    static String assignmentEtag(UUID id, long versionLock) {
+        return "\"ta-" + id + "-v" + versionLock + "\"";
     }
 
     static String eligibilityEtag(long eligibilityRevision) {

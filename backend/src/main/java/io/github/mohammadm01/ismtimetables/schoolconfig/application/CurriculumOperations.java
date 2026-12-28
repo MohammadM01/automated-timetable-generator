@@ -56,6 +56,20 @@ public interface CurriculumOperations {
                 UUID classSectionId
         );
 
+        VersionedResult<EffectiveSubjectRequirementResponse> getStandardRequirement(
+                AuthorizedSchool auth,
+                UUID yearId,
+                UUID standardId,
+                UUID subjectId
+        );
+
+        VersionedResult<EffectiveSubjectRequirementResponse> getDivisionOverride(
+                AuthorizedSchool auth,
+                UUID yearId,
+                UUID classSectionId,
+                UUID subjectId
+        );
+
         VersionedResult<EffectiveSubjectRequirementResponse> upsertStandardRequirement(
                 AuthorizedSchool auth,
                 UUID yearId,

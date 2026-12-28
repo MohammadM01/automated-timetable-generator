@@ -323,16 +323,18 @@ class Phase13HardeningIntegrationTest {
         assertThat(getSchoolRevision(a.schoolId())).isEqualTo(revB0 + 1);
         assertThat(countAudits(a.schoolId())).isEqualTo(audB0 + 1);
 
-        // CASE C: Concurrent updates with identical starting ETag ("sr-v0") -> [200, 412], winner persisted!
+        // CASE C: Concurrent updates with identical starting ETag -> [200, 412], winner persisted!
+        String engEtag0 = mockMvc.perform(get(engUrl).cookie(a.jsession()))
+                .andExpect(status().isOk()).andReturn().getResponse().getHeader(HttpHeaders.ETAG);
         long revC0 = getSchoolRevision(a.schoolId());
         long audC0 = countAudits(a.schoolId());
         List<Integer> resC = runTwoConcurrent(
                 () -> mockMvc.perform(put(engUrl).cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
-                                .header(HttpHeaders.IF_MATCH, "\"sr-v0\"")
+                                .header(HttpHeaders.IF_MATCH, engEtag0)
                                 .contentType(MediaType.APPLICATION_JSON).content(singleReqBody(7, null)))
                         .andReturn().getResponse().getStatus(),
                 () -> mockMvc.perform(put(engUrl).cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
-                                .header(HttpHeaders.IF_MATCH, "\"sr-v0\"")
+                                .header(HttpHeaders.IF_MATCH, engEtag0)
                                 .contentType(MediaType.APPLICATION_JSON).content(singleReqBody(9, null)))
                         .andReturn().getResponse().getStatus()
         );
@@ -373,18 +375,18 @@ class Phase13HardeningIntegrationTest {
         String stdV = createStd(a, y, "V", "V", 1);
         List<String> cls = bulkClasses(a, y, stdV, 2);
         String eng = createSubject(a, "ENG", "English");
-        mockMvc.perform(put("/api/v1/academic-years/" + y + "/standards/" + stdV + "/subject-requirements/" + eng)
+        String std3AEtag = mockMvc.perform(put("/api/v1/academic-years/" + y + "/standards/" + stdV + "/subject-requirements/" + eng)
                         .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
                         .header(HttpHeaders.IF_NONE_MATCH, "*")
                         .contentType(MediaType.APPLICATION_JSON).content(singleReqBody(6, null)))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk()).andReturn().getResponse().getHeader(HttpHeaders.ETAG);
 
         long rev0 = getSchoolRevision(a.schoolId());
         long aud0 = countAudits(a.schoolId());
         List<Integer> res = runTwoConcurrent(
                 () -> mockMvc.perform(put("/api/v1/academic-years/" + y + "/standards/" + stdV + "/subject-requirements/" + eng)
                                 .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
-                                .header(HttpHeaders.IF_MATCH, "\"sr-v0\"")
+                                .header(HttpHeaders.IF_MATCH, std3AEtag)
                                 .contentType(MediaType.APPLICATION_JSON).content(singleReqBody(7, null)))
                         .andReturn().getResponse().getStatus(),
                 () -> mockMvc.perform(put("/api/v1/academic-years/" + y + "/class-sections/" + cls.get(0) + "/subject-requirements/" + eng)
@@ -412,17 +414,17 @@ class Phase13HardeningIntegrationTest {
         String stdV = createStd(a, y, "V", "V", 1);
         List<String> cls = bulkClasses(a, y, stdV, 2);
         String eng = createSubject(a, "ENG", "English");
-        mockMvc.perform(put("/api/v1/academic-years/" + y + "/standards/" + stdV + "/subject-requirements/" + eng)
+        String std3BEtag = mockMvc.perform(put("/api/v1/academic-years/" + y + "/standards/" + stdV + "/subject-requirements/" + eng)
                         .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
                         .header(HttpHeaders.IF_NONE_MATCH, "*")
                         .contentType(MediaType.APPLICATION_JSON).content(singleReqBody(6, null)))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk()).andReturn().getResponse().getHeader(HttpHeaders.ETAG);
 
         long rev0 = getSchoolRevision(a.schoolId());
         List<Integer> res = runTwoConcurrent(
                 () -> mockMvc.perform(delete("/api/v1/academic-years/" + y + "/standards/" + stdV + "/subject-requirements/" + eng)
                                 .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
-                                .header(HttpHeaders.IF_MATCH, "\"sr-v0\""))
+                                .header(HttpHeaders.IF_MATCH, std3BEtag))
                         .andReturn().getResponse().getStatus(),
                 () -> mockMvc.perform(put("/api/v1/academic-years/" + y + "/class-sections/" + cls.get(0) + "/subject-requirements/" + eng)
                                 .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
@@ -485,11 +487,11 @@ class Phase13HardeningIntegrationTest {
         String stdV = createStd(a, y, "V", "V", 1);
         String g1 = bulkClasses(a, y, stdV, 1).get(0);
         String eng = createSubject(a, "ENG", "English");
-        mockMvc.perform(put("/api/v1/academic-years/" + y + "/standards/" + stdV + "/subject-requirements/" + eng)
+        String std3DEtag = mockMvc.perform(put("/api/v1/academic-years/" + y + "/standards/" + stdV + "/subject-requirements/" + eng)
                         .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
                         .header(HttpHeaders.IF_NONE_MATCH, "*")
                         .contentType(MediaType.APPLICATION_JSON).content(singleReqBody(49, null)))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk()).andReturn().getResponse().getHeader(HttpHeaders.ETAG);
 
         // Reduce capacity 50 -> 45 (block Friday 5 periods) while updating curriculum 49 -> 48!
         List<Integer> res = runTwoConcurrent(
@@ -501,7 +503,7 @@ class Phase13HardeningIntegrationTest {
                         .andReturn().getResponse().getStatus(),
                 () -> mockMvc.perform(put("/api/v1/academic-years/" + y + "/standards/" + stdV + "/subject-requirements/" + eng)
                                 .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
-                                .header(HttpHeaders.IF_MATCH, "\"sr-v0\"")
+                                .header(HttpHeaders.IF_MATCH, std3DEtag)
                                 .contentType(MediaType.APPLICATION_JSON).content(singleReqBody(48, null)))
                         .andReturn().getResponse().getStatus()
         );
@@ -553,20 +555,13 @@ class Phase13HardeningIntegrationTest {
                         .header(HttpHeaders.IF_MATCH, "\"year-v1\"")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"ARCHIVED\"}"))
                 .andExpect(status().isOk());
-        // Activate y1 AFTER archiving yArch (activating yArch first would auto-archive y1!)
-        // Read current version_lock because save50PeriodCalendar advanced y1.version_lock.
-        long y1VersionLock;
-        try (Connection conn = dataSource.getConnection();
-             PreparedStatement ps = conn.prepareStatement("SELECT version_lock FROM ism_app.academic_years WHERE id = ?")) {
-            ps.setObject(1, UUID.fromString(y1));
-            try (ResultSet rs = ps.executeQuery()) {
-                assertThat(rs.next()).isTrue();
-                y1VersionLock = rs.getLong(1);
-            }
-        }
+        // Activate y1 AFTER archiving yArch using HTTP GET /academic-years/{y1} ETag (no direct DB access!)
+        String y1Etag = mockMvc.perform(get("/api/v1/academic-years/" + y1).cookie(a.jsession()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getHeader(HttpHeaders.ETAG);
         mockMvc.perform(patch("/api/v1/academic-years/" + y1)
                         .cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
-                        .header(HttpHeaders.IF_MATCH, "\"year-v" + y1VersionLock + "\"")
+                        .header(HttpHeaders.IF_MATCH, y1Etag)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"ACTIVE\"}"))
                 .andExpect(status().isOk());
         // Cannot accidentally remove archived-year eligibility via whole-collection replace!
@@ -612,23 +607,31 @@ class Phase13HardeningIntegrationTest {
 
         // DELETE Standard V English: missing If-Match -> 428, stale -> 412, cross-school -> 404, valid -> 204
         String delVUrl = "/api/v1/academic-years/" + y1 + "/standards/" + stdV + "/subject-requirements/" + eng;
+        String stdVEngEtag0 = mockMvc.perform(get(delVUrl).cookie(a.jsession()))
+                .andExpect(status().isOk()).andReturn().getResponse().getHeader(HttpHeaders.ETAG);
         mockMvc.perform(delete(delVUrl).cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken()))
                 .andExpect(status().isPreconditionRequired());
         mockMvc.perform(delete(delVUrl).cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
-                        .header(HttpHeaders.IF_MATCH, "\"sr-v9\""))
+                        .header(HttpHeaders.IF_MATCH, "\"sr-stale-v9\""))
                 .andExpect(status().isPreconditionFailed());
         mockMvc.perform(delete(delVUrl).cookie(b.jsession(), b.xsrf()).header("X-XSRF-TOKEN", b.csrfToken())
-                        .header(HttpHeaders.IF_MATCH, "\"sr-v0\""))
+                        .header(HttpHeaders.IF_MATCH, stdVEngEtag0))
                 .andExpect(status().isNotFound());
         mockMvc.perform(delete(delVUrl).cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
-                        .header(HttpHeaders.IF_MATCH, "\"sr-v0\""))
+                        .header(HttpHeaders.IF_MATCH, stdVEngEtag0))
                 .andExpect(status().isNoContent());
+
+        // Discover inactive requirement ETag purely via HTTP GET!
+        String stdVEngInactiveEtag = mockMvc.perform(get(delVUrl).cookie(a.jsession()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.active").value(false))
+                .andReturn().getResponse().getHeader(HttpHeaders.ETAG);
 
         // Repeated DELETE is idempotent no-op (zero rev/audit bump!)
         long revAfterDel = getSchoolRevision(a.schoolId());
         long audAfterDel = countAudits(a.schoolId());
         mockMvc.perform(delete(delVUrl).cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
-                        .header(HttpHeaders.IF_MATCH, "\"sr-v1\""))
+                        .header(HttpHeaders.IF_MATCH, stdVEngInactiveEtag))
                 .andExpect(status().isNoContent());
         assertThat(getSchoolRevision(a.schoolId())).isEqualTo(revAfterDel);
         assertThat(countAudits(a.schoolId())).isEqualTo(audAfterDel);
@@ -639,9 +642,9 @@ class Phase13HardeningIntegrationTest {
         mockMvc.perform(get("/api/v1/academic-years/" + y1 + "/subject-requirements?standardId=" + stdVI).cookie(a.jsession()))
                 .andExpect(jsonPath("$.items[0].weeklyPeriods").value(6));
 
-        // Restore Standard V English via PUT active=true with fresh ETag ("sr-v1")!
+        // Restore Standard V English via PUT active=true with HTTP-discovered ETag!
         mockMvc.perform(put(delVUrl).cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
-                        .header(HttpHeaders.IF_MATCH, "\"sr-v1\"")
+                        .header(HttpHeaders.IF_MATCH, stdVEngInactiveEtag)
                         .contentType(MediaType.APPLICATION_JSON).content(singleReqBody(6, true)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.active").value(true));
@@ -651,12 +654,12 @@ class Phase13HardeningIntegrationTest {
         // Subject with only inactive requirement can be deactivated & reactivated preserving UUID!
         String solo = createSubject(a, "SOLO", "Solo Subject");
         String soloUrl = "/api/v1/academic-years/" + y1 + "/standards/" + stdV + "/subject-requirements/" + solo;
-        mockMvc.perform(put(soloUrl).cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
+        String soloEtag = mockMvc.perform(put(soloUrl).cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
                         .header(HttpHeaders.IF_NONE_MATCH, "*")
                         .contentType(MediaType.APPLICATION_JSON).content(singleReqBody(2, null)))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk()).andReturn().getResponse().getHeader(HttpHeaders.ETAG);
         mockMvc.perform(delete(soloUrl).cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
-                        .header(HttpHeaders.IF_MATCH, "\"sr-v0\""))
+                        .header(HttpHeaders.IF_MATCH, soloEtag))
                 .andExpect(status().isNoContent());
         mockMvc.perform(patch("/api/v1/subjects/" + solo).cookie(a.jsession(), a.xsrf()).header("X-XSRF-TOKEN", a.csrfToken())
                         .header(HttpHeaders.IF_MATCH, "\"subj-v0\"")

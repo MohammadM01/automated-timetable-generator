@@ -438,13 +438,13 @@ class TeacherManagementIntegrationTest {
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.errorCode").value("WORKLOAD_LIMIT_EXCEEDED"));
 
-        // Summary returns explicit MODULE_NOT_IMPLEMENTED for assignedWeeklyPeriods
+        // Summary returns live Phase 14 assignedWeeklyPeriods = 0 (assignmentsStatus = ACTIVE)
         mockMvc.perform(get("/api/v1/academic-years/" + yearA + "/teachers/" + teacherA + "/workload-summary")
                         .cookie(a.jsession()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.effectiveWeeklyUpperBound").value(28))
-                .andExpect(jsonPath("$.assignmentsStatus").value("MODULE_NOT_IMPLEMENTED"))
-                .andExpect(jsonPath("$.assignedWeeklyPeriods").doesNotExist());
+                .andExpect(jsonPath("$.assignmentsStatus").value("ACTIVE"))
+                .andExpect(jsonPath("$.assignedWeeklyPeriods").value(0));
 
         // Calendar dependency protection: changing Monday P1 (referenced!) to RECESS rejected with 409!
         List<Map<String, Object>> badDays = new ArrayList<>();

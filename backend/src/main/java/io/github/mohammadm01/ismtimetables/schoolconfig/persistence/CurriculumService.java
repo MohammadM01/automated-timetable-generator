@@ -222,6 +222,60 @@ class CurriculumService implements CurriculumOperations.Requirements {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public VersionedResult<EffectiveSubjectRequirementResponse> getStandardRequirement(
+            AuthorizedSchool auth,
+            UUID yearId,
+            UUID standardId,
+            UUID subjectId
+    ) {
+        SchoolEntity school = schoolRepository.findById(auth.schoolId()).orElseThrow(CurriculumService::notFound);
+        yearRepository.findBySchoolIdAndId(auth.schoolId(), yearId).orElseThrow(CurriculumService::notFound);
+        standardRepository.findBySchoolIdAndAcademicYearIdAndId(auth.schoolId(), yearId, standardId)
+                .orElseThrow(CurriculumService::notFound);
+        SubjectEntity subject = subjectRepository.findBySchoolIdAndId(auth.schoolId(), subjectId)
+                .orElseThrow(CurriculumService::notFound);
+        SubjectRequirementEntity entity = requirementRepository
+                .findBySchoolIdAndAcademicYearIdAndScopeTypeAndStandardIdAndSubjectId(
+                        auth.schoolId(), yearId, RequirementScope.STANDARD, standardId, subjectId)
+                .orElseThrow(CurriculumService::notFound);
+        return new VersionedResult<>(
+                toEntityResponse(entity, toSubjectInfo(subject), false, null, school.getSchedulingConfigRevision()),
+                IfMatchValidator.requirementEtag(entity.getId(), entity.getVersionLock())
+        );
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public VersionedResult<EffectiveSubjectRequirementResponse> getDivisionOverride(
+            AuthorizedSchool auth,
+            UUID yearId,
+            UUID classSectionId,
+            UUID subjectId
+    ) {
+        SchoolEntity school = schoolRepository.findById(auth.schoolId()).orElseThrow(CurriculumService::notFound);
+        yearRepository.findBySchoolIdAndId(auth.schoolId(), yearId).orElseThrow(CurriculumService::notFound);
+        ClassSectionEntity section = classSectionRepository.findBySchoolIdAndAcademicYearIdAndId(
+                        auth.schoolId(), yearId, classSectionId)
+                .orElseThrow(CurriculumService::notFound);
+        SubjectEntity subject = subjectRepository.findBySchoolIdAndId(auth.schoolId(), subjectId)
+                .orElseThrow(CurriculumService::notFound);
+        SubjectRequirementEntity override = requirementRepository
+                .findBySchoolIdAndAcademicYearIdAndScopeTypeAndClassSectionIdAndSubjectId(
+                        auth.schoolId(), yearId, RequirementScope.CLASS_OVERRIDE, classSectionId, subjectId)
+                .orElseThrow(CurriculumService::notFound);
+        Optional<SubjectRequirementEntity> baseOpt = requirementRepository
+                .findBySchoolIdAndAcademicYearIdAndScopeTypeAndStandardIdAndSubjectId(
+                        auth.schoolId(), yearId, RequirementScope.STANDARD, section.getStandardId(), subjectId);
+        return new VersionedResult<>(
+                toEntityResponse(override, toSubjectInfo(subject), false,
+                        baseOpt.map(SubjectRequirementEntity::getId).orElse(null),
+                        school.getSchedulingConfigRevision()),
+                IfMatchValidator.requirementEtag(override.getId(), override.getVersionLock())
+        );
+    }
+
+    @Override
     @Transactional
     public VersionedResult<EffectiveSubjectRequirementResponse> upsertStandardRequirement(
             AuthorizedSchool auth,
@@ -261,7 +315,7 @@ class CurriculumService implements CurriculumOperations.Requirements {
         IfMatchValidator.requireCreateOrMatch(
                 ifMatch,
                 ifNoneMatch,
-                existingOpt.map(e -> IfMatchValidator.requirementEtag(e.getVersionLock()))
+                existingOpt.map(e -> IfMatchValidator.requirementEtag(e.getId(), e.getVersionLock()))
         );
 
         if (existingOpt.isEmpty() && !targetActive) {
@@ -334,7 +388,7 @@ class CurriculumService implements CurriculumOperations.Requirements {
         SubjectInfo sInfo = toSubjectInfo(subject);
         return new VersionedResult<>(
                 toEntityResponse(entity, sInfo, false, null, school.getSchedulingConfigRevision()),
-                IfMatchValidator.requirementEtag(entity.getVersionLock())
+                IfMatchValidator.requirementEtag(entity.getId(), entity.getVersionLock())
         );
     }
 
@@ -365,7 +419,7 @@ class CurriculumService implements CurriculumOperations.Requirements {
                                 auth.schoolId(), yearId, RequirementScope.STANDARD, standardId, subjectId)
                         .orElseThrow(CurriculumService::notFound);
 
-        IfMatchValidator.requireMatches(ifMatch, IfMatchValidator.requirementEtag(existing.getVersionLock()));
+        IfMatchValidator.requireMatches(ifMatch, IfMatchValidator.requirementEtag(existing.getId(), existing.getVersionLock()));
 
         // Idempotent no-op if already deactivated (preserves revisions & audit count!)
         if (!existing.isActive()) {
@@ -453,7 +507,7 @@ class CurriculumService implements CurriculumOperations.Requirements {
         IfMatchValidator.requireCreateOrMatch(
                 ifMatch,
                 ifNoneMatch,
-                existingOpt.map(e -> IfMatchValidator.requirementEtag(e.getVersionLock()))
+                existingOpt.map(e -> IfMatchValidator.requirementEtag(e.getId(), e.getVersionLock()))
         );
 
         if (existingOpt.isEmpty() && !targetActive) {
@@ -528,7 +582,7 @@ class CurriculumService implements CurriculumOperations.Requirements {
                 toEntityResponse(entity, toSubjectInfo(subject), false,
                         baseOpt.map(SubjectRequirementEntity::getId).orElse(null),
                         school.getSchedulingConfigRevision()),
-                IfMatchValidator.requirementEtag(entity.getVersionLock())
+                IfMatchValidator.requirementEtag(entity.getId(), entity.getVersionLock())
         );
     }
 
@@ -564,7 +618,7 @@ class CurriculumService implements CurriculumOperations.Requirements {
                                 auth.schoolId(), yearId, RequirementScope.CLASS_OVERRIDE, classSectionId, subjectId)
                         .orElseThrow(CurriculumService::notFound);
 
-        IfMatchValidator.requireMatches(ifMatch, IfMatchValidator.requirementEtag(override.getVersionLock()));
+        IfMatchValidator.requireMatches(ifMatch, IfMatchValidator.requirementEtag(override.getId(), override.getVersionLock()));
 
         Instant now = Instant.now(clock);
         UUID deletedId = override.getId();

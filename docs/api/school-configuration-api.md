@@ -1,10 +1,10 @@
 # School Configuration & Calendar API — iSM Timetables
 
-**Document Status:** `PARTIALLY IMPLEMENTED` (Phase 10 — **`11` of `12`** operations implemented & locally verified; **`PUT /school/logo`** deferred!) | **Base Path:** `/api/v1` | **OpenAPI:** [openapi.yaml](openapi.yaml)
+**Document Status:** `PARTIALLY IMPLEMENTED` (Phase 14 — **`12` of `13`** operations implemented & locally verified; **`PUT /school/logo`** deferred!) | **Base Path:** `/api/v1` | **OpenAPI:** [openapi.yaml](openapi.yaml)
 
 ---
 
-## 1. Endpoint Summary (`12` Operations)
+## 1. Endpoint Summary (`13` Operations)
 
 All endpoints require authenticated active `PRINCIPAL` membership; mutations require `X-XSRF-TOKEN`.
 
@@ -17,6 +17,7 @@ All endpoints require authenticated active `PRINCIPAL` membership; mutations req
 | `PUT` | `/school/settings` | `updateSchoolSettings` | **Yes** | `SchoolService` | `school_settings`, `schools` | `FR-016`, `BR-018` |
 | `GET` | `/school/config-status` | `getConfigCompleteness` | — | `PreGenerationValidator` (checklist) | read-only config | `FR-040`, `FR-041` |
 | `GET` | `/academic-years` | `listAcademicYears` | — | `CalendarService` | `academic_years`, `academic_terms` | `FR-006` |
+| `GET` | `/academic-years/{yearId}` | `getAcademicYear` | — | `CalendarService` | `academic_years`, `academic_terms` (`ETag: "year-v{n}"`) | `FR-006` |
 | `POST` | `/academic-years` | `createAcademicYear` | **No** *(new draft)* | `CalendarService` | `academic_years` | `FR-006`, `AC-036` |
 | `PATCH` | `/academic-years/{yearId}` | `updateAcademicYear` | Yes if active flipped | `CalendarService` | `academic_years` | `FR-006`, `AC-036` |
 | `POST` | `/academic-years/{yearId}/terms` | `createAcademicTerm` | No | `CalendarService` | `academic_terms` | `FR-006` |

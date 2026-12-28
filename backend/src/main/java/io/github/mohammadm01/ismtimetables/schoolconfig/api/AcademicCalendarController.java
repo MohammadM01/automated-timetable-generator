@@ -54,6 +54,16 @@ public class AcademicCalendarController {
                 .body(new AcademicYearListResponse(calendarOperations.listAcademicYears(school)));
     }
 
+    @GetMapping("/{yearId}")
+    public ResponseEntity<AcademicYearResponse> getYear(@PathVariable UUID yearId) {
+        AuthorizedSchool school = tenantPrincipalPort.requireActivePrincipal();
+        VersionedResult<AcademicYearResponse> result = calendarOperations.getAcademicYear(school, yearId);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .eTag(result.etag())
+                .body(result.body());
+    }
+
     @PostMapping
     public ResponseEntity<AcademicYearResponse> createYear(@Valid @RequestBody CreateAcademicYearRequest body) {
         AuthorizedSchool school = tenantPrincipalPort.requireActivePrincipal();

@@ -18,6 +18,8 @@ interface TeacherRepository extends JpaRepository<TeacherEntity, UUID>, JpaSpeci
 
     List<TeacherEntity> findBySchoolIdAndActiveTrueOrderByDisplayNameAscIdAsc(UUID schoolId);
 
+    List<TeacherEntity> findBySchoolIdOrderByDisplayNameAscIdAsc(UUID schoolId);
+
     @Query("SELECT COUNT(t) FROM TeacherEntity t WHERE t.schoolId = :schoolId AND t.active = true")
     long countActiveBySchoolId(@Param("schoolId") UUID schoolId);
 

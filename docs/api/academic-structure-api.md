@@ -1,10 +1,10 @@
 # Academic Structure & Subject Requirements API — iSM Timetables
 
-**Document Status:** `IMPLEMENTED` (Phase 13.1 — **`23` of `23`** operations implemented & locally verified across Phases 12–13.1; `subject_slot_preferences` and triple blocks `FR-027` remain deferred) | **Base Path:** `/api/v1` | **OpenAPI:** [openapi.yaml](openapi.yaml)
+**Document Status:** `IMPLEMENTED` (Phase 14 — **`25` of `25`** operations implemented; incarnation-scoped ETags `"sr-{id}-v{versionLock}"` prevent stale ETag reuse after override delete/recreate) | **Base Path:** `/api/v1` | **OpenAPI:** [openapi.yaml](openapi.yaml)
 
 ---
 
-## 1. Endpoint Summary (`23` Operations)
+## 1. Endpoint Summary (`25` Operations)
 
 All endpoints require authenticated active `PRINCIPAL` membership; mutations require `X-XSRF-TOKEN`.
 
@@ -29,8 +29,10 @@ All endpoints require authenticated active `PRINCIPAL` membership; mutations req
 | `PATCH` | `/subjects/{subjectId}` | `updateSubject` | `IMPLEMENTED` | `If-Match` required (`428`/`412`); blocks deactivation w/ active reqs (`409`) | `FR-023`, `FR-024` |
 | `GET` | `/academic-years/{yearId}/subject-requirements` | `listEffectiveSubjectRequirements` | `IMPLEMENTED` | Returns `source` (`STANDARD` / `CLASS_OVERRIDE`), `inherited`, `singlePeriods`/`doubleBlocks`, `blocks` | `FR-020`, `FR-021`, `BR-023` |
 | `GET` | `/academic-years/{yearId}/class-sections/{classSectionId}/curriculum` | `getClassCurriculum` | `IMPLEMENTED` | Resolved class curriculum + capacity diagnostics + composite `ETag: "eff-curr-s...-c...-cal...-av..."` | `FR-020`, `FR-021`, `BR-005`, `BR-023` |
+| `GET` | `/academic-years/{yearId}/standards/{standardId}/subject-requirements/{subjectId}` | `getStandardSubjectRequirement` | `IMPLEMENTED` | Returns active or inactive standard row + incarnation-scoped `ETag: "sr-{id}-v{versionLock}"` | `FR-020` |
 | `PUT` | `/academic-years/{yearId}/standards/{standardId}/subject-requirements/{subjectId}` | `upsertStandardSubjectRequirement` | `IMPLEMENTED` | Create (`If-None-Match: *`) or update (`If-Match`); `428` missing both, `400` both/invalid, `412` conflict/stale; leaves overrides untouched | `FR-020`, `FR-025`, `FR-026` |
 | `DELETE` | `/academic-years/{yearId}/standards/{standardId}/subject-requirements/{subjectId}` | `deactivateStandardSubjectRequirement` | `IMPLEMENTED` | `If-Match` required (`428`/`412`); soft-deactivates (`is_active=false`, idempotent `204` no-op); preserves standalone overrides, other standards & subject catalogue | `FR-020`, `BR-023` |
+| `GET` | `/academic-years/{yearId}/class-sections/{classSectionId}/subject-requirements/{subjectId}` | `getDivisionSubjectOverride` | `IMPLEMENTED` | Returns division override row + incarnation-scoped `ETag: "sr-{id}-v{versionLock}"` | `FR-021` |
 | `PUT` | `/academic-years/{yearId}/class-sections/{classSectionId}/subject-requirements/{subjectId}` | `upsertDivisionSubjectOverride` | `IMPLEMENTED` | Create (`If-None-Match: *`) or replace (`If-Match`) **complete** `CLASS_OVERRIDE` row (`weeklyPeriods=0` allowed opt-out!) | `FR-021`, `BR-023`, `EC-007` |
 | `DELETE` | `/academic-years/{yearId}/class-sections/{classSectionId}/subject-requirements/{subjectId}` | `deleteDivisionSubjectOverride` | `IMPLEMENTED` | `If-Match` required (`428`/`412`); deletes override & **explicitly restores** Standard inheritance (`204`) | `FR-021`, `AC-033`, `BR-023` |
 

@@ -56,6 +56,7 @@ class SchoolConfigService implements SchoolConfigOperations {
     private final SubjectRepository subjectRepository;
     private final SubjectRequirementRepository subjectRequirementRepository;
     private final TeacherSubjectEligibilityRepository eligibilityRepository;
+    private final TeachingAssignmentRepository assignmentRepository;
     private final AuditService auditService;
     private final Clock clock;
 
@@ -74,6 +75,7 @@ class SchoolConfigService implements SchoolConfigOperations {
             SubjectRepository subjectRepository,
             SubjectRequirementRepository subjectRequirementRepository,
             TeacherSubjectEligibilityRepository eligibilityRepository,
+            TeachingAssignmentRepository assignmentRepository,
             AuditService auditService,
             Clock clock
     ) {
@@ -91,6 +93,7 @@ class SchoolConfigService implements SchoolConfigOperations {
         this.subjectRepository = subjectRepository;
         this.subjectRequirementRepository = subjectRequirementRepository;
         this.eligibilityRepository = eligibilityRepository;
+        this.assignmentRepository = assignmentRepository;
         this.auditService = auditService;
         this.clock = clock;
     }
@@ -246,6 +249,7 @@ class SchoolConfigService implements SchoolConfigOperations {
         List<StandardEntity> activeStandards = List.of();
         List<ClassSectionEntity> allSections = List.of();
         List<ClassSectionEntity> activeSections = List.of();
+        List<ClassSlotUnavailabilityEntity> allClassUnavails = List.of();
         Map<UUID, List<ClassSlotUnavailabilityEntity>> unavailByClass = Map.of();
 
         if (targetYear.isPresent()) {
@@ -259,8 +263,8 @@ class SchoolConfigService implements SchoolConfigOperations {
             if (hasCalendar) {
                 calSlots = timeSlotRepository.findBySchoolIdAndAcademicYearIdOrderByWorkingDayLayoutIdAscSequenceNoAsc(
                         auth.schoolId(), yId);
-                unavailByClass = classUnavailabilityRepository.findBySchoolIdAndAcademicYearId(auth.schoolId(), yId)
-                        .stream()
+                allClassUnavails = classUnavailabilityRepository.findBySchoolIdAndAcademicYearId(auth.schoolId(), yId);
+                unavailByClass = allClassUnavails.stream()
                         .collect(java.util.stream.Collectors.groupingBy(
                                 ClassSlotUnavailabilityEntity::getClassSectionId));
             }
@@ -302,8 +306,9 @@ class SchoolConfigService implements SchoolConfigOperations {
         // Evaluate implemented Phase 11 teacher & principal readiness (reusing hoisted policy map!)
         SchoolSettingsEntity settings = settingsRepository.findById(auth.schoolId())
                 .orElseThrow(SchoolConfigService::schoolNotFound);
-        List<TeacherEntity> activeTeachers = teacherRepository.findBySchoolIdAndActiveTrueOrderByDisplayNameAscIdAsc(auth.schoolId());
-        Optional<TeacherEntity> principalTeacher = teacherRepository.findBySchoolIdAndPrincipalProfileTrue(auth.schoolId());
+        List<TeacherEntity> allTeachers = teacherRepository.findBySchoolIdOrderByDisplayNameAscIdAsc(auth.schoolId());
+        List<TeacherEntity> activeTeachers = allTeachers.stream().filter(TeacherEntity::isActive).toList();
+        Optional<TeacherEntity> principalTeacher = allTeachers.stream().filter(TeacherEntity::isPrincipalProfile).findFirst();
 
         Map<UUID, TeacherWorkloadPolicyEntity> policyByTeacher = new java.util.HashMap<>();
         for (TeacherWorkloadPolicyEntity p : yearPolicies) {
@@ -340,10 +345,10 @@ class SchoolConfigService implements SchoolConfigOperations {
             blockingIssues.add("No active teachers configured.");
         }
 
+        List<TeacherSlotPreferenceEntity> allPrefs = List.of();
         if (targetYear.isPresent() && hasCalendar && !activeTeachers.isEmpty()) {
             UUID yId = targetYear.get().getId();
-            List<TeacherSlotPreferenceEntity> allPrefs =
-                    preferenceRepository.findBySchoolIdAndAcademicYearId(auth.schoolId(), yId);
+            allPrefs = preferenceRepository.findBySchoolIdAndAcademicYearId(auth.schoolId(), yId);
             Map<UUID, List<TeacherSlotPreferenceEntity>> prefsByTeacher = allPrefs.stream()
                     .collect(java.util.stream.Collectors.groupingBy(TeacherSlotPreferenceEntity::getTeacherId));
 
@@ -550,19 +555,51 @@ class SchoolConfigService implements SchoolConfigOperations {
                 items.add(new DiagnosticItem("TEACHER_ELIGIBILITIES", "COMPLETE",
                         "Every required standard-subject has at least one eligible active teacher.", false));
             }
+            // Evaluate Phase 14 teaching assignments & workload reconciliation using already-hoisted data!
+            List<TeachingAssignmentEntity> activeAssignments =
+                    assignmentRepository.findBySchoolIdAndAcademicYearIdAndActiveTrue(auth.schoolId(), yId);
+            var ctx = TeachingAssignmentBatchLoader.buildContext(
+                    yId, settings.isBreakResetsConsecutive(), calDays, calSlots,
+                    allStandards, allSections, allClassUnavails, allSubjects, allReqs,
+                    allTeachers, yearPolicies, allPrefs, allEligs, activeAssignments
+            );
+            var cov = ctx.coverage();
+            if (cov.totalRequiredPeriods() == 0) {
+                items.add(new DiagnosticItem("TEACHING_ASSIGNMENTS", "MISSING",
+                        "Configure curriculum requirements before assigning teachers.", true));
+                missingSteps.add("TEACHING_ASSIGNMENTS");
+            } else if (cov.invalidAssignmentCount() > 0 || cov.overloadedTeacherCount() > 0) {
+                items.add(new DiagnosticItem("TEACHING_ASSIGNMENTS", "INVALID",
+                        cov.invalidAssignmentCount() + " invalid assignment(s); "
+                                + cov.overloadedTeacherCount() + " overloaded teacher(s); "
+                                + cov.totalUnassignedPeriods() + " unassigned period(s).", true));
+                blockingIssues.add("One or more teaching assignments are invalid or overload a teacher.");
+            } else if (cov.totalUnassignedPeriods() > 0) {
+                items.add(new DiagnosticItem("TEACHING_ASSIGNMENTS", "MISSING",
+                        cov.totalUnassignedPeriods() + " required period(s) remain unassigned across "
+                                + (cov.partiallyCoveredClasses() + cov.unassignedClasses()) + " class(es).", true));
+                missingSteps.add("TEACHING_ASSIGNMENTS");
+                blockingIssues.add(cov.totalUnassignedPeriods() + " required period(s) remain unassigned.");
+            } else if (cov.teachersBelowExactTargetCount() > 0) {
+                items.add(new DiagnosticItem("TEACHING_ASSIGNMENTS", "MISSING",
+                        cov.teachersBelowExactTargetCount() + " teacher(s) are below their configured exact weekly target.", true));
+                missingSteps.add("TEACHING_ASSIGNMENTS");
+                blockingIssues.add(cov.teachersBelowExactTargetCount() + " teacher(s) remain below exact target.");
+            } else {
+                items.add(new DiagnosticItem("TEACHING_ASSIGNMENTS", "COMPLETE",
+                        "All " + cov.totalRequiredPeriods() + " required period(s) are validly covered.", false));
+            }
+        } else {
+            items.add(new DiagnosticItem("TEACHING_ASSIGNMENTS", "MISSING",
+                    "Activate an academic year and configure subjects before assigning teachers.", true));
+            missingSteps.add("TEACHING_ASSIGNMENTS");
         }
 
         // Future modules — explicitly reported honestly as NOT_IMPLEMENTED (blocking generation!)
-        String[] deferredCategories = {
-                "TEACHING_ASSIGNMENTS",
-                "SCHEDULING_RULES"
-        };
-        for (String cat : deferredCategories) {
-            items.add(new DiagnosticItem(cat, "NOT_IMPLEMENTED",
-                    "This configuration module is not implemented yet.", true));
-            missingSteps.add(cat);
-        }
-        blockingIssues.add("Teaching assignments and scheduling engine modules are not implemented yet.");
+        items.add(new DiagnosticItem("SCHEDULING_RULES", "NOT_IMPLEMENTED",
+                "This configuration module is not implemented yet.", true));
+        missingSteps.add("SCHEDULING_RULES");
+        blockingIssues.add("Scheduling rules and scheduling engine modules are not implemented yet.");
 
         String nextAction;
         if (targetYear.isEmpty()) {
@@ -581,8 +618,10 @@ class SchoolConfigService implements SchoolConfigOperations {
             nextAction = "Configure standard subject requirements.";
         } else if (missingSteps.contains("TEACHER_ELIGIBILITIES")) {
             nextAction = "Assign eligible subjects to active teachers.";
+        } else if (missingSteps.contains("TEACHING_ASSIGNMENTS")) {
+            nextAction = "Complete valid teaching assignments for all required subjects.";
         } else {
-            nextAction = "Await implementation of teaching assignments and scheduling modules.";
+            nextAction = "Await implementation of scheduling rules and scheduling engine modules.";
         }
 
         return new ConfigCompletenessResponse(

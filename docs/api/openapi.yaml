@@ -480,6 +480,26 @@ paths:
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
   /academic-years/{yearId}:
+    get:
+      tags: [School Configuration]
+      operationId: getAcademicYear
+      summary: Retrieve an individual academic year with its current ETag
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+      responses:
+        "200":
+          description: Academic year details
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcademicYearResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
     patch:
       tags: [School Configuration]
       operationId: updateAcademicYear
@@ -1157,6 +1177,28 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
   /academic-years/{yearId}/standards/{standardId}/subject-requirements/{subjectId}:
+    get:
+      tags: [Academic Structure]
+      operationId: getStandardSubjectRequirement
+      summary: Retrieve a standard-level subject requirement (active or inactive) with its incarnation-scoped ETag
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/StandardId"
+        - $ref: "#/components/parameters/SubjectId"
+      responses:
+        "200":
+          description: Standard requirement details with ETag "sr-{id}-v{versionLock}"
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EffectiveSubjectRequirementResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
     put:
       tags: [Academic Structure]
       operationId: upsertStandardSubjectRequirement
@@ -1231,6 +1273,28 @@ paths:
         "412":
           $ref: "#/components/responses/PreconditionFailed"
   /academic-years/{yearId}/class-sections/{classSectionId}/subject-requirements/{subjectId}:
+    get:
+      tags: [Academic Structure]
+      operationId: getDivisionSubjectOverride
+      summary: Retrieve a division-level subject override with its incarnation-scoped ETag
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/ClassSectionId"
+        - $ref: "#/components/parameters/SubjectId"
+      responses:
+        "200":
+          description: Division override details with ETag "sr-{id}-v{versionLock}"
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EffectiveSubjectRequirementResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
     put:
       tags: [Academic Structure]
       operationId: upsertDivisionSubjectOverride
@@ -1587,6 +1651,25 @@ paths:
           $ref: "#/components/responses/PreconditionFailed"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+  /academic-years/{yearId}/teachers/{teacherId}/workload-detail:
+    get:
+      tags: [Teachers & Principal]
+      operationId: getTeacherWorkloadDetail
+      summary: Retrieve teacher workload reconciliation with assignment breakdown by class and subject
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/TeacherId"
+      responses:
+        "200":
+          description: Teacher workload reconciliation detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeacherWorkloadDetailResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /academic-years/{yearId}/teachers/{teacherId}/workload-summary:
     get:
       tags: [Teachers & Principal]
@@ -1657,10 +1740,13 @@ paths:
     get:
       tags: [Teaching Assignments & Rules]
       operationId: listTeachingAssignments
-      summary: List teaching assignments filtered by class, teacher, or subject
+      summary: List teaching assignments filtered by class, standard, teacher, or subject
       parameters:
         - $ref: "#/components/parameters/YearId"
         - name: classSectionId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: standardId
           in: query
           schema: { type: string, format: uuid }
         - name: teacherId
@@ -1671,6 +1757,9 @@ paths:
           schema: { type: string, format: uuid }
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
+        - name: sort
+          in: query
+          schema: { type: string }
       responses:
         "200":
           description: Paginated teaching assignments
@@ -1683,7 +1772,7 @@ paths:
     post:
       tags: [Teaching Assignments & Rules]
       operationId: createTeachingAssignment
-      summary: Create a teaching assignment (write-skew-safe row locking)
+      summary: Create a single-teacher V1.0 teaching assignment (write-skew-safe locking; derived weekly demand)
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -1698,6 +1787,9 @@ paths:
       responses:
         "201":
           description: Assignment created; schedulingConfigRevision bumped
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
           content:
             application/json:
               schema:
@@ -1712,11 +1804,60 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+  /academic-years/{yearId}/teaching-assignments/candidates:
+    get:
+      tags: [Teaching Assignments & Rules]
+      operationId: listEligibleTeacherCandidates
+      summary: Retrieve advisory eligible teacher candidates with workload and availability diagnostics
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - name: classSectionId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: subjectId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Advisory candidate list (revalidated transactionally on save)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EligibleTeacherCandidateListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
   /academic-years/{yearId}/teaching-assignments/{assignmentId}:
+    get:
+      tags: [Teaching Assignments & Rules]
+      operationId: getTeachingAssignment
+      summary: Retrieve a teaching assignment with its incarnation-scoped ETag
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - $ref: "#/components/parameters/AssignmentId"
+      responses:
+        "200":
+          description: Teaching assignment with ETag "ta-{id}-v{versionLock}"
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeachingAssignmentResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
     patch:
       tags: [Teaching Assignments & Rules]
       operationId: updateTeachingAssignment
-      summary: Update allocated weekly periods or assigned teacher
+      summary: Atomically reassign the teacher for a class-subject responsibility
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -1732,7 +1873,10 @@ paths:
               $ref: "#/components/schemas/UpdateTeachingAssignmentRequest"
       responses:
         "200":
-          description: Assignment updated
+          description: Assignment reassigned atomically
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
           content:
             application/json:
               schema:
@@ -1743,6 +1887,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "412":
           $ref: "#/components/responses/PreconditionFailed"
         "422":
@@ -1750,13 +1896,14 @@ paths:
     delete:
       tags: [Teaching Assignments & Rules]
       operationId: deleteTeachingAssignment
-      summary: Remove a teaching assignment (blocked if referenced by historical timetables)
+      summary: Remove a teaching assignment (If-Match required; blocked if archived year)
       security:
         - sessionCookie: []
           csrfHeader: []
       parameters:
         - $ref: "#/components/parameters/YearId"
         - $ref: "#/components/parameters/AssignmentId"
+        - $ref: "#/components/parameters/IfMatch"
       responses:
         "204":
           description: Assignment removed
@@ -1768,6 +1915,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
   /academic-years/{yearId}/teaching-assignments/coverage:
     get:
       tags: [Teaching Assignments & Rules]
@@ -3641,14 +3790,30 @@ components:
           items: { $ref: "#/components/schemas/TeacherSlotPreferenceDto" }
     TeachingAssignmentResponse:
       type: object
-      required: [id, academicYearId, classSectionId, subjectId, teacherId, allocatedWeeklyPeriods, versionLock]
+      required: [id, academicYearId, classSectionId, classDisplayName, standardId, standardName, subjectId, subjectCode, subjectName, teacherId, teacherDisplayName, derivedWeeklyPeriods, derivedDoubleBlocks, commonAvailableSlots, commonMaxDisjointDoubleBlocks, valid, issues, active, schedulingConfigRevision, versionLock]
       properties:
         id: { type: string, format: uuid }
         academicYearId: { type: string, format: uuid }
         classSectionId: { type: string, format: uuid }
+        classDisplayName: { type: string }
+        standardId: { type: string, format: uuid }
+        standardName: { type: string }
         subjectId: { type: string, format: uuid }
+        subjectCode: { type: string }
+        subjectName: { type: string }
         teacherId: { type: string, format: uuid }
-        allocatedWeeklyPeriods: { type: integer }
+        teacherDisplayName: { type: string }
+        teacherCode: { type: ["string", "null"] }
+        derivedWeeklyPeriods: { type: integer }
+        derivedDoubleBlocks: { type: integer }
+        commonAvailableSlots: { type: integer }
+        commonMaxDisjointDoubleBlocks: { type: integer }
+        valid: { type: boolean }
+        issues:
+          type: array
+          items: { type: string }
+        active: { type: boolean }
+        schedulingConfigRevision: { type: integer, format: int64 }
         versionLock: { type: integer, format: int64 }
     TeachingAssignmentPageResponse:
       type: object
@@ -3663,36 +3828,95 @@ components:
         totalPages: { type: integer }
     CreateTeachingAssignmentRequest:
       type: object
-      required: [classSectionId, subjectId, teacherId, allocatedWeeklyPeriods]
+      required: [classSectionId, subjectId, teacherId]
       properties:
         classSectionId: { type: string, format: uuid }
         subjectId: { type: string, format: uuid }
         teacherId: { type: string, format: uuid }
-        allocatedWeeklyPeriods: { type: integer, minimum: 1 }
     UpdateTeachingAssignmentRequest:
       type: object
+      required: [teacherId]
       properties:
         teacherId: { type: string, format: uuid }
-        allocatedWeeklyPeriods: { type: integer, minimum: 1 }
     AssignmentCoverageResponse:
       type: object
-      required: [academicYearId, complete, classSubjectGaps, overloadedTeachers]
+      required: [academicYearId, schedulingConfigRevision, totalRequiredPeriods, totalValidAssignedPeriods, totalUnassignedPeriods, totalInvalidAssignmentPeriods, invalidAssignmentCount, fullyCoveredClasses, partiallyCoveredClasses, unassignedClasses, overloadedTeacherCount, teachersBelowExactTargetCount, coverageComplete, feasibilityNotice, classes, unassignedRequirements, teachers, invalidAssignments]
       properties:
         academicYearId: { type: string, format: uuid }
-        complete: { type: boolean }
-        classSubjectGaps:
+        schedulingConfigRevision: { type: integer, format: int64 }
+        totalRequiredPeriods: { type: integer }
+        totalValidAssignedPeriods: { type: integer }
+        totalUnassignedPeriods: { type: integer }
+        totalInvalidAssignmentPeriods: { type: integer }
+        invalidAssignmentCount: { type: integer }
+        fullyCoveredClasses: { type: integer }
+        partiallyCoveredClasses: { type: integer }
+        unassignedClasses: { type: integer }
+        overloadedTeacherCount: { type: integer }
+        teachersBelowExactTargetCount: { type: integer }
+        coverageComplete: { type: boolean }
+        feasibilityNotice: { type: string }
+        classes:
           type: array
-          items:
-            type: object
-            required: [classSectionId, subjectId, requiredPeriods, assignedPeriods]
-            properties:
-              classSectionId: { type: string, format: uuid }
-              subjectId: { type: string, format: uuid }
-              requiredPeriods: { type: integer }
-              assignedPeriods: { type: integer }
-        overloadedTeachers:
+          items: { type: object }
+        unassignedRequirements:
           type: array
-          items: { $ref: "#/components/schemas/TeacherWorkloadSummaryResponse" }
+          items: { type: object }
+        teachers:
+          type: array
+          items: { type: object }
+        invalidAssignments:
+          type: array
+          items: { $ref: "#/components/schemas/TeachingAssignmentResponse" }
+    EligibleTeacherCandidateListResponse:
+      type: object
+      required: [academicYearId, classSectionId, classDisplayName, standardId, subjectId, subjectCode, subjectName, requiredWeeklyPeriods, requiredDoubleBlocks, advisoryOnly, candidates]
+      properties:
+        academicYearId: { type: string, format: uuid }
+        classSectionId: { type: string, format: uuid }
+        classDisplayName: { type: string }
+        standardId: { type: string, format: uuid }
+        subjectId: { type: string, format: uuid }
+        subjectCode: { type: string }
+        subjectName: { type: string }
+        requiredWeeklyPeriods: { type: integer }
+        requiredDoubleBlocks: { type: integer }
+        advisoryOnly: { type: boolean }
+        candidates:
+          type: array
+          items: { type: object }
+    TeacherWorkloadDetailResponse:
+      type: object
+      required: [teacherId, displayName, principalProfile, active, academicYearId, policyConfigured, teachingEnabled, maxWeeklyPeriods, maxDailyPeriods, effectiveWeeklyUpperBound, assignedWeeklyPeriods, remainingAssignableCapacity, excessAssignedDemand, assignedClassCount, assignedSubjectCount, assignedDoubleBlocks, overloaded, exactTargetUnmet, diagnostics, assignments]
+      properties:
+        teacherId: { type: string, format: uuid }
+        displayName: { type: string }
+        teacherCode: { type: ["string", "null"] }
+        principalProfile: { type: boolean }
+        active: { type: boolean }
+        academicYearId: { type: string, format: uuid }
+        policyConfigured: { type: boolean }
+        teachingEnabled: { type: boolean }
+        maxWeeklyPeriods: { type: integer }
+        maxDailyPeriods: { type: integer }
+        exactWeeklyTarget: { type: ["integer", "null"] }
+        preferredWeeklyTarget: { type: ["integer", "null"] }
+        effectiveWeeklyUpperBound: { type: integer }
+        assignedWeeklyPeriods: { type: integer }
+        remainingAssignableCapacity: { type: integer }
+        excessAssignedDemand: { type: integer }
+        remainingToExactTarget: { type: ["integer", "null"] }
+        assignedClassCount: { type: integer }
+        assignedSubjectCount: { type: integer }
+        assignedDoubleBlocks: { type: integer }
+        overloaded: { type: boolean }
+        exactTargetUnmet: { type: boolean }
+        diagnostics:
+          type: array
+          items: { type: string }
+        assignments:
+          type: array
+          items: { type: object }
     RuleProfileResponse:
       type: object
       required: [id, name, isDefault, weights, profileVersion, versionLock]

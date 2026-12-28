@@ -101,6 +101,19 @@ class AcademicCalendarService implements AcademicCalendarOperations {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public VersionedResult<AcademicYearResponse> getAcademicYear(AuthorizedSchool auth, UUID yearId) {
+        AcademicYearEntity year = yearRepository.findBySchoolIdAndId(auth.schoolId(), yearId)
+                .orElseThrow(AcademicCalendarService::notFound);
+        List<AcademicTermResponse> terms = termRepository
+                .findBySchoolIdAndAcademicYearIdOrderByStartDateAscNameAsc(auth.schoolId(), yearId)
+                .stream()
+                .map(AcademicCalendarService::toTermResponse)
+                .toList();
+        return new VersionedResult<>(toYearResponse(year, terms), IfMatchValidator.academicYearEtag(year.getVersionLock()));
+    }
+
+    @Override
     @Transactional
     public VersionedResult<AcademicYearResponse> createAcademicYear(
             AuthorizedSchool auth,

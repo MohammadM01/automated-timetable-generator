@@ -2,7 +2,7 @@
 
 Spring Boot foundation module for **iSM Timetables** (Modular Monolith, Java 21 LTS, PostgreSQL, Flyway, Spring Security).
 
-> **Status:** Phase 13.1 implemented (`identity` + `schoolconfig` profile, settings, academic years, terms, dynamic calendar, teachers, principal profile, workload policies, availability, capacity DP, standards, class sections, bulk divisions, class unavailability, class capacity, subjects, curriculum defaults, soft-deactivation `DELETE` for standard requirements, complete division overrides `BR-023`, `BR-005` block checks, RFC 9110 `If-None-Match: *` / `If-Match` conditional writes, and teacher subject eligibilities — `55/92` V1.0 operations). `PUT /school/logo`, teaching assignments, generation, solver, timetable, reporting, and frontend remain deferred.
+> **Status:** Phase 14 implemented (`identity` + `schoolconfig` incl. `V8` teaching assignments, single-teacher V1.0 cardinality, derived curriculum demand, write-skew-safe locking, availability intersection, coverage reconciliation, advisory candidates, live readiness, `HTTP 405`, and incarnation-scoped ETags — `66/98` V1.0 operations; unit/ArchUnit `32/32` passing, Docker Testcontainers/live verification pending Docker Desktop). `PUT /school/logo`, scheduling rule profiles, locked lessons, generation, solver, timetable, reporting, and frontend remain deferred.
 
 ## Prerequisites
 
@@ -92,7 +92,8 @@ Future integration settings (email, billing, OR-Tools solver tuning) remain inte
 - `V5__teacher_management.sql` creates `teachers`, `teacher_workload_policies`, and `teacher_slot_preferences` (XOR `time_slot_id` vs `working_day_layout_id`, `ON DELETE RESTRICT` composite FKs, partial unique principal index, normalized code uniqueness).
 - `V6__academic_structure.sql` creates `standards` (`arw`), `class_sections` (`arw`, derived display label omitted from DB), and `class_slot_unavailabilities` (`arwd`, XOR `time_slot_id` vs `working_day_layout_id`, `ON DELETE RESTRICT` composite FKs).
 - `V7__curriculum_and_teacher_eligibility.sql` adds `curriculum_revision` (`standards`, `class_sections`) & `eligibility_revision` (`teachers`), and creates `subjects` (`arw`), `subject_requirements` (`arwd`, inline `single_periods` + `double_blocks` with DB-level `ck_sr_block_sum_exact`), and `teacher_subject_eligibilities` (`arwd`, `UNIQUE NULLS NOT DISTINCT`).
-- Remaining business schema tables start at `V8+`.
+- `V8__teaching_assignments.sql` creates `teaching_assignments` (`arwd`, single active teacher per `(school_id, academic_year_id, class_section_id, subject_id)` anchored to stable class-subject identity with derived weekly demand; no duplicate `allocated_weekly_periods` column).
+- Remaining business schema tables start at `V9+`.
 
 ## Module Layout
 

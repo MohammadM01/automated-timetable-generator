@@ -19,6 +19,8 @@ public interface AcademicCalendarOperations {
 
     List<AcademicYearResponse> listAcademicYears(AuthorizedSchool school);
 
+    VersionedResult<AcademicYearResponse> getAcademicYear(AuthorizedSchool school, UUID yearId);
+
     VersionedResult<AcademicYearResponse> createAcademicYear(
             AuthorizedSchool school,
             CreateAcademicYearRequest request

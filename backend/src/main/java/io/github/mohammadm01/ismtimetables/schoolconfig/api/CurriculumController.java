@@ -117,6 +117,18 @@ public class CurriculumController {
         return ResponseEntity.ok().header(HttpHeaders.ETAG, res.etag()).body(res.body());
     }
 
+    @GetMapping("/academic-years/{yearId}/standards/{standardId}/subject-requirements/{subjectId}")
+    public ResponseEntity<EffectiveSubjectRequirementResponse> getStandardRequirement(
+            @PathVariable UUID yearId,
+            @PathVariable UUID standardId,
+            @PathVariable UUID subjectId
+    ) {
+        AuthorizedSchool auth = tenantPrincipalPort.requireActivePrincipal();
+        VersionedResult<EffectiveSubjectRequirementResponse> res = requirements.getStandardRequirement(
+                auth, yearId, standardId, subjectId);
+        return ResponseEntity.ok().header(HttpHeaders.ETAG, res.etag()).body(res.body());
+    }
+
     @PutMapping("/academic-years/{yearId}/standards/{standardId}/subject-requirements/{subjectId}")
     public ResponseEntity<EffectiveSubjectRequirementResponse> upsertStandardRequirement(
             @PathVariable UUID yearId,
@@ -142,6 +154,18 @@ public class CurriculumController {
         AuthorizedSchool auth = tenantPrincipalPort.requireActivePrincipal();
         requirements.deactivateStandardRequirement(auth, yearId, standardId, subjectId, ifMatch);
         return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/academic-years/{yearId}/class-sections/{classSectionId}/subject-requirements/{subjectId}")
+    public ResponseEntity<EffectiveSubjectRequirementResponse> getDivisionOverride(
+            @PathVariable UUID yearId,
+            @PathVariable UUID classSectionId,
+            @PathVariable UUID subjectId
+    ) {
+        AuthorizedSchool auth = tenantPrincipalPort.requireActivePrincipal();
+        VersionedResult<EffectiveSubjectRequirementResponse> res = requirements.getDivisionOverride(
+                auth, yearId, classSectionId, subjectId);
+        return ResponseEntity.ok().header(HttpHeaders.ETAG, res.etag()).body(res.body());
     }
 
     @PutMapping("/academic-years/{yearId}/class-sections/{classSectionId}/subject-requirements/{subjectId}")
