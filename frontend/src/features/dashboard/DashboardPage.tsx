@@ -73,7 +73,31 @@ function categoryRoute(category: string): string | null {
     case "TEACHERS":
     case "PRINCIPAL_PROFILE":
     case "TEACHER_WORKLOAD":
+    case "TEACHER_AVAILABILITY":
       return "/app/teachers";
+    case "STANDARDS":
+    case "CLASSES":
+    case "CLASS_SECTIONS":
+    case "CLASS_STRUCTURE":
+    case "CLASS_AVAILABILITY":
+      return "/app/classes";
+    case "SUBJECTS":
+      return "/app/subjects";
+    case "CURRICULUM":
+    case "SUBJECT_REQUIREMENTS":
+    case "TEACHER_ELIGIBILITY":
+    case "ELIGIBILITIES":
+      return "/app/curriculum";
+    case "TEACHING_ASSIGNMENTS":
+    case "ASSIGNMENTS":
+    case "COVERAGE":
+      return "/app/assignments";
+    case "SCHEDULING_RULES":
+    case "RULE_PROFILES":
+    case "SUBJECT_PREFERENCES":
+      return "/app/rules";
+    case "LOCKED_LESSONS":
+      return "/app/locked-lessons";
     default:
       return null;
   }

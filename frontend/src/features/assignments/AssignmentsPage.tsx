@@ -1,0 +1,522 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link, useOutletContext } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Link2,
+  RefreshCw,
+  Trash2,
+  UserPlus,
+} from "lucide-react";
+import { Badge, Card, Skeleton } from "../../components/ui/Card";
+import { Button } from "../../components/ui/Button";
+import { Dialog } from "../../components/ui/Dialog";
+import { ErrorPanel, EmptyState, useToast } from "../../components/ui/Feedback";
+import { ApiClientError } from "../../lib/api/client";
+import { cn, formatNumber } from "../../lib/utilities/cn";
+import { humanizeCode } from "../../lib/schoolConfig/helpers";
+import type { AppShellContext } from "../../app/layouts/AppShell";
+import { useAuth } from "../auth/AuthProvider";
+import { dashboardApi } from "../dashboard/dashboardApi";
+import { assignmentsApi } from "./assignmentsApi";
+import type {
+  ClassSubjectCoverageRow,
+  EligibleTeacherCandidateDto,
+} from "../../types/schoolConfigApi";
+
+export default function AssignmentsPage() {
+  const { user } = useAuth();
+  const schoolId = user?.membership.schoolId ?? "";
+  const { selectedYearId, setSelectedYearId, setYears } = useOutletContext<AppShellContext>();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+
+  const yearsQuery = useQuery({
+    queryKey: ["school", schoolId, "academic-years"],
+    queryFn: ({ signal }) => dashboardApi.listAcademicYears(signal),
+    enabled: Boolean(schoolId),
+  });
+
+  useEffect(() => {
+    if (!yearsQuery.data) return;
+    setYears(yearsQuery.data);
+    if (!selectedYearId && yearsQuery.data.length > 0) {
+      setSelectedYearId((yearsQuery.data.find((y) => y.status === "ACTIVE") ?? yearsQuery.data[0]).id);
+    }
+  }, [yearsQuery.data, selectedYearId, setSelectedYearId, setYears]);
+
+  const [standardFilter, setStandardFilter] = useState("ALL");
+  const [unassignedOnly, setUnassignedOnly] = useState(false);
+  const [search, setSearch] = useState("");
+  const [actionError, setActionError] = useState<ApiClientError | null>(null);
+
+  const [pickerTarget, setPickerTarget] = useState<{
+    classSectionId: string;
+    classDisplayName: string;
+    row: ClassSubjectCoverageRow;
+  } | null>(null);
+  const [pickerSearch, setPickerSearch] = useState("");
+
+  const coverageQuery = useQuery({
+    queryKey: ["school", schoolId, "year", selectedYearId, "coverage"],
+    queryFn: ({ signal }) => assignmentsApi.getCoverage(selectedYearId!, signal),
+    enabled: Boolean(schoolId && selectedYearId),
+  });
+
+  const candidatesQuery = useQuery({
+    queryKey: [
+      "school",
+      schoolId,
+      "year",
+      selectedYearId,
+      "candidates",
+      pickerTarget?.classSectionId,
+      pickerTarget?.row.subjectId,
+    ],
+    queryFn: ({ signal }) =>
+      assignmentsApi.getCandidates(
+        selectedYearId!,
+        pickerTarget!.classSectionId,
+        pickerTarget!.row.subjectId,
+        signal
+      ),
+    enabled: Boolean(schoolId && selectedYearId && pickerTarget),
+  });
+
+  function invalidate() {
+    void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "year", selectedYearId, "coverage"] });
+    void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "year", selectedYearId, "candidates"] });
+    void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "config-status", selectedYearId] });
+    void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "year", selectedYearId, "locked-lessons"] });
+  }
+
+  const assignMut = useMutation({
+    mutationFn: async (candidate: EligibleTeacherCandidateDto) => {
+      if (!selectedYearId || !pickerTarget) throw new Error("Missing assignment target.");
+      if (pickerTarget.row.assignmentId) {
+        const fresh = await assignmentsApi.getAssignment(selectedYearId, pickerTarget.row.assignmentId);
+        return assignmentsApi.updateAssignment(
+          selectedYearId,
+          pickerTarget.row.assignmentId,
+          { teacherId: candidate.teacherId },
+          fresh.etag
+        );
+      }
+      return assignmentsApi.createAssignment(selectedYearId, {
+        classSectionId: pickerTarget.classSectionId,
+        subjectId: pickerTarget.row.subjectId,
+        teacherId: candidate.teacherId,
+      });
+    },
+    onSuccess: (_, candidate) => {
+      setActionError(null);
+      setPickerTarget(null);
+      invalidate();
+      toast.notify({ title: `Assigned ${candidate.displayName}`, tone: "success" });
+    },
+    onError: (err) => setActionError(err instanceof ApiClientError ? err : null),
+  });
+
+  const removeMut = useMutation({
+    mutationFn: async (assignmentId: string) => {
+      const fresh = await assignmentsApi.getAssignment(selectedYearId!, assignmentId);
+      await assignmentsApi.deleteAssignment(selectedYearId!, assignmentId, fresh.etag);
+    },
+    onSuccess: () => {
+      setActionError(null);
+      setPickerTarget(null);
+      invalidate();
+      toast.notify({ title: "Assignment removed", tone: "success" });
+    },
+    onError: (err) => setActionError(err instanceof ApiClientError ? err : null),
+  });
+
+  const coverage = coverageQuery.data;
+
+  const standardOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of coverage?.classes ?? []) {
+      map.set(c.standardId, c.standardName);
+    }
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+  }, [coverage]);
+
+  const filteredClasses = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (coverage?.classes ?? []).filter((c) => {
+      if (standardFilter !== "ALL" && c.standardId !== standardFilter) return false;
+      if (unassignedOnly && c.unassignedPeriods === 0 && c.invalidAssignmentPeriods === 0) return false;
+      if (
+        q &&
+        !`${c.displayName} ${c.standardName} ${c.subjects.map((s) => `${s.subjectName} ${s.subjectCode} ${s.teacherDisplayName ?? ""}`).join(" ")}`
+          .toLowerCase()
+          .includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [coverage, standardFilter, unassignedOnly, search]);
+
+  const matrixSubjects = useMemo(() => {
+    const seen = new Map<string, { id: string; code: string; name: string }>();
+    for (const c of filteredClasses) {
+      for (const s of c.subjects) {
+        if (s.requiredPeriods === 0) continue;
+        if (!seen.has(s.subjectId)) {
+          seen.set(s.subjectId, { id: s.subjectId, code: s.subjectCode, name: s.subjectName });
+        }
+      }
+    }
+    return Array.from(seen.values()).sort((a, b) => a.code.localeCompare(b.code));
+  }, [filteredClasses]);
+
+  const filteredCandidates = useMemo(() => {
+    const q = pickerSearch.trim().toLowerCase();
+    const list = candidatesQuery.data?.candidates ?? [];
+    return list
+      .filter((c) => !q || `${c.displayName} ${c.teacherCode}`.toLowerCase().includes(q))
+      .sort((a, b) => {
+        if (a.assignable !== b.assignable) return a.assignable ? -1 : 1;
+        if (a.eligible !== b.eligible) return a.eligible ? -1 : 1;
+        return b.remainingCapacity - a.remainingCapacity;
+      });
+  }, [candidatesQuery.data, pickerSearch]);
+
+  if (!selectedYearId && !yearsQuery.isLoading) {
+    return (
+      <EmptyState
+        icon={<Link2 className="h-5 w-5" />}
+        title="Create an academic year first"
+        description="Teaching assignments link teachers, classes, and curriculum requirements per academic year."
+        action={<Link to="/app/school-settings"><Button>Go to school settings</Button></Link>}
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-[24px] sm:text-[28px] font-semibold tracking-[-0.03em] text-[var(--ism-text)]">
+            Teaching assignments
+          </h1>
+          <p className="mt-1 text-[13.5px] text-[var(--ism-text-secondary)]">
+            Assign one eligible teacher to every class-subject pair. Required periods are derived live from curriculum.
+          </p>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => void coverageQuery.refetch()}>
+          <RefreshCw className="h-3.5 w-3.5" /> Refresh coverage
+        </Button>
+      </div>
+
+      {actionError && (
+        <ErrorPanel
+          title={actionError.isStaleVersion ? "Version conflict (412)" : "Assignment rejected"}
+          message={actionError.message}
+          correlationId={actionError.correlationId}
+          onRetry={() => {
+            setActionError(null);
+            invalidate();
+          }}
+        />
+      )}
+
+      {/* Summary metrics */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        <Card className="p-3.5">
+          <p className="text-[12px] text-[var(--ism-text-muted)]">Required periods</p>
+          <p className="text-[22px] font-semibold tabular-nums">{formatNumber(coverage?.totalRequiredPeriods ?? 0)}</p>
+        </Card>
+        <Card className="p-3.5">
+          <p className="text-[12px] text-[var(--ism-text-muted)]">Valid assigned</p>
+          <p className="text-[22px] font-semibold tabular-nums text-[var(--ism-success)]">
+            {formatNumber(coverage?.totalValidAssignedPeriods ?? 0)}
+          </p>
+        </Card>
+        <Card className={cn("p-3.5", (coverage?.totalUnassignedPeriods ?? 0) > 0 && "border-[var(--ism-warning-border)]")}>
+          <p className="text-[12px] text-[var(--ism-text-muted)]">Unassigned</p>
+          <p className={cn("text-[22px] font-semibold tabular-nums", (coverage?.totalUnassignedPeriods ?? 0) > 0 && "text-[var(--ism-warning)]")}>
+            {formatNumber(coverage?.totalUnassignedPeriods ?? 0)}
+          </p>
+        </Card>
+        <Card className={cn("p-3.5", (coverage?.invalidAssignmentCount ?? 0) > 0 && "border-[var(--ism-danger-border)]")}>
+          <p className="text-[12px] text-[var(--ism-text-muted)]">Invalid</p>
+          <p className={cn("text-[22px] font-semibold tabular-nums", (coverage?.invalidAssignmentCount ?? 0) > 0 && "text-[var(--ism-danger)]")}>
+            {formatNumber(coverage?.invalidAssignmentCount ?? 0)}
+          </p>
+        </Card>
+        <Card className={cn("p-3.5", (coverage?.overloadedTeacherCount ?? 0) > 0 && "border-[var(--ism-danger-border)]")}>
+          <p className="text-[12px] text-[var(--ism-text-muted)]">Overloaded teachers</p>
+          <p className={cn("text-[22px] font-semibold tabular-nums", (coverage?.overloadedTeacherCount ?? 0) > 0 && "text-[var(--ism-danger)]")}>
+            {formatNumber(coverage?.overloadedTeacherCount ?? 0)}
+          </p>
+        </Card>
+      </div>
+
+      <div className="grid gap-5 xl:grid-cols-[1fr_320px]">
+        {/* Assignment Matrix */}
+        <Card className="p-5 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search class, subject, teacher…"
+                aria-label="Search assignments"
+                className="h-9 w-56 rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface)] px-3 text-[13px]"
+              />
+              <select
+                aria-label="Filter by standard"
+                value={standardFilter}
+                onChange={(e) => setStandardFilter(e.target.value)}
+                className="h-9 rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface)] px-2.5 text-[13px]"
+              >
+                <option value="ALL">All standards</option>
+                {standardOptions.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+              <label className="inline-flex items-center gap-1.5 text-[13px] text-[var(--ism-text-secondary)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={unassignedOnly}
+                  onChange={(e) => setUnassignedOnly(e.target.checked)}
+                />
+                Needs attention only
+              </label>
+            </div>
+            {coverage?.coverageComplete ? (
+              <Badge tone="success"><CheckCircle2 className="h-3 w-3" /> Complete coverage</Badge>
+            ) : (
+              <Badge tone="warning">Incomplete coverage</Badge>
+            )}
+          </div>
+
+          {coverageQuery.isLoading ? (
+            <Skeleton className="h-64 w-full" />
+          ) : filteredClasses.length === 0 || matrixSubjects.length === 0 ? (
+            <p className="py-10 text-center text-[13.5px] text-[var(--ism-text-secondary)]">
+              No active curriculum demand matches the current filter. Configure <Link to="/app/curriculum" className="text-[var(--ism-primary-text)] hover:underline">curriculum</Link> first.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-[12.5px]">
+                <thead>
+                  <tr className="border-b border-[var(--ism-border)]">
+                    <th className="sticky left-0 z-10 bg-[var(--ism-surface)] py-2.5 pr-3 text-[12px] font-semibold text-[var(--ism-text-muted)] min-w-[110px]">
+                      Class
+                    </th>
+                    {matrixSubjects.map((s) => (
+                      <th key={s.id} className="px-2 py-2.5 text-[11.5px] font-semibold text-[var(--ism-text-muted)] min-w-[126px]">
+                        <span className="block truncate" title={s.name}>{s.code}</span>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--ism-border)]">
+                  {filteredClasses.map((cls) => {
+                    const rowMap = new Map(cls.subjects.map((r) => [r.subjectId, r]));
+                    return (
+                      <tr key={cls.classSectionId}>
+                        <td className="sticky left-0 z-10 bg-[var(--ism-surface)] py-2 pr-3 font-semibold text-[var(--ism-text)] whitespace-nowrap">
+                          {cls.displayName}
+                          <span className="ml-1.5 text-[11px] font-normal text-[var(--ism-text-muted)] tabular-nums">
+                            {cls.coveredPeriods}/{cls.totalRequiredPeriods}
+                          </span>
+                        </td>
+                        {matrixSubjects.map((subj) => {
+                          const row = rowMap.get(subj.id);
+                          if (!row || row.requiredPeriods === 0) {
+                            return (
+                              <td key={subj.id} className="px-1.5 py-1.5 text-center text-[var(--ism-text-muted)]">—</td>
+                            );
+                          }
+                          const assigned = Boolean(row.assignmentId);
+                          const invalid = assigned && row.issues.length > 0;
+                          return (
+                            <td key={subj.id} className="px-1.5 py-1.5 align-top">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActionError(null);
+                                  setPickerSearch("");
+                                  setPickerTarget({
+                                    classSectionId: cls.classSectionId,
+                                    classDisplayName: cls.displayName,
+                                    row,
+                                  });
+                                }}
+                                className={cn(
+                                  "w-full rounded-lg border px-2 py-1.5 text-left transition-colors cursor-pointer",
+                                  invalid
+                                    ? "border-[var(--ism-danger-border)] bg-[var(--ism-danger-bg)] text-[var(--ism-danger)]"
+                                    : assigned
+                                      ? "border-[var(--ism-border)] bg-[var(--ism-surface)] hover:border-[var(--ism-primary)]"
+                                      : "border-dashed border-[var(--ism-warning-border)] bg-[var(--ism-warning-bg)] text-[var(--ism-text)] hover:border-[var(--ism-primary)]"
+                                )}
+                                title={invalid ? row.issues.join(", ") : `${cls.displayName} · ${row.subjectName}`}
+                              >
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="truncate text-[12px] font-medium">
+                                    {assigned ? row.teacherDisplayName : "Assign…"}
+                                  </span>
+                                  <span className="shrink-0 text-[10.5px] font-semibold tabular-nums text-[var(--ism-text-muted)]">
+                                    {row.requiredPeriods}p{row.doubleBlocks > 0 ? `·${row.doubleBlocks}d` : ""}
+                                  </span>
+                                </div>
+                                {invalid && (
+                                  <span className="mt-0.5 block truncate text-[10px]">
+                                    <AlertTriangle className="mr-0.5 inline h-2.5 w-2.5" />
+                                    {humanizeCode(row.issues[0])}
+                                  </span>
+                                )}
+                              </button>
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+
+        {/* Teacher Workload Sidebar */}
+        <Card className="p-5 h-fit max-h-[680px] overflow-y-auto">
+          <h2 className="text-[15px] font-semibold text-[var(--ism-text)] mb-1">Teacher workload</h2>
+          <p className="text-[12px] text-[var(--ism-text-secondary)] mb-3">
+            Assigned periods vs. effective weekly capacity.
+          </p>
+          <div className="space-y-2.5">
+            {(coverage?.teachers ?? [])
+              .filter((t) => t.active && t.teachingEnabled)
+              .map((t) => {
+                const cap = Math.max(t.effectiveWeeklyUpperBound, 1);
+                const pct = Math.min(100, Math.round((t.assignedWeeklyPeriods / cap) * 100));
+                return (
+                  <div key={t.teacherId} className="rounded-lg border border-[var(--ism-border)] p-2.5">
+                    <div className="flex items-center justify-between gap-2 text-[12.5px]">
+                      <Link
+                        to={t.principalProfile ? "/app/teachers/principal" : `/app/teachers/${t.teacherId}`}
+                        className="truncate font-medium text-[var(--ism-text)] hover:text-[var(--ism-primary-text)]"
+                      >
+                        {t.displayName}
+                        {t.principalProfile && <span className="ml-1 text-[11px] text-[var(--ism-primary-text)]">(P)</span>}
+                      </Link>
+                      <span className={cn("tabular-nums font-semibold shrink-0", t.overloaded ? "text-[var(--ism-danger)]" : "text-[var(--ism-text-secondary)]")}>
+                        {t.assignedWeeklyPeriods}/{t.effectiveWeeklyUpperBound}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 rounded-full bg-[var(--ism-surface-muted)] overflow-hidden">
+                      <div
+                        className={cn("h-full rounded-full", t.overloaded ? "bg-[var(--ism-danger)]" : "bg-[var(--ism-primary)]")}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+        </Card>
+      </div>
+
+      {/* Candidate Picker Dialog */}
+      <Dialog
+        open={Boolean(pickerTarget)}
+        onClose={() => setPickerTarget(null)}
+        title={
+          pickerTarget
+            ? `${pickerTarget.classDisplayName} — ${pickerTarget.row.subjectName}`
+            : "Assign teacher"
+        }
+        description={
+          pickerTarget
+            ? `Derived load: ${pickerTarget.row.requiredPeriods} period(s)/week${pickerTarget.row.doubleBlocks > 0 ? `, ${pickerTarget.row.doubleBlocks} double block(s)` : ""}. Candidates are checked against eligibility, capacity, and common free slots.`
+            : undefined
+        }
+        maxWidthClass="max-w-2xl"
+      >
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <input
+              type="search"
+              value={pickerSearch}
+              onChange={(e) => setPickerSearch(e.target.value)}
+              placeholder="Filter teacher candidates…"
+              className="h-9 flex-1 min-w-[200px] rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface)] px-3 text-[13px]"
+            />
+            {pickerTarget?.row.assignmentId && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={removeMut.isPending}
+                onClick={() => removeMut.mutate(pickerTarget.row.assignmentId!)}
+              >
+                <Trash2 className="h-3.5 w-3.5 text-[var(--ism-danger)]" /> Remove assignment
+              </Button>
+            )}
+          </div>
+
+          {candidatesQuery.isLoading ? (
+            <div className="space-y-2">{[1, 2, 3].map((i) => <Skeleton key={i} className="h-14 w-full" />)}</div>
+          ) : (
+            <div className="max-h-[55vh] space-y-2 overflow-y-auto pr-1">
+              {filteredCandidates.map((c) => {
+                const isCurrent = pickerTarget?.row.teacherId === c.teacherId;
+                return (
+                  <div
+                    key={c.teacherId}
+                    className={cn(
+                      "flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3",
+                      isCurrent
+                        ? "border-[var(--ism-primary)] bg-[var(--ism-primary-soft)]/40"
+                        : c.assignable
+                          ? "border-[var(--ism-border)]"
+                          : "border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/35 opacity-80"
+                    )}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-medium text-[13.5px] text-[var(--ism-text)]">{c.displayName}</span>
+                        <span className="text-[11.5px] text-[var(--ism-text-muted)]">{c.teacherCode}</span>
+                        {c.principalProfile && <Badge tone="brand">Principal</Badge>}
+                        {c.eligible ? <Badge tone="success">Eligible</Badge> : <Badge tone="danger">Ineligible</Badge>}
+                      </div>
+                      <p className="mt-1 text-[12px] text-[var(--ism-text-secondary)] tabular-nums">
+                        Load: {c.currentAssignedWeeklyPeriods}/{c.effectiveWeeklyUpperBound} (projected {c.projectedAssignedWeeklyPeriods}) ·
+                        Common slots: {c.commonAvailableSlots} · Disjoint dbl: {c.commonMaxDisjointDoubleBlocks}
+                      </p>
+                      {c.blockingReasons.length > 0 && (
+                        <p className="mt-0.5 text-[11.5px] text-[var(--ism-danger)]">
+                          Blocked: {c.blockingReasons.map(humanizeCode).join(", ")}
+                        </p>
+                      )}
+                      {c.warnings.length > 0 && (
+                        <p className="mt-0.5 text-[11.5px] text-[var(--ism-warning)]">
+                          Note: {c.warnings.map(humanizeCode).join(", ")}
+                        </p>
+                      )}
+                    </div>
+                    <Button
+                      size="sm"
+                      variant={isCurrent ? "secondary" : "primary"}
+                      disabled={isCurrent || assignMut.isPending}
+                      onClick={() => assignMut.mutate(c)}
+                    >
+                      <UserPlus className="h-3.5 w-3.5" /> {isCurrent ? "Assigned" : "Assign"}
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </Dialog>
+    </div>
+  );
+}

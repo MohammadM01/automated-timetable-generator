@@ -19,6 +19,12 @@ const CalendarPage = lazy(() => import("./features/calendar/CalendarPage"));
 const TeacherDirectoryPage = lazy(() => import("./features/teachers/TeacherDirectoryPage"));
 const TeacherCreatePage = lazy(() => import("./features/teachers/TeacherCreatePage"));
 const TeacherDetailPage = lazy(() => import("./features/teachers/TeacherDetailPage"));
+const ClassesPage = lazy(() => import("./features/classes/ClassesPage"));
+const SubjectsPage = lazy(() => import("./features/subjects/SubjectsPage"));
+const CurriculumPage = lazy(() => import("./features/curriculum/CurriculumPage"));
+const AssignmentsPage = lazy(() => import("./features/assignments/AssignmentsPage"));
+const RulesPage = lazy(() => import("./features/rules/RulesPage"));
+const LockedLessonsPage = lazy(() => import("./features/locked-lessons/LockedLessonsPage"));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -73,6 +79,12 @@ export function App() {
                       <Route path="teachers/new" element={<TeacherCreatePage />} />
                       <Route path="teachers/principal" element={<TeacherDetailPage principalMode />} />
                       <Route path="teachers/:teacherId" element={<TeacherDetailPage />} />
+                      <Route path="classes" element={<ClassesPage />} />
+                      <Route path="subjects" element={<SubjectsPage />} />
+                      <Route path="curriculum" element={<CurriculumPage />} />
+                      <Route path="assignments" element={<AssignmentsPage />} />
+                      <Route path="rules" element={<RulesPage />} />
+                      <Route path="locked-lessons" element={<LockedLessonsPage />} />
                     </Route>
                     <Route path="*" element={<Navigate to="/" replace />} />
                   </Routes>

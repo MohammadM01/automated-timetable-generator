@@ -192,13 +192,26 @@ export async function patchVersioned<T>(
 export async function putVersioned<T>(
   url: string,
   body: unknown,
-  ifMatch?: string | null
+  ifMatch?: string | null,
+  ifNoneMatch?: string | null
 ): Promise<VersionedResponse<T>> {
+  const headers: Record<string, string> = {};
+  if (ifMatch) headers["If-Match"] = ifMatch;
+  if (ifNoneMatch) headers["If-None-Match"] = ifNoneMatch;
   const res = await http.put<T>(url, body, {
-    headers: ifMatch ? { "If-Match": ifMatch } : undefined,
+    headers: Object.keys(headers).length > 0 ? headers : undefined,
   });
   return {
     data: res.data,
     etag: (res.headers["etag"] as string | undefined) ?? null,
   };
+}
+
+export async function deleteVersioned(
+  url: string,
+  ifMatch?: string | null
+): Promise<void> {
+  await http.delete(url, {
+    headers: ifMatch ? { "If-Match": ifMatch } : undefined,
+  });
 }
