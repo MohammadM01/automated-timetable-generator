@@ -242,3 +242,184 @@ export interface VersionedResponse<T> {
   data: T;
   etag: string | null;
 }
+
+/* ==================== Phase F2 DTOs ==================== */
+
+export type UnusedSlotPolicy = "REQUIRE_FULL" | "ALLOW_FREE_PERIODS" | "PREFER_END_OF_DAY";
+export type SlotType = "TEACHING" | "RECESS" | "LUNCH" | "ASSEMBLY" | "BLOCKED";
+export type EmploymentType = "FULL_TIME" | "PART_TIME" | "VISITING";
+export type PreferenceType = "UNAVAILABLE" | "PREFERRED" | "ADMIN_FREE_REQUIRED";
+export type AvailabilityState = "AVAILABLE" | "UNAVAILABLE" | "PREFERRED" | "ADMIN_FREE_REQUIRED";
+
+export interface UpdateSchoolProfileRequest {
+  name?: string;
+  address?: string;
+  contactEmail?: string;
+  contactPhone?: string;
+  timezone?: string;
+}
+
+export interface SchoolSettingsResponse {
+  unusedSlotPolicy: UnusedSlotPolicy;
+  breakResetsConsecutive: boolean;
+  defaultMaxConsecutivePeriods: number;
+  schedulingConfigRevision: number;
+  versionLock: number;
+}
+
+export interface UpdateSchoolSettingsRequest {
+  unusedSlotPolicy: UnusedSlotPolicy;
+  breakResetsConsecutive: boolean;
+  defaultMaxConsecutivePeriods: number;
+}
+
+export interface CreateAcademicTermRequest {
+  name: string;
+  startDate: string;
+  endDate: string;
+}
+
+export interface CalendarTimeSlotDto {
+  id: string | null;
+  sequenceNo: number;
+  teachingSequenceNo?: number | null;
+  breakGroupNo?: number | null;
+  slotType: SlotType;
+  label: string;
+  startTime: string;
+  endTime: string;
+}
+
+export interface WorkingDayLayoutDto {
+  dayOfWeek: number;
+  isWorkingDay: boolean;
+  teachingPeriodCount?: number | null;
+  slots: CalendarTimeSlotDto[];
+}
+
+export interface ReplaceCalendarRequest {
+  days: WorkingDayLayoutDto[];
+}
+
+export interface CalendarResponse {
+  academicYearId: string;
+  calendarRevision: number;
+  schedulingConfigRevision: number;
+  weeklyTeachingCapacity: number;
+  days: WorkingDayLayoutDto[];
+}
+
+export interface TeacherResponse {
+  id: string;
+  teacherCode: string | null;
+  displayName: string;
+  employmentType: EmploymentType;
+  isPrincipalProfile: boolean;
+  active: boolean;
+  availabilityRevision: number;
+  versionLock: number;
+}
+
+export interface TeacherPageResponse {
+  items: TeacherResponse[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}
+
+export interface CreateTeacherRequest {
+  teacherCode?: string | null;
+  displayName: string;
+  employmentType: EmploymentType;
+}
+
+export interface UpdateTeacherRequest {
+  teacherCode?: string | null;
+  displayName?: string;
+  employmentType?: EmploymentType;
+  active?: boolean;
+}
+
+export interface TeacherSlotPreferenceDto {
+  timeSlotId: string;
+  preferenceType: PreferenceType;
+  reason?: string | null;
+}
+
+export interface DayUnavailabilityDto {
+  dayOfWeek: number;
+  preferenceType: PreferenceType;
+  reason?: string | null;
+}
+
+export interface ReplaceTeacherAvailabilityRequest {
+  unavailableDays: DayUnavailabilityDto[];
+  preferences: TeacherSlotPreferenceDto[];
+}
+
+export interface AvailabilityGridSlotDto {
+  timeSlotId: string;
+  sequenceNo: number;
+  teachingSequenceNo: number | null;
+  slotType: SlotType;
+  label: string;
+  startTime: string;
+  endTime: string;
+  effectiveState: AvailabilityState;
+  reason: string | null;
+}
+
+export interface AvailabilityGridDayDto {
+  dayOfWeek: number;
+  workingDay: boolean;
+  wholeDayPreference: PreferenceType | null;
+  slots: AvailabilityGridSlotDto[];
+}
+
+export interface TeacherAvailabilityResponse {
+  teacherId: string;
+  academicYearId: string;
+  calendarRevision: number;
+  availabilityRevision: number;
+  schedulingConfigRevision: number;
+  unavailableDays: DayUnavailabilityDto[];
+  preferences: TeacherSlotPreferenceDto[];
+  grid: AvailabilityGridDayDto[];
+}
+
+export interface DailyBreakdown {
+  dayOfWeek: number;
+  teachingSlots: number;
+  eligibleSlots: number;
+  effectiveCap: number;
+  reason?: string | null;
+}
+
+export interface TeacherWorkloadSummaryResponse {
+  teacherId: string;
+  displayName: string;
+  teacherCode: string | null;
+  employmentType: EmploymentType;
+  isPrincipalProfile: boolean;
+  active: boolean;
+  academicYearId: string;
+  policyConfigured: boolean;
+  teachingEnabled: boolean;
+  maxWeeklyPeriods: number;
+  maxDailyPeriods: number;
+  exactWeeklyTarget: number | null;
+  preferredWeeklyTarget: number | null;
+  minFreePeriodsPerDay: number | null;
+  minFreePeriodsPerWeek: number | null;
+  maxConsecutivePeriods: number | null;
+  totalCalendarTeachingPeriods: number;
+  eligibleTeachingPeriods: number;
+  adminBlockedPeriods: number;
+  effectiveWeeklyUpperBound: number;
+  assignedWeeklyPeriods: number | null;
+  assignmentsStatus: string;
+  overloaded: boolean;
+  dailyBreakdowns: DailyBreakdown[];
+  diagnostics: CapacityDiagnostic[];
+}

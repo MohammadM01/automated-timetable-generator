@@ -188,3 +188,17 @@ export async function patchVersioned<T>(
     etag: (res.headers["etag"] as string | undefined) ?? null,
   };
 }
+
+export async function putVersioned<T>(
+  url: string,
+  body: unknown,
+  ifMatch?: string | null
+): Promise<VersionedResponse<T>> {
+  const res = await http.put<T>(url, body, {
+    headers: ifMatch ? { "If-Match": ifMatch } : undefined,
+  });
+  return {
+    data: res.data,
+    etag: (res.headers["etag"] as string | undefined) ?? null,
+  };
+}

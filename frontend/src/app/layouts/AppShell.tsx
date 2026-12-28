@@ -1,4 +1,4 @@
-﻿import React, { useState } from "react";
+import React, { useState } from "react";
 import { Link, NavLink, Outlet } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -43,9 +43,9 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
   {
     title: "School setup",
     items: [
-      { label: "School settings", icon: School, upcoming: true },
-      { label: "Calendar", icon: CalendarRange, upcoming: true },
-      { label: "Teachers", icon: Users, upcoming: true },
+      { label: "School settings", to: "/app/school-settings", icon: School },
+      { label: "Calendar", to: "/app/calendar", icon: CalendarRange },
+      { label: "Teachers", to: "/app/teachers", icon: Users },
       { label: "Classes", icon: GraduationCap, upcoming: true },
       { label: "Subjects", icon: BookOpen, upcoming: true },
       { label: "Curriculum", icon: CalendarDays, upcoming: true },

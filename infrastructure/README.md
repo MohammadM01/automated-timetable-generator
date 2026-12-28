@@ -63,3 +63,9 @@ Dedicated Docker Compose PostgreSQL environment for **iSM Timetables** local dev
 ```powershell
 docker exec ism-timetables-postgres psql -U ism_pg_admin -d ism_timetables -c "SELECT installed_rank, version, description, script, checksum, success FROM ism_app.flyway_schema_history ORDER BY installed_rank;"
 ```
+
+## Persistent Dev DB vs. Temporary Review DB Note (Phase F2 Audit)
+
+- **Persistent development database:** `ism-timetables-postgres` (`127.0.0.1:5432`, started via `docker compose` + `infrastructure/start-local-backend.ps1` using gitignored `infrastructure/.env`). Flyway `V1`–`V9`, `0` schools.
+- **Temporary review database (preserved, do not delete):** `ism-f11-temp-pg` (`127.0.0.1:55432`), launched for the Phase F1.1 manual UI review. Holds 4 synthetic Playwright QA schools (`Sunrise Model High School`) plus 1 manually registered school (`AB English High School`, `01a2be21-a68a-7026-bade-c57e4b4a5810`). Never blindly copy synthetic QA rows into the persistent DB; selective single-school migration requires explicit project-owner approval.
+- **Automated Phase F2 E2E tests** run strictly against an isolated ephemeral container (`ism-f2-test-pg`, port `55433`, removed immediately after verification) so neither database above is polluted.

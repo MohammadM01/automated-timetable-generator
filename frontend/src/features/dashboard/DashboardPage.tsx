@@ -1,5 +1,5 @@
-﻿import { useEffect } from "react";
-import { useOutletContext } from "react-router-dom";
+import { useEffect } from "react";
+import { Link, useOutletContext } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "motion/react";
 import {
@@ -7,6 +7,7 @@ import {
   BookOpen,
   CalendarClock,
   CheckCircle2,
+  ChevronRight,
   Circle,
   GraduationCap,
   Lock,
@@ -59,6 +60,23 @@ function humanCategory(category: string): string {
     .split("_")
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join(" ");
+}
+
+function categoryRoute(category: string): string | null {
+  switch (category.toUpperCase()) {
+    case "ACADEMIC_YEAR":
+    case "SCHOOL_SETTINGS":
+      return "/app/school-settings";
+    case "CALENDAR":
+    case "ACADEMIC_CALENDAR":
+      return "/app/calendar";
+    case "TEACHERS":
+    case "PRINCIPAL_PROFILE":
+    case "TEACHER_WORKLOAD":
+      return "/app/teachers";
+    default:
+      return null;
+  }
 }
 
 export default function DashboardPage() {
@@ -240,28 +258,38 @@ export default function DashboardPage() {
             </div>
           ) : (
             <ul className="mt-4 divide-y divide-[var(--ism-border)]">
-              {(status?.items ?? []).map((item) => (
-                <li key={item.category} className="flex items-start justify-between gap-4 py-3">
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    {item.status === "COMPLETE" ? (
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ism-success)]" />
-                    ) : item.status === "NOT_IMPLEMENTED" ? (
-                      <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ism-info)]" />
-                    ) : (
-                      <Circle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ism-text-muted)]" />
-                    )}
-                    <div className="min-w-0">
-                      <p className="text-[13.5px] font-medium text-[var(--ism-text)]">
-                        {humanCategory(item.category)}
-                      </p>
-                      <p className="mt-0.5 text-[12.5px] text-[var(--ism-text-secondary)] leading-snug">
-                        {item.message}
-                      </p>
+              {(status?.items ?? []).map((item) => {
+                const route = categoryRoute(item.category);
+                return (
+                  <li key={item.category} className="flex items-start justify-between gap-4 py-3">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      {item.status === "COMPLETE" ? (
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ism-success)]" />
+                      ) : item.status === "NOT_IMPLEMENTED" ? (
+                        <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ism-info)]" />
+                      ) : (
+                        <Circle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ism-text-muted)]" />
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-[13.5px] font-medium text-[var(--ism-text)]">
+                          {route ? (
+                            <Link to={route} className="inline-flex items-center gap-1 hover:text-[var(--ism-primary-text)]">
+                              {humanCategory(item.category)}
+                              <ChevronRight className="h-3.5 w-3.5 opacity-65" />
+                            </Link>
+                          ) : (
+                            humanCategory(item.category)
+                          )}
+                        </p>
+                        <p className="mt-0.5 text-[12.5px] text-[var(--ism-text-secondary)] leading-snug">
+                          {item.message}
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                  <Badge tone={statusTone(item.status)}>{humanStatus(item.status)}</Badge>
-                </li>
-              ))}
+                    <Badge tone={statusTone(item.status)}>{humanStatus(item.status)}</Badge>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </Card>

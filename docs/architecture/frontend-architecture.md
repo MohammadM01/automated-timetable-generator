@@ -1,6 +1,6 @@
 # Frontend Architecture & Design System — iSM Timetables
 
-**Document Status:** `IMPLEMENTED / PLAYWRIGHT VERIFIED` (Phase F1 + **Phase F1.1 visual/a11y/security refinement** — `vite 6.4.6`, `write-excel-file 4.1.24` replacing `xlsx`, **`0` npm prod CVEs**, **`0` axe-core WCAG 2.2 AA violations across all 8 scans**, **`42/42` responsive viewport checks with zero horizontal overflow**, `17` Playwright Chromium screenshots visually reviewed, `typecheck=0, lint=0, vitest=7/7, build=0`.)
+**Document Status:** `IMPLEMENTED / PLAYWRIGHT VERIFIED` (Phase F1 + F1.1 + **Phase F2 school settings, dynamic calendar, teacher management, unified principal profile, workload policy & sparse availability** — `vite 6.4.6`, `write-excel-file 4.1.24`, **`0` npm prod CVEs**, **`0` axe-core WCAG 2.2 AA violations across all 5 Phase F2 scans**, **`50/50` F2 responsive checks with zero overflow**, **`12/12` Vitest unit tests**, **`3.70s` production build**, full 30-step real-UI Playwright E2E + 44-teacher scale + stale ETag `412` + post-restart persistence verified.)
 
 ---
 
@@ -19,7 +19,17 @@
 | `/demo` | Public (read-only) | Static synthetic Phase 15.2 Run C demo (`V G1`, `IX G1`, `T1`, `Principal`, quality review, print, lazy Excel export) |
 | `/login` | Public | Principal sign-in (session + CSRF rotation) |
 | `/register` | Public | School + principal registration (atomic onboarding) |
-| `/app/dashboard` | Authenticated (`ProtectedRoute`) | Real data-driven dashboard, readiness checklist, aggregated teacher workload, and first-time principal onboarding |
+| `/app/dashboard` | Authenticated (`ProtectedRoute`) | Real data-driven dashboard, clickable readiness checklist, aggregated teacher workload, and first-time principal onboarding |
+| `/app/school-settings` | Authenticated (`ProtectedRoute`) | School profile (`PATCH /school` + `If-Match`), scheduling defaults (`PUT /school/settings`), academic years (`POST/PATCH` w/ atomic activate/archive warnings), and term creation (`POST /terms`; edit/delete deferred) |
+| `/app/calendar` | Authenticated (`ProtectedRoute`) | Dynamic variable-period weekly calendar quick setup & per-day editor (`PUT /calendar` + `If-Match`, copy-day ID stripping, live weekly summary, archived read-only) |
+| `/app/teachers` | Authenticated (`ProtectedRoute`) | Searchable, filterable, sortable, paginated staff directory using single-call aggregated workload join (`coverage`, zero N+1) |
+| `/app/teachers/new` | Authenticated (`ProtectedRoute`) | Single teacher creation + fast multi-row entry with draft duplicate-code detection and honest partial-outcome reporting |
+| `/app/teachers/:teacherId` | Authenticated (`ProtectedRoute`) | General profile (edit/deactivate/reactivate retaining UUID), Workload policy (backend `effectiveWeeklyUpperBound` + `DailyBreakdown`), and sparse Availability grid |
+| `/app/teachers/principal` | Authenticated (`ProtectedRoute`) | Unified Principal teaching profile sharing the single principal teacher UUID |
+
+> **Phase F2 Engineering Note (ETag Coupling):** Saving sparse teacher availability increments `availabilityRevision` on the backend `Teacher` record (bumping `versionLock`). `TeacherDetailPage` explicitly invalidates the teacher detail query on availability save so switching back to the `General` tab refreshes `teacherEtag` and prevents false-positive `412 Precondition Failed` conflicts.
+>
+> **Phase F2 Engineering Note (Dialog Focus Safety):** `Dialog.tsx` stores `onClose` in a `useRef` so inline arrow callbacks from parent forms do not re-trigger focus restoration on every keystroke.
 
 ---
 

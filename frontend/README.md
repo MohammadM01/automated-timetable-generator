@@ -2,7 +2,7 @@
 
 Commercial SaaS web frontend for **iSM Timetables** (React `19`, TypeScript `strict`, Vite `6.4.6`, Tailwind CSS `4.1.18` via `@tailwindcss/vite`, React Router, TanStack Query, React Hook Form, Zod, Motion for React, Lucide React).
 
-> **Status:** Phase F1 implemented (`/` landing page, `/demo` interactive read-only Phase 15.2 synthetic demo, `/login` & `/register` real Spring Session + CSRF auth, `/app/dashboard` real data-driven dashboard + principal onboarding, light & dark modes, calendar-agnostic `TimetableGrid`). Full teacher/calendar/curriculum/assignment CRUD pages, persistent job generation UI, and PDF/school-wide exports remain upcoming.
+> **Status:** Phase F2 implemented (`/` landing page, `/demo` interactive read-only Phase 15.2 synthetic demo w/ verified `write-excel-file` export, `/login` & `/register` real Spring Session + CSRF auth, `/app/dashboard` live readiness & onboarding, `/app/school-settings` profile/defaults/academic years/terms, `/app/calendar` dynamic variable-period calendar editor w/ ETag concurrency, `/app/teachers`, `/app/teachers/new` single + multi-row entry, `/app/teachers/:teacherId` & `/app/teachers/principal` unified workload policy + sparse availability). Standards/divisions, subjects, curriculum, teaching assignments, scheduling rules, alternatives, generation jobs, publication, and prod exports remain upcoming.
 
 ## Scripts
 

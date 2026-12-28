@@ -14,6 +14,11 @@ import LandingPage from "./features/landing/LandingPage";
 
 const DemoPage = lazy(() => import("./features/demo/DemoPage"));
 const DashboardPage = lazy(() => import("./features/dashboard/DashboardPage"));
+const SchoolSettingsPage = lazy(() => import("./features/school/SchoolSettingsPage"));
+const CalendarPage = lazy(() => import("./features/calendar/CalendarPage"));
+const TeacherDirectoryPage = lazy(() => import("./features/teachers/TeacherDirectoryPage"));
+const TeacherCreatePage = lazy(() => import("./features/teachers/TeacherCreatePage"));
+const TeacherDetailPage = lazy(() => import("./features/teachers/TeacherDetailPage"));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -62,6 +67,12 @@ export function App() {
                     >
                       <Route index element={<Navigate to="dashboard" replace />} />
                       <Route path="dashboard" element={<DashboardPage />} />
+                      <Route path="school-settings" element={<SchoolSettingsPage />} />
+                      <Route path="calendar" element={<CalendarPage />} />
+                      <Route path="teachers" element={<TeacherDirectoryPage />} />
+                      <Route path="teachers/new" element={<TeacherCreatePage />} />
+                      <Route path="teachers/principal" element={<TeacherDetailPage principalMode />} />
+                      <Route path="teachers/:teacherId" element={<TeacherDetailPage />} />
                     </Route>
                     <Route path="*" element={<Navigate to="/" replace />} />
                   </Routes>

@@ -22,23 +22,23 @@ export function Dialog({
 }: DialogProps) {
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const lastFocusedRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
-    if (open) {
-      lastFocusedRef.current = document.activeElement as HTMLElement | null;
-      const t = window.setTimeout(() => closeBtnRef.current?.focus(), 20);
-      const onKey = (e: KeyboardEvent) => {
-        if (e.key === "Escape") onClose();
-      };
-      window.addEventListener("keydown", onKey);
-      return () => {
-        window.clearTimeout(t);
-        window.removeEventListener("keydown", onKey);
-        lastFocusedRef.current?.focus?.();
-      };
-    }
-    return undefined;
-  }, [open, onClose]);
+    if (!open) return undefined;
+    lastFocusedRef.current = document.activeElement as HTMLElement | null;
+    const t = window.setTimeout(() => closeBtnRef.current?.focus(), 20);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCloseRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("keydown", onKey);
+      lastFocusedRef.current?.focus?.();
+    };
+  }, [open]);
 
   return (
     <AnimatePresence>
