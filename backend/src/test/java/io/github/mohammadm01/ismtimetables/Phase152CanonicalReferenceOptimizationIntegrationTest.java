@@ -135,10 +135,12 @@ class Phase152CanonicalReferenceOptimizationIntegrationTest {
                     }
             );
 
-            assertThat(r.status()).isIn(
-                    SchedulingStatus.OPTIMAL_PROVEN,
-                    SchedulingStatus.FEASIBLE,
-                    SchedulingStatus.TIMED_OUT_WITH_INCUMBENT);
+            assertThat(r.status())
+                    .as("label=%s summary=%s diag=%s", label, r.diagnostics().summary(), r.diagnostics())
+                    .isIn(
+                            SchedulingStatus.OPTIMAL_PROVEN,
+                            SchedulingStatus.FEASIBLE,
+                            SchedulingStatus.TIMED_OUT_WITH_INCUMBENT);
             assertThat(IndependentTestScheduleVerifier.verify(problem, r.lessons())).isEmpty();
             assertThat(s1Ref.get()).isNotNull();
             assertThat(IndependentTestScheduleVerifier.verify(problem, s1Ref.get())).isEmpty();
@@ -200,7 +202,7 @@ class Phase152CanonicalReferenceOptimizationIntegrationTest {
         JsonNode cs = objectMapper.readTree(mockMvc.perform(get("/api/v1/school/config-status")
                         .cookie(school.jsession())).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(cs.get("readyForGeneration").asBoolean()).isFalse();
-        assertThat(cs.toString()).contains("\"NOT_IMPLEMENTED\"");
+        assertThat(cs.toString()).contains("\"SCHEDULING_ENGINE\"");
 
         // Emit REAL matched BEFORE vs AFTER Markdown tables from RunC-60s!
         printClassTable("P152 V G1 BEFORE", school.vG1Id(), problem, runCBefore, school.subjectCodes(), school.teacherLabels());

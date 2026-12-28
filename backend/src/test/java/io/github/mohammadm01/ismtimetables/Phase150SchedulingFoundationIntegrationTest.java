@@ -226,7 +226,7 @@ class Phase150SchedulingFoundationIntegrationTest {
         JsonNode cs = json(mockMvc.perform(get("/api/v1/school/config-status").cookie(rf.jsession()))
                 .andExpect(status().isOk()).andReturn());
         assertThat(cs.get("readyForGeneration").asBoolean()).isFalse();
-        assertThat(cs.toString()).contains("\"NOT_IMPLEMENTED\"");
+        assertThat(cs.toString()).contains("\"SCHEDULING_ENGINE\"");
 
         System.out.printf(
                 "PHASE15_0_REF_PREP: teachers=%d classes=%d slots=%d assigns=%d demands=%d sDem=%d dDem=%d "

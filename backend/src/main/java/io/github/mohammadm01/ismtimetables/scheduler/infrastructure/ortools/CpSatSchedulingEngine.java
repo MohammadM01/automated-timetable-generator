@@ -11,6 +11,9 @@ import io.github.mohammadm01.ismtimetables.scheduler.domain.ExecutionDeadline;
 import io.github.mohammadm01.ismtimetables.scheduler.domain.ExecutionMode;
 import io.github.mohammadm01.ismtimetables.scheduler.domain.IndependentPenaltyEvaluator;
 import io.github.mohammadm01.ismtimetables.scheduler.domain.IndependentPenaltyEvaluator.PenaltyEvaluation;
+import io.github.mohammadm01.ismtimetables.scheduler.domain.IndependentScheduleValidator;
+import io.github.mohammadm01.ismtimetables.scheduler.domain.MultiAlternativeResult;
+import io.github.mohammadm01.ismtimetables.scheduler.domain.ScheduleValidationResult;
 import io.github.mohammadm01.ismtimetables.scheduler.domain.ScheduledLesson;
 import io.github.mohammadm01.ismtimetables.scheduler.domain.SchedulingDiagnostics;
 import io.github.mohammadm01.ismtimetables.scheduler.domain.SchedulingMetrics;
@@ -26,6 +29,8 @@ import io.github.mohammadm01.ismtimetables.scheduler.domain.TimetableQualityRepo
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Production Google OR-Tools CP-SAT scheduling engine supporting:
@@ -41,6 +46,7 @@ import java.util.Objects;
  */
 public final class CpSatSchedulingEngine implements SchedulingEngine {
 
+    private static final Logger log = LoggerFactory.getLogger(CpSatSchedulingEngine.class);
     private static final long MIN_STAGE2_NANOS = 100_000_000L; // 100 ms minimum remaining to enter Stage 2
 
     private final OrToolsRuntimeInitializer runtime;
@@ -65,6 +71,18 @@ public final class CpSatSchedulingEngine implements SchedulingEngine {
             CancellationToken cancellationToken
     ) {
         return solveWithStage1Observer(problem, options, cancellationToken, null);
+    }
+
+    @Override
+    public MultiAlternativeResult solveAlternatives(
+            SchedulingProblem problem,
+            SchedulingOptions options,
+            CancellationToken cancellationToken
+    ) {
+        Objects.requireNonNull(problem, "problem must not be null");
+        Objects.requireNonNull(options, "options must not be null");
+        CancellationToken cancel = cancellationToken == null ? CancellationToken.none() : cancellationToken;
+        return MultiAlternativeOrchestrator.execute(runtime, preparationService, problem, options, cancel);
     }
 
     /**
@@ -216,6 +234,14 @@ public final class CpSatSchedulingEngine implements SchedulingEngine {
         if (options.executionMode() == ExecutionMode.FEASIBILITY_ONLY
                 || !s1HasCandidate
                 || s1Mapped == SchedulingStatus.CANCELLED) {
+            if (s1HasCandidate && s1Mapped != SchedulingStatus.CANCELLED) {
+                ScheduleValidationResult s1Val = IndependentScheduleValidator.validate(problem, s1Lessons);
+                if (!s1Val.valid()) {
+                    return invalidOutputResult(s1Val, s1Native, deadline.isExpired(), preIssues,
+                            prepNanos, s1BuildNanos, s1SolveNanos, s1DecodeNanos, totalStartNanos, s1Stats,
+                            s1Solver, null, heapBefore);
+                }
+            }
             long totalNanos = Math.max(0L, System.nanoTime() - totalStartNanos);
             SchedulingMetrics metrics = new SchedulingMetrics(
                     prepNanos, s1BuildNanos, s1SolveNanos, s1DecodeNanos, totalNanos,
@@ -233,7 +259,13 @@ public final class CpSatSchedulingEngine implements SchedulingEngine {
         // =========================================================================
         // STAGE 2 — Weighted Soft Objective Optimization (shared monotonic deadline)
         // =========================================================================
-        PenaltyEvaluation s1Eval = IndependentPenaltyEvaluator.evaluate(problem, s1Lessons);
+        ScheduleValidationResult s1Val = IndependentScheduleValidator.validate(problem, s1Lessons);
+        if (!s1Val.valid()) {
+            return invalidOutputResult(s1Val, s1Native, deadline.isExpired(), preIssues,
+                    prepNanos, s1BuildNanos, s1SolveNanos, s1DecodeNanos, totalStartNanos, s1Stats,
+                    s1Solver, null, heapBefore);
+        }
+        PenaltyEvaluation s1Eval = s1Val.penaltyEvaluation();
         long s1Total = s1Eval.totalWeightedPenalty();
         if (stage1Observer != null) {
             stage1Observer.accept(s1Lessons, s1Eval);
@@ -345,6 +377,7 @@ public final class CpSatSchedulingEngine implements SchedulingEngine {
             s2RawStatus = s2Solver.solve(s2Built.model());
         } catch (RuntimeException ex) {
             long s2SolveNanos = Math.max(0L, System.nanoTime() - s2SolveStart);
+            log.warn("Stage 2 native solver exception: {}: {}", ex.getClass().getSimpleName(), ex.getMessage());
             String note = "Stage 2 native fault (" + ex.getClass().getSimpleName() + "); Stage 1 incumbent preserved.";
             TimetableQualityReport qr = fallbackReport(s1Eval, note, false, s1BuildNanos, s1SolveNanos,
                     s2BuildNanos, s2SolveNanos, s1Stats.decisionVariables(), s2Stats, 0L, 0L);
@@ -387,6 +420,8 @@ public final class CpSatSchedulingEngine implements SchedulingEngine {
                 );
             }
             // MODEL_INVALID or unexpected INFEASIBLE after Stage 1 succeeded!
+            log.warn("Stage 2 returned unexpected native status={} (deadlineExpired={}, s1Total={}, remainingSec={})",
+                    s2Native, deadline.isExpired(), s1Total, String.format("%.3f", deadline.remainingSeconds()));
             List<CandidateDomainDiagnostic> errIssues = new ArrayList<>(preIssues);
             String errCode = s2Native == SolverNativeStatus.INFEASIBLE
                     ? "STAGE_2_INCONSISTENT_INFEASIBLE"
@@ -410,11 +445,31 @@ public final class CpSatSchedulingEngine implements SchedulingEngine {
             );
         }
 
-        // Decode Stage 2 and run strict independent objective parity verification!
+        // Decode Stage 2 and run strict independent hard-constraint + objective parity verification!
         long s2DecStart = System.nanoTime();
         List<ScheduledLesson> s2Lessons = TimetableSolutionDecoder.decode(s2Solver, prep.indexedProblem(), s2Built.registry());
         long s2DecodeNanos = Math.max(0L, System.nanoTime() - s2DecStart);
-        PenaltyEvaluation s2Eval = IndependentPenaltyEvaluator.evaluate(problem, s2Lessons);
+        ScheduleValidationResult s2Val = IndependentScheduleValidator.validate(problem, s2Lessons);
+        if (!s2Val.valid()) {
+            List<CandidateDomainDiagnostic> vIssues = new ArrayList<>(preIssues);
+            vIssues.add(new CandidateDomainDiagnostic(
+                    "STAGE_2_HARD_VALIDATION_FAILED", "VALIDATOR", null, null, null, null, List.of(), true,
+                    "Stage 2 produced " + s2Val.hardViolationCount() + " hard constraint violation(s); rejected."));
+            String note = "Stage 2 failed independent hard validation (" + s2Val.hardViolationCount()
+                    + " violation(s)); Stage 1 validated incumbent preserved.";
+            TimetableQualityReport qr = fallbackReport(s1Eval, note, false, s1BuildNanos, s1SolveNanos,
+                    s2BuildNanos, s2SolveNanos, s1Stats.decisionVariables(), s2Stats, s2Branches, s2Conflicts);
+            return new SchedulingResult(
+                    SchedulingStatus.INTERNAL_ERROR,
+                    s1Lessons,
+                    s1Total,
+                    new SchedulingDiagnostics(note, s2Native, deadline.isExpired(), false, vIssues),
+                    combinedMetrics(prepNanos, s1BuildNanos + s2BuildNanos, s1SolveNanos + s2SolveNanos,
+                            s1DecodeNanos + s2DecodeNanos, totalStartNanos, s2Stats, s1Solver, s2Solver, heapBefore),
+                    qr
+            );
+        }
+        PenaltyEvaluation s2Eval = s2Val.penaltyEvaluation();
         long s2Total = s2Eval.totalWeightedPenalty();
 
         double rawSolverObj = s2Solver.objectiveValue();
@@ -426,6 +481,11 @@ public final class CpSatSchedulingEngine implements SchedulingEngine {
         boolean parityMatched = exactDoubleInt && roundedSolverObj == s2Total;
 
         if (!parityMatched) {
+            long exprEval = s2Built.objectiveInfo() != null && s2Built.objectiveInfo().objectiveExpr() != null
+                    ? s2Solver.value(s2Built.objectiveInfo().objectiveExpr())
+                    : Long.MIN_VALUE;
+            log.warn("Stage 2 objective parity mismatch: rawSolverObj={} solverValueOfExpr={} independent={} s2Native={}",
+                    rawSolverObj, exprEval, s2Total, s2Native);
             List<CandidateDomainDiagnostic> mismatchIssues = new ArrayList<>(preIssues);
             mismatchIssues.add(new CandidateDomainDiagnostic(
                     "OBJECTIVE_PARITY_MISMATCH", "OBJECTIVE", null, null, null, null, List.of(), true,
@@ -603,6 +663,37 @@ public final class CpSatSchedulingEngine implements SchedulingEngine {
                         Math.max(0L, System.nanoTime() - totalStartNanos),
                         stats.decisionVariables(), stats.auxiliaryVariables(), stats.totalConstraints(),
                         0L, 0L, 0.0, 0L),
+                null
+        );
+    }
+
+    private static SchedulingResult invalidOutputResult(
+            ScheduleValidationResult val,
+            SolverNativeStatus nativeStatus,
+            boolean timedOut,
+            List<CandidateDomainDiagnostic> preIssues,
+            long prepNanos,
+            long buildNanos,
+            long solveNanos,
+            long decodeNanos,
+            long totalStartNanos,
+            SolverModelStatistics stats,
+            CpSolver s1Solver,
+            CpSolver s2Solver,
+            long heapBefore
+    ) {
+        List<CandidateDomainDiagnostic> issues = new ArrayList<>(preIssues);
+        issues.add(new CandidateDomainDiagnostic(
+                "INDEPENDENT_VALIDATION_FAILED", "VALIDATOR", null, null, null, null, List.of(), true,
+                "Generated timetable failed independent validation with " + val.hardViolationCount() + " hard violation(s)."));
+        return new SchedulingResult(
+                SchedulingStatus.INTERNAL_ERROR,
+                List.of(),
+                null,
+                new SchedulingDiagnostics("Independent validation rejected candidate (" + val.hardViolationCount()
+                        + " hard violation(s)).", nativeStatus, timedOut, false, issues),
+                combinedMetrics(prepNanos, buildNanos, solveNanos, decodeNanos,
+                        totalStartNanos, stats, s1Solver, s2Solver, heapBefore),
                 null
         );
     }

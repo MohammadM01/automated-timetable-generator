@@ -623,11 +623,9 @@ class SchoolConfigService implements SchoolConfigOperations {
             missingSteps.add("SCHEDULING_RULES");
         }
 
-        // Future module — explicitly reported honestly as NOT_IMPLEMENTED (blocking generation!)
-        items.add(new DiagnosticItem("SCHEDULING_ENGINE", "NOT_IMPLEMENTED",
-                "Production OR-Tools CP-SAT scheduling engine is not implemented yet.", true));
-        missingSteps.add("SCHEDULING_ENGINE");
-        blockingIssues.add("Production scheduling engine module is not implemented yet.");
+        // Phase 15.5 asynchronous CP-SAT scheduling engine and independent validator are live.
+        items.add(new DiagnosticItem("SCHEDULING_ENGINE", "COMPLETE",
+                "Asynchronous CP-SAT scheduling engine and independent validator are ready.", false));
 
         String nextAction;
         if (targetYear.isEmpty()) {

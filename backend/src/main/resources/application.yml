@@ -87,6 +87,18 @@ ism:
   app:
     environment: ${ISM_ENVIRONMENT}
     database-schema: ${DB_SCHEMA:ism_app}
+  generation:
+    enabled: ${GENERATION_WORKER_ENABLED:true}
+    worker-count: ${GENERATION_WORKER_COUNT:1}
+    solver-search-workers: ${GENERATION_SOLVER_WORKERS:2}
+    max-queued-global: ${GENERATION_MAX_QUEUED_GLOBAL:10}
+    max-attempts: ${GENERATION_MAX_ATTEMPTS:3}
+    lease-duration: ${GENERATION_LEASE_DURATION:60s}
+    heartbeat-interval: ${GENERATION_HEARTBEAT_INTERVAL:15s}
+    poll-interval-ms: ${GENERATION_POLL_INTERVAL_MS:400}
+    default-time-budget-seconds: ${GENERATION_DEFAULT_BUDGET_SECONDS:30}
+    max-time-budget-seconds: ${GENERATION_MAX_BUDGET_SECONDS:120}
+    shutdown-grace-period: ${GENERATION_SHUTDOWN_GRACE_PERIOD:10s}
   security:
     cookie-secure: ${COOKIE_SECURE:false}
     trust-forwarded-headers: ${TRUST_FORWARDED_HEADERS:false}

@@ -154,13 +154,13 @@ class BackendFoundationIntegrationTest {
         }
     }
 
-    // Check #4: Flyway executes V1 through V9 on a newly created database
+    // Check #4: Flyway executes V1 through V10 on a newly created database
     @Test
     void flywayExecutedFoundationMigrationOnFreshDatabase() {
         MigrationInfo current = flyway.info().current();
         assertThat(current).isNotNull();
-        assertThat(current.getVersion().getVersion()).isEqualTo("9");
-        assertThat(current.getDescription()).isEqualTo("scheduling rules and locked lessons");
+        assertThat(current.getVersion().getVersion()).isEqualTo("10");
+        assertThat(current.getDescription()).isEqualTo("generation jobs and alternatives");
         assertThat(current.getState().isApplied()).isTrue();
         assertThat(current.getChecksum()).isNotNull();
     }
@@ -247,7 +247,9 @@ class BackendFoundationIntegrationTest {
                 "scheduling_rule_profiles",
                 "subject_slot_preferences",
                 "locked_lessons",
-                "locked_lesson_slots"
+                "locked_lesson_slots",
+                "generation_jobs",
+                "generation_job_alternatives"
         );
     }
 

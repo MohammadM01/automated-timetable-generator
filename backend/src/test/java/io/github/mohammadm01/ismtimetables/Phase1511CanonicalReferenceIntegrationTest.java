@@ -211,7 +211,7 @@ class Phase1511CanonicalReferenceIntegrationTest {
         JsonNode cs = objectMapper.readTree(mockMvc.perform(get("/api/v1/school/config-status")
                         .cookie(school.jsession())).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(cs.get("readyForGeneration").asBoolean()).isFalse();
-        assertThat(cs.toString()).contains("\"NOT_IMPLEMENTED\"");
+        assertThat(cs.toString()).contains("\"SCHEDULING_ENGINE\"");
 
         // Emit REAL Markdown tables from decoded Fixture A output!
         printClassTable("FIXA V G1", school.vG1Id(), problem, lessons, school.subjectCodes(), school.teacherLabels());

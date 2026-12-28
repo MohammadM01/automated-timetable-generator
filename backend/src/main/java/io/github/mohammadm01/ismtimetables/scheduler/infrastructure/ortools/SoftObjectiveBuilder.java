@@ -358,7 +358,7 @@ final class SoftObjectiveBuilder {
             }
         }
 
-        return new ObjectiveBuildResult(worstCaseBound, constantOffset, false);
+        return new ObjectiveBuildResult(worstCaseBound, constantOffset, totalExpr, false);
     }
 
     private static String placementKey(UUID assignmentId, int duration, UUID startSlotId) {
@@ -517,9 +517,9 @@ final class SoftObjectiveBuilder {
         return 0L;
     }
 
-    record ObjectiveBuildResult(long worstCaseUpperBound, long constantOffset, boolean cancelled) {
+    record ObjectiveBuildResult(long worstCaseUpperBound, long constantOffset, LinearExpr objectiveExpr, boolean cancelled) {
         static ObjectiveBuildResult cancelledResult() {
-            return new ObjectiveBuildResult(0L, 0L, true);
+            return new ObjectiveBuildResult(0L, 0L, null, true);
         }
     }
 }

@@ -143,23 +143,31 @@ Covering:
 
 ---
 
-## 6. Independent Post-Solver Validation
+## 6. Independent Post-Solver Validation *(Implemented — Phase 15.4)*
 
 To prevent subtle modeling bugs from ever publishing a broken timetable:
-- The **Independent Validator** is a **pure deterministic Java checker** with zero imports from `com.google.ortools`.
-- It receives `(ImmutableSnapshot, CandidateLessonList)` and verifies from scratch using direct maps/counters:
-  - All `CON-H01`–`CON-H20` hard constraints (collisions, block continuity, break/day boundaries, exact weekly & block counts, caps, availability, principal limits, locked lessons, valid calendar slots).
-- If **any** hard violation is found, the candidate is **rejected immediately**, `SOLVER_ERROR` is logged with a diagnostic diff, and publication is impossible (`BR-010`).
+- **`IndependentScheduleValidator`** (`scheduler.domain`) is a **pure deterministic Java checker** with zero imports from `com.google.ortools`, Spring, or JPA.
+- It receives `(SchedulingProblem, List<ScheduledLesson>)` and verifies from scratch: all active V1.0 hard constraints (`CON-H01`, `H02`, `H04`–`H19`), explicit principal policy codes (`PRINCIPAL_TEACHING_DISABLED_VIOLATION`, `PRINCIPAL_DAILY_MAX_EXCEEDED`, `PRINCIPAL_WEEKLY_MAX_EXCEEDED`), structural integrity (`NULL_OR_MALFORMED_LESSON`, `DUPLICATE_LESSON_PLACEMENT`, `UNKNOWN_ASSIGNMENT`, `UNKNOWN_SLOT`, `INVALID_WORKING_DAY`, `DAY_ID_MISMATCH`, `UNEXPECTED_LOCKED_FLAG`), and exact independent scoring via `IndependentPenaltyEvaluator`.
+- Wired as a **mandatory gate** inside `CpSatSchedulingEngine`: if **any** `ValidationSeverity.ERROR` violation occurs, the candidate is rejected (`INTERNAL_ERROR`) and never returned as valid (`BR-010`).
 
 ---
 
-## 7. Alternative Candidates & Diversity (`OQ-013`)
+## 7. Alternative Candidates & Diversity *(Implemented — Phase 15.3)*
 
-When the principal requests `N` alternatives (e.g., `N = 3`):
-1. Solve run 1 with baseline objective → store verified Candidate 1.
-2. Add a **no-good / Hamming distance constraint** measured strictly over **real `(classSection, subject, teacher, slot)` placements** — never over interchangeable internal lesson-occurrence IDs — requiring subsequent candidates to differ by at least `Δ` meaningful placements.
-3. Re-solve within remaining total budget.
-4. **Honesty guarantee:** A tightly constrained school may possess **only one** valid timetable (or hit time budget early). Return all verified distinct candidates found (`1..N`) with a clear explanation (`AC-021`).
+When the principal requests `N ∈ [1, 5]` alternatives via `SchedulingEngine.solveAlternatives(...)`:
+1. **`PreparedSchedulingInput`** is built once and shared safely across sequential attempts under **one shared monotonic `ExecutionDeadline`** and `CancellationToken`.
+2. **`MultiAlternativeOrchestrator`** applies CP-SAT **minimum-distance diversity cuts** (`sum(x[ci] ∈ S_p) ≤ |S_p| − ceil(0.08 × |S_0|)`) with deterministic derived seeds (`baseSeed + attempt × 7919`). When the distance bound proves infeasible or times out with budget remaining, it relaxes cleanly to an **exact no-good cut** (`delta = 1`) to preserve exhaustion accuracy on tightly constrained fixtures.
+3. Exclusion cuts propagate into Stage 2 optimization so optimizing alternative `k` cannot collapse back onto any earlier alternative.
+4. **`CanonicalTimetableFingerprint`** produces a permutation-invariant SHA-256 hash over sorted `(assignmentId, duration, lockedFlag, sorted occupiedSlotIds)` records and measures diversity strictly over unlocked (`locked == false`) placements.
+5. Every candidate must pass `IndependentScheduleValidator`; accepted alternatives are ranked deterministically by `qualityScore ASC → canonicalHash ASC → seed ASC`.
+6. **Honesty guarantee:** Tight fixtures return `1..N` with explicit `incompleteReason` (never claiming `INFEASIBLE_PROVEN` when valid solutions exist or time expired).
+
+**Canonical Fixture A Benchmark (`44T, 22C, 264A, 1,096P, 7 doubles, 8 locked`, `w=2`, `seed=42`):**
+- Single feasible: `465 ms`, `0` hard violations, quality `15,326`.
+- Single optimized (`15s` cap): `15,132 ms`, `15,326 → 12,120`, `0` hard violations.
+- 3 distinct alternatives (`20s` cap): `3/3` in `1,316 ms` (`TTFF 413 ms`, `minDiv 89.66%`, `avgDiv 90.27%`, `0` dups, `0` invalid, scores `[14892, 15278, 15326]`).
+- 5 distinct alternatives (`25s` cap): `5/5` in `2,779 ms` (`TTFF 416 ms`, `minDiv 89.20%`, `avgDiv 91.06%`, `0` dups, `0` invalid, scores `[14892, 14960, 15278, 15326, 15421]`).
+- Mid-solve cancellation: `CANCELLED` in `28 ms`, heap delta `44 MB`.
 
 ---
 

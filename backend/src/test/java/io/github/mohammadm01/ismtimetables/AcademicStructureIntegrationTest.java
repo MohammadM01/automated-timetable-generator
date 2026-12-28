@@ -471,7 +471,7 @@ class AcademicStructureIntegrationTest {
                 .andExpect(jsonPath("$.items[?(@.category=='SUBJECTS')].status").value("MISSING"))
                 .andExpect(jsonPath("$.items[?(@.category=='TEACHING_ASSIGNMENTS')].status").value("MISSING"))
                 .andExpect(jsonPath("$.items[?(@.category=='SCHEDULING_RULES')].status").value("COMPLETE"))
-                .andExpect(jsonPath("$.items[?(@.category=='SCHEDULING_ENGINE')].status").value("NOT_IMPLEMENTED"));
+                .andExpect(jsonPath("$.items[?(@.category=='SCHEDULING_ENGINE')].status").value("COMPLETE"));
 
         // Direct DB checks: runtime cannot DELETE standards/class_sections (42501), cross-school FK (23503), XOR (23514)
         final String fClass = firstClassId;
