@@ -119,6 +119,21 @@ final class HardConstraintBuilder {
             }
         }
 
+        // 3b. CON-H21 (Phase F13 optional): Room collision prevention (no simultaneous room double-booking).
+        //     Double blocks appear in BOTH occupied slots' room reverse index, guaranteeing same-room continuity!
+        if (indexed.problem().roomSchedulingEnabled()) {
+            for (int r = 0; r < indexed.numRooms(); r++) {
+                if (cancel.isCancelled()) return false;
+                for (int s = 0; s < indexed.numSlots(); s++) {
+                    int[] cands = domain.candidatesForRoomSlot(r, s);
+                    if (cands.length >= 2) {
+                        model.addAtMostOne(toVars(reg, cands));
+                        reg.recordConstraint();
+                    }
+                }
+            }
+        }
+
         // Precompute teacher-day & teacher-slot occupancy helpers once for daily/free/consecutive rules
         boolean breakResets = indexed.problem().breakResetsConsecutive();
         for (int t = 0; t < indexed.numTeachers(); t++) {

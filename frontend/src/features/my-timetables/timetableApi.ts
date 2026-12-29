@@ -218,6 +218,18 @@ export const timetableApi = {
     return wrapVersioned(res.data, res.headers);
   },
 
+  async reassignRoom(
+    versionId: string,
+    body: { lessonKey: string; targetRoomId: string | null; idempotencyKey?: string },
+    etag: string
+  ): Promise<VersionedResponse<EditResponse>> {
+    const res = await http.post<EditResponse>(`/api/v1/timetables/${versionId}/edits/room`, body, {
+      headers: { "If-Match": etag },
+      validateStatus: (s) => (s >= 200 && s < 300) || s === 422,
+    });
+    return wrapVersioned(res.data, res.headers);
+  },
+
   async undo(versionId: string, etag: string): Promise<VersionedResponse<TimetableDetail>> {
     const res = await http.post<TimetableDetail>(
       `/api/v1/timetables/${versionId}/undo`,

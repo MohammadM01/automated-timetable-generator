@@ -137,3 +137,8 @@ Evaluated options for storing scheduling rules and soft-constraint weights:
 - [Database Integrity Test Plan (`DB-IT-001`–`DB-IT-030`)](database/integrity-test-plan.md)
 - **ER Diagrams:** [Overview](diagrams/database-erd-overview.md) | [Identity & Tenancy](diagrams/identity-and-tenancy-erd.md) | [School Config](diagrams/school-configuration-erd.md) | [Assignments](diagrams/teaching-assignment-erd.md) | [Scheduling & Jobs](diagrams/scheduling-and-jobs-erd.md) | [Timetable Versioning](diagrams/timetable-versioning-erd.md)
 - **Database ADRs:** [ADR-0007](adr/0007-database-identifier-strategy.md) | [ADR-0008](adr/0008-relational-integrity-and-tenant-isolation.md) | [ADR-0009](adr/0009-timetable-versioning.md) | [ADR-0010](adr/0010-job-concurrency-and-persistence.md)
+
+## Forward-Only Migrations (Post-V13)
+
+- **Phase F12 (`V14__teacher_substitution_management.sql`):** Adds `substitution_policies`, `teacher_absences`, `substitution_plans`, and `substitution_assignments` with composite tenant FKs, active conflict partial unique indexes, idempotent confirm keys, and `SELECT/INSERT/UPDATE` runtime grants (no `DELETE`).
+- **Phase F13 (`V15__room_and_resource_management.sql`):** Adds optional `room_settings` (`room_scheduling_enabled DEFAULT false`), `rooms` (soft-deactivated, no runtime `DELETE`), `room_availability_overrides`, `class_room_policies`, `subject_room_requirements`, and `locked_lesson_rooms` with composite tenant FKs and capacity/category check constraints.

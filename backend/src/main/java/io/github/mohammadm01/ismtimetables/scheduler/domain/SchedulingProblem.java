@@ -7,7 +7,7 @@ import java.util.UUID;
 
 /**
  * Pure, deeply immutable, scheduler-owned problem definition containing all V1.0 inputs
- * required by candidate domain generation and future Phase 15.1 CP-SAT model construction.
+ * plus optional Phase F13 room/resource scheduling inputs.
  * <p>
  * Zero dependencies on Spring, JPA, HTTP, {@code schoolconfig}, or Google OR-Tools.
  * Carries zero sensitive user, account, session, or authentication data.
@@ -25,8 +25,33 @@ public record SchedulingProblem(
         List<ClassSectionSpec> classes,
         List<AssignmentSpec> assignments,
         List<SubjectSlotPrefSpec> subjectSlotPreferences,
-        List<LockedPlacementSpec> lockedPlacements
+        List<LockedPlacementSpec> lockedPlacements,
+        boolean roomSchedulingEnabled,
+        List<RoomSpec> rooms,
+        RoomSoftWeights roomSoftWeights
 ) {
+    /** Backward-compatible 13-arg constructor with room scheduling disabled. */
+    public SchedulingProblem(
+            UUID schoolId,
+            UUID academicYearId,
+            long schedulingConfigRevision,
+            long calendarRevision,
+            boolean breakResetsConsecutive,
+            SoftRuleWeights softWeights,
+            List<Integer> workingDaysOfWeek,
+            List<TimeSlotSpec> teachingSlots,
+            List<TeacherSpec> teachers,
+            List<ClassSectionSpec> classes,
+            List<AssignmentSpec> assignments,
+            List<SubjectSlotPrefSpec> subjectSlotPreferences,
+            List<LockedPlacementSpec> lockedPlacements
+    ) {
+        this(schoolId, academicYearId, schedulingConfigRevision, calendarRevision,
+                breakResetsConsecutive, softWeights, workingDaysOfWeek, teachingSlots,
+                teachers, classes, assignments, subjectSlotPreferences, lockedPlacements,
+                false, List.of(), RoomSoftWeights.ZERO);
+    }
+
     public SchedulingProblem {
         Objects.requireNonNull(schoolId, "schoolId must not be null");
         Objects.requireNonNull(academicYearId, "academicYearId must not be null");
@@ -38,6 +63,8 @@ public record SchedulingProblem(
         assignments = List.copyOf(assignments);
         subjectSlotPreferences = List.copyOf(subjectSlotPreferences);
         lockedPlacements = List.copyOf(lockedPlacements);
+        rooms = rooms == null ? List.of() : List.copyOf(rooms);
+        roomSoftWeights = roomSoftWeights == null ? RoomSoftWeights.ZERO : roomSoftWeights;
     }
 
     public enum SubjectSlotPref {
@@ -54,6 +81,65 @@ public record SchedulingProblem(
             int balancedFreeSpread,
             int avoidAdjacentSingles
     ) {
+    }
+
+    public record RoomSoftWeights(
+            int homeRoomBonus,
+            int minimizeRoomChanges,
+            int minimizeBuildingChanges,
+            int preferredSubjectRoom,
+            int avoidUnnecessaryLab
+    ) {
+        public static final RoomSoftWeights ZERO = new RoomSoftWeights(0, 0, 0, 0, 0);
+    }
+
+    public record RoomSpec(
+            UUID roomId,
+            String roomCode,
+            String category,
+            String building,
+            String floorLabel,
+            int capacity,
+            Set<String> equipmentTags,
+            boolean active,
+            Set<UUID> unavailableSlotIds,
+            Set<UUID> preferredSlotIds
+    ) {
+        public RoomSpec {
+            Objects.requireNonNull(roomId, "roomId must not be null");
+            Objects.requireNonNull(roomCode, "roomCode must not be null");
+            category = category == null ? "REGULAR_CLASSROOM" : category;
+            building = building == null ? "Main" : building;
+            floorLabel = floorLabel == null ? "Ground" : floorLabel;
+            equipmentTags = equipmentTags == null ? Set.of() : Set.copyOf(equipmentTags);
+            unavailableSlotIds = unavailableSlotIds == null ? Set.of() : Set.copyOf(unavailableSlotIds);
+            preferredSlotIds = preferredSlotIds == null ? Set.of() : Set.copyOf(preferredSlotIds);
+        }
+
+        public boolean isSpecialistLab() {
+            return "COMPUTER_LAB".equals(category)
+                    || "SCIENCE_LAB".equals(category)
+                    || "ART_MUSIC_ROOM".equals(category)
+                    || "AUDITORIUM".equals(category)
+                    || "SPORTS_GROUND".equals(category);
+        }
+    }
+
+    public record RoomRequirementSpec(
+            String requiredCategory,
+            Set<String> requiredEquipment,
+            UUID mandatoryRoomId,
+            UUID preferredRoomId,
+            boolean roomFree,
+            boolean shareAcrossStandards
+    ) {
+        public RoomRequirementSpec {
+            requiredEquipment = requiredEquipment == null ? Set.of() : Set.copyOf(requiredEquipment);
+        }
+
+        public boolean hasSpecialistRequirement() {
+            return requiredCategory != null || mandatoryRoomId != null || !requiredEquipment.isEmpty();
+        }
     }
 
     public record TimeSlotSpec(
@@ -101,13 +187,27 @@ public record SchedulingProblem(
             UUID classSectionId,
             UUID standardId,
             String displayName,
-            Set<UUID> unavailableSlotIds
+            Set<UUID> unavailableSlotIds,
+            Integer studentStrength,
+            UUID homeRoomId,
+            Set<UUID> permittedRoomIds
     ) {
+        /** Backward-compatible 4-arg constructor. */
+        public ClassSectionSpec(
+                UUID classSectionId,
+                UUID standardId,
+                String displayName,
+                Set<UUID> unavailableSlotIds
+        ) {
+            this(classSectionId, standardId, displayName, unavailableSlotIds, null, null, Set.of());
+        }
+
         public ClassSectionSpec {
             Objects.requireNonNull(classSectionId, "classSectionId must not be null");
             Objects.requireNonNull(standardId, "standardId must not be null");
             Objects.requireNonNull(displayName, "displayName must not be null");
             unavailableSlotIds = Set.copyOf(unavailableSlotIds);
+            permittedRoomIds = permittedRoomIds == null ? Set.of() : Set.copyOf(permittedRoomIds);
         }
     }
 
@@ -124,8 +224,30 @@ public record SchedulingProblem(
             int remainingSingles,
             int remainingDoubles,
             Integer dailyMaxPeriods,
-            Integer minDistinctDays
+            Integer minDistinctDays,
+            RoomRequirementSpec roomRequirement
     ) {
+        /** Backward-compatible 13-arg constructor. */
+        public AssignmentSpec(
+                UUID assignmentId,
+                UUID classSectionId,
+                UUID standardId,
+                UUID subjectId,
+                UUID teacherId,
+                int requiredSingles,
+                int requiredDoubles,
+                int lockedSingles,
+                int lockedDoubles,
+                int remainingSingles,
+                int remainingDoubles,
+                Integer dailyMaxPeriods,
+                Integer minDistinctDays
+        ) {
+            this(assignmentId, classSectionId, standardId, subjectId, teacherId,
+                    requiredSingles, requiredDoubles, lockedSingles, lockedDoubles,
+                    remainingSingles, remainingDoubles, dailyMaxPeriods, minDistinctDays, null);
+        }
+
         public AssignmentSpec {
             Objects.requireNonNull(assignmentId, "assignmentId must not be null");
             Objects.requireNonNull(classSectionId, "classSectionId must not be null");
@@ -166,8 +288,21 @@ public record SchedulingProblem(
             UUID classSectionId,
             UUID teacherId,
             int durationPeriods,
-            List<UUID> occupiedSlotIds
+            List<UUID> occupiedSlotIds,
+            UUID lockedRoomId
     ) {
+        /** Backward-compatible 6-arg constructor. */
+        public LockedPlacementSpec(
+                UUID lockId,
+                UUID assignmentId,
+                UUID classSectionId,
+                UUID teacherId,
+                int durationPeriods,
+                List<UUID> occupiedSlotIds
+        ) {
+            this(lockId, assignmentId, classSectionId, teacherId, durationPeriods, occupiedSlotIds, null);
+        }
+
         public LockedPlacementSpec {
             Objects.requireNonNull(lockId, "lockId must not be null");
             Objects.requireNonNull(assignmentId, "assignmentId must not be null");

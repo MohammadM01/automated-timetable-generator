@@ -16,6 +16,8 @@ import io.github.mohammadm01.ismtimetables.generation.infrastructure.GenerationJ
 import io.github.mohammadm01.ismtimetables.generation.infrastructure.GenerationJobStore.CancelOutcome;
 import io.github.mohammadm01.ismtimetables.generation.infrastructure.GenerationJobStore.JobRecord;
 import io.github.mohammadm01.ismtimetables.generation.infrastructure.GenerationProperties;
+import io.github.mohammadm01.ismtimetables.rooms.application.RoomOperations;
+import io.github.mohammadm01.ismtimetables.rooms.domain.RoomModels.RoomReadinessIssue;
 import io.github.mohammadm01.ismtimetables.scheduler.domain.ExecutionMode;
 import io.github.mohammadm01.ismtimetables.scheduler.domain.SchedulingProblem;
 import io.github.mohammadm01.ismtimetables.schoolconfig.application.SchedulingConfigOperations;
@@ -50,6 +52,7 @@ public class GenerationJobService {
 
     private final GenerationJobStore store;
     private final SchedulingConfigOperations.SchedulingInputs schedulingInputs;
+    private final RoomOperations roomOperations;
     private final GenerationProperties props;
     private final AuditService auditService;
     private final ObjectMapper mapper;
@@ -58,6 +61,7 @@ public class GenerationJobService {
     public GenerationJobService(
             GenerationJobStore store,
             SchedulingConfigOperations.SchedulingInputs schedulingInputs,
+            RoomOperations roomOperations,
             GenerationProperties props,
             AuditService auditService,
             ObjectMapper mapper,
@@ -65,6 +69,7 @@ public class GenerationJobService {
     ) {
         this.store = store;
         this.schedulingInputs = schedulingInputs;
+        this.roomOperations = roomOperations;
         this.props = props;
         this.auditService = auditService;
         this.mapper = mapper;
@@ -125,8 +130,15 @@ public class GenerationJobService {
                             + ", current r" + snapshot.schedulingConfigRevision() + "). Refresh and retry.");
         }
 
-        // Adapt into pure immutable SchedulingProblem JSONB payload
-        SchedulingProblem problem = SchedulingInputAdapter.adapt(snapshot);
+        // Adapt into pure immutable SchedulingProblem JSONB payload (with optional Phase F13 room enrichment)
+        List<RoomReadinessIssue> roomIssues = roomOperations.checkReadiness(auth.schoolId(), req.academicYearId());
+        if (!roomIssues.isEmpty()) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_ROOM_CONFIGURATION",
+                    "Room configuration has blocking issue(s): " + roomIssues.get(0).message());
+        }
+        SchedulingProblem baseProblem = SchedulingInputAdapter.adapt(snapshot);
+        SchedulingProblem problem = RoomProblemEnricher.enrich(
+                baseProblem, roomOperations.loadSnapshotData(auth.schoolId(), req.academicYearId()));
         String snapshotJson = mapper.writeValueAsString(problem);
         String displayMetadataJson = bundle.displayMetadata() != null
                 ? mapper.writeValueAsString(bundle.displayMetadata())

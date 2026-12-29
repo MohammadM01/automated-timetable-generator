@@ -159,8 +159,8 @@ class BackendFoundationIntegrationTest {
     void flywayExecutedFoundationMigrationOnFreshDatabase() {
         MigrationInfo current = flyway.info().current();
         assertThat(current).isNotNull();
-        assertThat(current.getVersion().getVersion()).isEqualTo("14");
-        assertThat(current.getDescription()).isEqualTo("teacher substitution management");
+        assertThat(current.getVersion().getVersion()).isEqualTo("15");
+        assertThat(current.getDescription()).isEqualTo("room and resource management");
         assertThat(current.getState().isApplied()).isTrue();
         assertThat(current.getChecksum()).isNotNull();
     }
@@ -256,7 +256,13 @@ class BackendFoundationIntegrationTest {
                 "substitution_policies",
                 "teacher_absences",
                 "substitution_plans",
-                "substitution_assignments"
+                "substitution_assignments",
+                "room_settings",
+                "rooms",
+                "room_availability_overrides",
+                "class_room_policies",
+                "subject_room_requirements",
+                "locked_lesson_rooms"
         );
     }
 

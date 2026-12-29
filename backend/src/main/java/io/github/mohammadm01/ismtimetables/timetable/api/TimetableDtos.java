@@ -57,6 +57,13 @@ public final class TimetableDtos {
     ) {
     }
 
+    public record EditRoomRequest(
+            @NotBlank(message = "lessonKey is required.") String lessonKey,
+            UUID targetRoomId,
+            @Size(max = 128) String idempotencyKey
+    ) {
+    }
+
     public record PublishRequest(
             @Size(max = 400) String note
     ) {

@@ -454,4 +454,78 @@ public final class TimetableEditEngine {
         }
         return "The selected target period is not a valid teaching slot.";
     }
+
+    /**
+     * Reassigns the room of an existing lesson (preserving exact time slots and double-block continuity).
+     * Rejects locked lesson room changes and any violation detected by {@link IndependentScheduleValidator}.
+     */
+    public static EditOutcome applyRoomChange(
+            SchedulingProblem problem,
+            SchedulingDisplayMetadata metadata,
+            List<ScheduledLesson> currentLessons,
+            String targetLessonKey,
+            UUID targetRoomId
+    ) {
+        Objects.requireNonNull(problem, "problem must not be null");
+        Objects.requireNonNull(currentLessons, "currentLessons must not be null");
+        int idx = -1;
+        for (int i = 0; i < currentLessons.size(); i++) {
+            if (lessonKey(currentLessons.get(i)).equals(targetLessonKey)) {
+                idx = i;
+                break;
+            }
+        }
+        if (idx < 0) {
+            return new EditOutcome(false, currentLessons, List.of(), List.of(),
+                    CanonicalTimetableFingerprint.of(currentLessons).sha256Hex(),
+                    null, null, null,
+                    List.of(new ConflictDetail("LESSON_NOT_FOUND", "INTEGRITY", null, null, null, null,
+                            null, null, null, null, null, null, null, "Selected lesson was not found.")),
+                    "Selected lesson was not found.");
+        }
+        ScheduledLesson source = currentLessons.get(idx);
+        if (source.locked()) {
+            return new EditOutcome(false, currentLessons, List.of(source), List.of(source),
+                    CanonicalTimetableFingerprint.of(currentLessons).sha256Hex(),
+                    null, null, null,
+                    List.of(new ConflictDetail("LOCKED_LESSON", "CON-H17", source.teacherId(), null,
+                            source.classSectionId(), null, source.subjectId(), null, null, null, null,
+                            source.startSlotId(), null, "Locked lesson room cannot be changed directly.")),
+                    "Locked lesson room cannot be changed directly.");
+        }
+        ScheduledLesson updated = new ScheduledLesson(
+                source.assignmentId(), source.classSectionId(), source.subjectId(),
+                source.teacherId(), source.dayId(), source.startSlotId(),
+                source.durationPeriods(), source.occupiedSlotIds(), source.locked(), targetRoomId
+        );
+        List<ScheduledLesson> candidate = new ArrayList<>(currentLessons);
+        candidate.set(idx, updated);
+        ScheduleValidationResult beforeVal = IndependentScheduleValidator.validate(problem, currentLessons);
+        ScheduleValidationResult afterVal = IndependentScheduleValidator.validate(problem, candidate);
+        String hash = CanonicalTimetableFingerprint.of(candidate).sha256Hex();
+        Long qBefore = beforeVal.qualityScore();
+        Long qAfter = afterVal.qualityScore();
+        Long delta = (qBefore != null && qAfter != null) ? (qAfter - qBefore) : null;
+        if (!afterVal.valid()) {
+            List<ConflictDetail> conflicts = afterVal.violations().stream()
+                    .filter(ScheduleViolation::isHardError)
+                    .map(v -> new ConflictDetail(
+                            v.code(), v.constraintId(), v.teacherId(), null,
+                            v.classSectionId(), null, v.subjectId(), null, null,
+                            v.dayOfWeek(), dayLabel(v.dayOfWeek() != null ? v.dayOfWeek() : 0),
+                            v.slotId(), slotLabel(metadata, v.slotId(), v.sequenceNo() != null ? v.sequenceNo() : 0),
+                            v.message()))
+                    .toList();
+            return new EditOutcome(false, currentLessons, List.of(source), List.of(updated),
+                    hash, qAfter, delta, afterVal, conflicts,
+                    conflicts.isEmpty() ? "Room change violates scheduling constraints." : conflicts.get(0).message());
+        }
+        String roomLabel = problem.rooms().stream()
+                .filter(r -> r.roomId().equals(targetRoomId))
+                .map(SchedulingProblem.RoomSpec::roomCode)
+                .findFirst().orElse(targetRoomId == null ? "Room-free" : targetRoomId.toString().substring(0, 6));
+        return new EditOutcome(true, List.copyOf(candidate), List.of(source), List.of(updated),
+                hash, qAfter, delta, afterVal, List.of(),
+                "Changed room for " + describeLesson(metadata, source) + " to " + roomLabel);
+    }
 }

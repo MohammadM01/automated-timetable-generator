@@ -44,7 +44,8 @@ final class TimetableSolutionDecoder {
                     startSlotId,
                     lp.durationPeriods(),
                     lp.occupiedSlotIds(),
-                    true
+                    true,
+                    indexed.problem().roomSchedulingEnabled() ? lp.lockedRoomId() : null
             ));
         }
 
@@ -60,6 +61,9 @@ final class TimetableSolutionDecoder {
                     occIds.add(indexed.slot(sIdx).slotId());
                 }
                 TimeSlotSpec startSlot = indexed.slot(cp.startSlotIndex());
+                UUID roomId = (indexed.problem().roomSchedulingEnabled() && cp.roomIndex() >= 0)
+                        ? indexed.room(cp.roomIndex()).roomId()
+                        : null;
                 lessons.add(new ScheduledLesson(
                         as.assignmentId(),
                         as.classSectionId(),
@@ -69,7 +73,8 @@ final class TimetableSolutionDecoder {
                         startSlot.slotId(),
                         cp.durationPeriods(),
                         occIds,
-                        false
+                        false,
+                        roomId
                 ));
             }
         }

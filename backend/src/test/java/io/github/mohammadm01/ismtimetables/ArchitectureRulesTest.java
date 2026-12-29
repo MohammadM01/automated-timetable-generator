@@ -115,4 +115,15 @@ class ArchitectureRulesTest {
                     "..timetable.infrastructure..",
                     "..generation.infrastructure.."
             );
+
+    @ArchTest
+    static final ArchRule roomsUsesPublicPortsNotOtherModulePersistence = noClasses()
+            .that().resideInAPackage("..rooms..")
+            .should().dependOnClassesThat().resideInAnyPackage(
+                    "..schoolconfig.persistence..",
+                    "..identity.persistence..",
+                    "..timetable.infrastructure..",
+                    "..generation.infrastructure..",
+                    "..scheduler.infrastructure.ortools.."
+            );
 }

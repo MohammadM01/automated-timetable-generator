@@ -3,6 +3,7 @@ package io.github.mohammadm01.ismtimetables.scheduler.domain;
 import io.github.mohammadm01.ismtimetables.scheduler.domain.SchedulingProblem.AssignmentSpec;
 import io.github.mohammadm01.ismtimetables.scheduler.domain.SchedulingProblem.ClassSectionSpec;
 import io.github.mohammadm01.ismtimetables.scheduler.domain.SchedulingProblem.LockedPlacementSpec;
+import io.github.mohammadm01.ismtimetables.scheduler.domain.SchedulingProblem.RoomSpec;
 import io.github.mohammadm01.ismtimetables.scheduler.domain.SchedulingProblem.SubjectSlotPref;
 import io.github.mohammadm01.ismtimetables.scheduler.domain.SchedulingProblem.SubjectSlotPrefSpec;
 import io.github.mohammadm01.ismtimetables.scheduler.domain.SchedulingProblem.TeacherSpec;
@@ -64,6 +65,11 @@ public final class IndexedSchedulingProblem {
 
     private final BitSet[] classUnavailable;   // [classIdx] -> slotIdx
     private final BitSet[] classLocked;        // [classIdx] -> slotIdx
+
+    private final List<RoomSpec> rooms;
+    private final Map<UUID, Integer> roomIdToIndex;
+    private final BitSet[] roomUnavailable;    // [roomIdx] -> slotIdx
+    private final BitSet[] roomLocked;         // [roomIdx] -> slotIdx
 
     // Subject slot prohibitions/preferences keyed by dense (classIdx, subjectIdx, slotIdx)
     private final Map<Long, SubjectSlotPref> subjectSlotPrefs;
@@ -199,15 +205,36 @@ public final class IndexedSchedulingProblem {
             assignmentTeacherIndex[a] = requireIndex(teacherIdToIndex, as.teacherId(), "teacherId");
         }
 
-        // 6. Locked placements populate teacherLocked & classLocked bitsets
+        // 5b. Rooms sorted deterministically by UUID (empty when roomSchedulingEnabled is false)
+        List<RoomSpec> sortedRooms = new ArrayList<>(problem.roomSchedulingEnabled() ? problem.rooms() : List.of());
+        sortedRooms.sort(Comparator.comparing(RoomSpec::roomId));
+        this.rooms = List.copyOf(sortedRooms);
+        this.roomIdToIndex = new HashMap<>(rooms.size() * 2 + 1);
+        this.roomUnavailable = new BitSet[rooms.size()];
+        this.roomLocked = new BitSet[rooms.size()];
+        for (int r = 0; r < rooms.size(); r++) {
+            RoomSpec rs = rooms.get(r);
+            if (roomIdToIndex.put(rs.roomId(), r) != null) {
+                throw new IllegalArgumentException("Duplicate roomId: " + rs.roomId());
+            }
+            roomUnavailable[r] = toBitSet(rs.unavailableSlotIds(), "room.unavailableSlotIds");
+            roomLocked[r] = new BitSet(slots.size());
+        }
+
+        // 6. Locked placements populate teacherLocked, classLocked, and optional roomLocked bitsets
         for (LockedPlacementSpec lp : problem.lockedPlacements()) {
             int tIdx = requireIndex(teacherIdToIndex, lp.teacherId(), "locked.teacherId");
             int cIdx = requireIndex(classIdToIndex, lp.classSectionId(), "locked.classSectionId");
             requireIndex(assignmentIdToIndex, lp.assignmentId(), "locked.assignmentId");
+            Integer rIdx = (problem.roomSchedulingEnabled() && lp.lockedRoomId() != null)
+                    ? roomIdToIndex.get(lp.lockedRoomId()) : null;
             for (UUID sid : lp.occupiedSlotIds()) {
                 int sIdx = requireIndex(slotIdToIndex, sid, "locked.occupiedSlotId");
                 teacherLocked[tIdx].set(sIdx);
                 classLocked[cIdx].set(sIdx);
+                if (rIdx != null) {
+                    roomLocked[rIdx].set(sIdx);
+                }
             }
         }
 
@@ -263,6 +290,16 @@ public final class IndexedSchedulingProblem {
 
     public boolean isClassUnavailable(int cIdx, int sIdx) { return classUnavailable[cIdx].get(sIdx); }
     public boolean isClassLocked(int cIdx, int sIdx) { return classLocked[cIdx].get(sIdx); }
+
+    public int numRooms() { return rooms.size(); }
+    public RoomSpec room(int roomIdx) { return rooms.get(roomIdx); }
+    public int roomIndexOrMinusOne(UUID roomId) {
+        if (roomId == null) return -1;
+        Integer idx = roomIdToIndex.get(roomId);
+        return idx == null ? -1 : idx;
+    }
+    public boolean isRoomUnavailable(int rIdx, int sIdx) { return roomUnavailable[rIdx].get(sIdx); }
+    public boolean isRoomLocked(int rIdx, int sIdx) { return roomLocked[rIdx].get(sIdx); }
 
     public SubjectSlotPref subjectSlotPref(int cIdx, int subIdx, int sIdx) {
         return subjectSlotPrefs.get(prefKey(cIdx, subIdx, sIdx));

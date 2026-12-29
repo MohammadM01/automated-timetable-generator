@@ -11,8 +11,13 @@ import io.github.mohammadm01.ismtimetables.scheduler.domain.CandidateDomain;
 import io.github.mohammadm01.ismtimetables.scheduler.domain.CandidatePlacement;
 import io.github.mohammadm01.ismtimetables.scheduler.domain.IndependentPenaltyEvaluator;
 import io.github.mohammadm01.ismtimetables.scheduler.domain.IndexedSchedulingProblem;
+import io.github.mohammadm01.ismtimetables.scheduler.domain.RoomSoftPenaltyEvaluator;
 import io.github.mohammadm01.ismtimetables.scheduler.domain.ScheduledLesson;
 import io.github.mohammadm01.ismtimetables.scheduler.domain.SchedulingProblem.AssignmentSpec;
+import io.github.mohammadm01.ismtimetables.scheduler.domain.SchedulingProblem.ClassSectionSpec;
+import io.github.mohammadm01.ismtimetables.scheduler.domain.SchedulingProblem.LockedPlacementSpec;
+import io.github.mohammadm01.ismtimetables.scheduler.domain.SchedulingProblem.RoomSoftWeights;
+import io.github.mohammadm01.ismtimetables.scheduler.domain.SchedulingProblem.RoomSpec;
 import io.github.mohammadm01.ismtimetables.scheduler.domain.SchedulingProblem.SoftRuleWeights;
 import io.github.mohammadm01.ismtimetables.scheduler.domain.SchedulingProblem.SubjectSlotPref;
 import io.github.mohammadm01.ismtimetables.scheduler.domain.SchedulingProblem.SubjectSlotPrefSpec;
@@ -329,6 +334,36 @@ final class SoftObjectiveBuilder {
             }
         }
 
+        // Phase F13 optional linear room soft penalties (exact parity with RoomSoftPenaltyEvaluator)
+        if (indexed.problem().roomSchedulingEnabled()) {
+            RoomSoftWeights rw = indexed.problem().roomSoftWeights();
+            for (LockedPlacementSpec lp : indexed.problem().lockedPlacements()) {
+                int rIdx = indexed.roomIndexOrMinusOne(lp.lockedRoomId());
+                if (rIdx < 0) continue;
+                int aIdx = indexed.assignmentIndex(lp.assignmentId());
+                ClassSectionSpec cs = indexed.classSection(indexed.assignmentClassIndex(aIdx));
+                int hIdx = indexed.roomIndexOrMinusOne(cs.homeRoomId());
+                RoomSpec home = hIdx >= 0 ? indexed.room(hIdx) : null;
+                long lpPen = RoomSoftPenaltyEvaluator.placementPenalty(
+                        rw, cs, indexed.assignment(aIdx), indexed.room(rIdx), home);
+                if (lpPen > 0L) {
+                    constantOffset = Math.addExact(constantOffset, lpPen);
+                }
+            }
+            for (int ci = 0; ci < allCands.size(); ci++) {
+                CandidatePlacement cp = allCands.get(ci);
+                if (cp.roomIndex() < 0) continue;
+                ClassSectionSpec cs = indexed.classSection(cp.classIndex());
+                int hIdx = indexed.roomIndexOrMinusOne(cs.homeRoomId());
+                RoomSpec home = hIdx >= 0 ? indexed.room(hIdx) : null;
+                long pen = RoomSoftPenaltyEvaluator.placementPenalty(
+                        rw, cs, indexed.assignment(cp.assignmentIndex()), indexed.room(cp.roomIndex()), home);
+                if (pen > 0L) {
+                    objective.addTerm(reg.var(ci), pen);
+                }
+            }
+        }
+
         if (constantOffset > 0L) {
             objective.add(constantOffset);
         }
@@ -341,27 +376,30 @@ final class SoftObjectiveBuilder {
             reg.recordConstraint();
         }
 
-        // Map Stage 1 hints strictly by STABLE IDENTITY (assignmentId:duration:startSlotId), never array index!
+        // Map Stage 1 hints strictly by STABLE IDENTITY (assignmentId:duration:startSlotId[:roomId])!
         if (stage1Incumbent != null && !stage1Incumbent.isEmpty()) {
+            boolean roomsOn = indexed.problem().roomSchedulingEnabled();
             Set<String> chosenKeys = new HashSet<>(stage1Incumbent.size() * 2);
             for (ScheduledLesson l : stage1Incumbent) {
                 if (!l.locked()) {
-                    chosenKeys.add(placementKey(l.assignmentId(), l.durationPeriods(), l.startSlotId()));
+                    chosenKeys.add(placementKey(l.assignmentId(), l.durationPeriods(), l.startSlotId(),
+                            roomsOn ? l.roomId() : null));
                 }
             }
             for (int ci = 0; ci < allCands.size(); ci++) {
                 CandidatePlacement cp = allCands.get(ci);
                 UUID aId = indexed.assignment(cp.assignmentIndex()).assignmentId();
                 UUID sId = indexed.slot(cp.startSlotIndex()).slotId();
-                model.addHint(reg.var(ci), chosenKeys.contains(placementKey(aId, cp.durationPeriods(), sId)));
+                UUID rId = (roomsOn && cp.roomIndex() >= 0) ? indexed.room(cp.roomIndex()).roomId() : null;
+                model.addHint(reg.var(ci), chosenKeys.contains(placementKey(aId, cp.durationPeriods(), sId, rId)));
             }
         }
 
         return new ObjectiveBuildResult(worstCaseBound, constantOffset, totalExpr, false);
     }
 
-    private static String placementKey(UUID assignmentId, int duration, UUID startSlotId) {
-        return assignmentId + ":" + duration + ":" + startSlotId;
+    private static String placementKey(UUID assignmentId, int duration, UUID startSlotId, UUID roomId) {
+        return assignmentId + ":" + duration + ":" + startSlotId + (roomId != null ? ":" + roomId : "");
     }
 
     private static long addTeacherDayGaps(

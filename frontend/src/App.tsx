@@ -37,6 +37,7 @@ const JobDetailPage = lazy(() => import("./features/generation/JobDetailPage"));
 const TimetablesPage = lazy(() => import("./features/my-timetables/TimetablesPage"));
 const TimetableEditorPage = lazy(() => import("./features/my-timetables/TimetableEditorPage"));
 const ReportsPage = lazy(() => import("./features/reports/ReportsPage"));
+const RoomsPage = lazy(() => import("./features/rooms/RoomsPage"));
 const SubstitutionsPage = lazy(() => import("./features/substitutions/SubstitutionsPage"));
 
 const queryClient = new QueryClient({
@@ -95,6 +96,7 @@ export function App() {
                       <Route path="classes" element={<ClassesPage />} />
                       <Route path="subjects" element={<SubjectsPage />} />
                       <Route path="curriculum" element={<CurriculumPage />} />
+                      <Route path="rooms" element={<RoomsPage />} />
                       <Route path="import" element={<ImportPage />} />
                       <Route path="assignments" element={<AssignmentsPage />} />
                       <Route path="rules" element={<RulesPage />} />

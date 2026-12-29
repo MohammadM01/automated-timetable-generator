@@ -4,6 +4,7 @@ import java.util.Arrays;
 
 /**
  * Sparse immutable candidate start placement for a single {@link LessonDemand}.
+ * {@code roomIndex == -1} when room scheduling is disabled or the lesson is room-free.
  */
 public record CandidatePlacement(
         int candidateIndex,
@@ -15,8 +16,26 @@ public record CandidatePlacement(
         int dayIndex,
         int durationPeriods,
         int startSlotIndex,
-        int[] occupiedSlotIndices
+        int[] occupiedSlotIndices,
+        int roomIndex
 ) {
+    /** Backward-compatible 10-arg constructor without room index. */
+    public CandidatePlacement(
+            int candidateIndex,
+            int demandIndex,
+            int assignmentIndex,
+            int classIndex,
+            int subjectIndex,
+            int teacherIndex,
+            int dayIndex,
+            int durationPeriods,
+            int startSlotIndex,
+            int[] occupiedSlotIndices
+    ) {
+        this(candidateIndex, demandIndex, assignmentIndex, classIndex, subjectIndex,
+                teacherIndex, dayIndex, durationPeriods, startSlotIndex, occupiedSlotIndices, -1);
+    }
+
     public CandidatePlacement {
         if (durationPeriods != 1 && durationPeriods != 2) {
             throw new IllegalArgumentException("CandidatePlacement durationPeriods must be 1 or 2.");
@@ -45,6 +64,7 @@ public record CandidatePlacement(
                 && dayIndex == other.dayIndex
                 && durationPeriods == other.durationPeriods
                 && startSlotIndex == other.startSlotIndex
+                && roomIndex == other.roomIndex
                 && Arrays.equals(occupiedSlotIndices, other.occupiedSlotIndices);
     }
 
@@ -53,6 +73,7 @@ public record CandidatePlacement(
         int result = Integer.hashCode(candidateIndex);
         result = 31 * result + Integer.hashCode(demandIndex);
         result = 31 * result + Integer.hashCode(startSlotIndex);
+        result = 31 * result + Integer.hashCode(roomIndex);
         result = 31 * result + Arrays.hashCode(occupiedSlotIndices);
         return result;
     }

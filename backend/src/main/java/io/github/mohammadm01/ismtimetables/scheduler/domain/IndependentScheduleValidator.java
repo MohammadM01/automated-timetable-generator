@@ -471,6 +471,11 @@ public final class IndependentScheduleValidator {
                     "Total scheduled periods (" + totalPeriods + ") do not match required total (" + expectedPeriods + ")."));
         }
 
+        // Phase F13 optional room & resource constraint verification
+        if (problem.roomSchedulingEnabled()) {
+            validateRooms(problem, lessons, slotById, classById, assignById, violations);
+        }
+
         violations.sort(VIOLATION_ORDER);
         int hardCount = 0;
         int warnCount = 0;
@@ -506,5 +511,128 @@ public final class IndependentScheduleValidator {
             List<UUID> occupiedSlotIds
     ) {
         return assignmentId + "|" + classSectionId + "|" + teacherId + "|" + durationPeriods + "|" + occupiedSlotIds;
+    }
+
+    private static void validateRooms(
+            SchedulingProblem problem,
+            List<ScheduledLesson> lessons,
+            Map<UUID, TimeSlotSpec> slotById,
+            Map<UUID, ClassSectionSpec> classById,
+            Map<UUID, AssignmentSpec> assignById,
+            List<ScheduleViolation> violations
+    ) {
+        Map<UUID, SchedulingProblem.RoomSpec> roomById = new HashMap<>();
+        for (SchedulingProblem.RoomSpec r : problem.rooms()) {
+            roomById.put(r.roomId(), r);
+        }
+
+        // Index declared locked rooms by exact lock signature
+        Map<String, UUID> lockedRoomBySig = new HashMap<>();
+        for (LockedPlacementSpec lp : problem.lockedPlacements()) {
+            if (lp.lockedRoomId() != null) {
+                lockedRoomBySig.put(
+                        lockSignature(lp.assignmentId(), lp.classSectionId(), lp.teacherId(),
+                                lp.durationPeriods(), lp.occupiedSlotIds()),
+                        lp.lockedRoomId()
+                );
+            }
+        }
+
+        Map<String, List<ScheduledLesson>> roomSlotOcc = new HashMap<>();
+        for (ScheduledLesson l : lessons) {
+            if (l == null) continue;
+            AssignmentSpec as = assignById.get(l.assignmentId());
+            if (as == null) continue;
+            ClassSectionSpec cs = classById.get(l.classSectionId());
+            SchedulingProblem.RoomRequirementSpec req = as.roomRequirement();
+
+            // Locked room preservation
+            if (l.locked()) {
+                String sig = lockSignature(l.assignmentId(), l.classSectionId(), l.teacherId(),
+                        l.durationPeriods(), l.occupiedSlotIds());
+                UUID expectedRoom = lockedRoomBySig.get(sig);
+                if (expectedRoom != null && !expectedRoom.equals(l.roomId())) {
+                    violations.add(new ScheduleViolation("LOCKED_ROOM_VIOLATION", ValidationSeverity.ERROR, "CON-H22",
+                            l.assignmentId(), l.teacherId(), l.classSectionId(), l.subjectId(),
+                            l.dayId(), null, l.startSlotId(), null,
+                            "Locked lesson room does not match required locked room reservation."));
+                }
+            }
+
+            if (req != null && req.roomFree()) {
+                continue;
+            }
+            if (l.roomId() == null) {
+                violations.add(new ScheduleViolation("MISSING_REQUIRED_ROOM", ValidationSeverity.ERROR, "CON-H22",
+                        l.assignmentId(), l.teacherId(), l.classSectionId(), l.subjectId(),
+                        l.dayId(), null, l.startSlotId(), null,
+                        "Room scheduling is enabled, but lesson has no assigned room."));
+                continue;
+            }
+            SchedulingProblem.RoomSpec room = roomById.get(l.roomId());
+            if (room == null || !room.active()) {
+                violations.add(new ScheduleViolation("UNKNOWN_OR_INACTIVE_ROOM", ValidationSeverity.ERROR, "CON-H22",
+                        l.assignmentId(), l.teacherId(), l.classSectionId(), l.subjectId(),
+                        l.dayId(), null, l.startSlotId(), null,
+                        "Lesson references an unknown or inactive room."));
+                continue;
+            }
+            if (cs != null && cs.studentStrength() != null && room.capacity() < cs.studentStrength()) {
+                violations.add(new ScheduleViolation("ROOM_CAPACITY_EXCEEDED", ValidationSeverity.ERROR, "CON-H22",
+                        l.assignmentId(), l.teacherId(), l.classSectionId(), l.subjectId(),
+                        l.dayId(), null, l.startSlotId(), null,
+                        "Room " + room.roomCode() + " capacity (" + room.capacity()
+                                + ") is below class strength (" + cs.studentStrength() + ")."));
+            }
+            if (req != null) {
+                if (req.mandatoryRoomId() != null && !req.mandatoryRoomId().equals(room.roomId())) {
+                    violations.add(new ScheduleViolation("MANDATORY_ROOM_MISMATCH", ValidationSeverity.ERROR, "CON-H22",
+                            l.assignmentId(), l.teacherId(), l.classSectionId(), l.subjectId(),
+                            l.dayId(), null, l.startSlotId(), null,
+                            "Lesson must use its mandatory room."));
+                }
+                if (req.requiredCategory() != null && !req.requiredCategory().equals(room.category())) {
+                    violations.add(new ScheduleViolation("ROOM_CATEGORY_MISMATCH", ValidationSeverity.ERROR, "CON-H22",
+                            l.assignmentId(), l.teacherId(), l.classSectionId(), l.subjectId(),
+                            l.dayId(), null, l.startSlotId(), null,
+                            "Room " + room.roomCode() + " category (" + room.category()
+                                    + ") does not match required " + req.requiredCategory() + "."));
+                }
+                if (!req.requiredEquipment().isEmpty() && !room.equipmentTags().containsAll(req.requiredEquipment())) {
+                    violations.add(new ScheduleViolation("ROOM_EQUIPMENT_MISMATCH", ValidationSeverity.ERROR, "CON-H22",
+                            l.assignmentId(), l.teacherId(), l.classSectionId(), l.subjectId(),
+                            l.dayId(), null, l.startSlotId(), null,
+                            "Room " + room.roomCode() + " lacks required equipment " + req.requiredEquipment() + "."));
+                }
+            }
+            for (UUID sid : l.occupiedSlotIds()) {
+                TimeSlotSpec spec = slotById.get(sid);
+                if (room.unavailableSlotIds().contains(sid)) {
+                    violations.add(new ScheduleViolation("ROOM_UNAVAILABLE", ValidationSeverity.ERROR, "CON-H22",
+                            l.assignmentId(), l.teacherId(), l.classSectionId(), l.subjectId(),
+                            spec != null ? spec.dayId() : l.dayId(),
+                            spec != null ? spec.dayOfWeek() : null,
+                            sid,
+                            spec != null ? spec.sequenceNo() : null,
+                            "Room " + room.roomCode() + " is unavailable during this teaching slot."));
+                }
+                roomSlotOcc.computeIfAbsent(room.roomId() + ":" + sid, k -> new ArrayList<>()).add(l);
+            }
+        }
+
+        roomSlotOcc.forEach((key, occList) -> {
+            if (occList.size() > 1) {
+                ScheduledLesson first = occList.get(0);
+                UUID sid = UUID.fromString(key.substring(key.indexOf(':') + 1));
+                TimeSlotSpec s = slotById.get(sid);
+                SchedulingProblem.RoomSpec room = roomById.get(first.roomId());
+                violations.add(new ScheduleViolation("ROOM_COLLISION", ValidationSeverity.ERROR, "CON-H21",
+                        first.assignmentId(), first.teacherId(), first.classSectionId(), first.subjectId(),
+                        s != null ? s.dayId() : first.dayId(), s != null ? s.dayOfWeek() : null,
+                        sid, s != null ? s.sequenceNo() : null,
+                        "Room " + (room != null ? room.roomCode() : first.roomId())
+                                + " is double-booked across " + occList.size() + " lessons in this slot."));
+            }
+        });
     }
 }

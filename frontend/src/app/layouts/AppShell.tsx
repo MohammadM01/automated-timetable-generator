@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import {
   BookOpen,
+  Building2,
   CalendarDays,
   CalendarRange,
   ChevronDown,
@@ -52,6 +53,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
       { label: "Classes", to: "/app/classes", icon: GraduationCap, keywords: "standards divisions sections" },
       { label: "Subjects", to: "/app/subjects", icon: BookOpen, keywords: "catalogue colors codes" },
       { label: "Curriculum", to: "/app/curriculum", icon: CalendarDays, keywords: "weekly periods doubles requirements" },
+      { label: "Rooms & facilities", to: "/app/rooms", icon: Building2, keywords: "classroom lab auditorium sports library capacity" },
       { label: "Import data", to: "/app/import", icon: Upload, keywords: "excel xlsx upload onboard template" },
     ],
   },

@@ -3751,6 +3751,172 @@ paths:
       responses:
         "200": { description: PDF register, content: { application/pdf: { schema: { type: string, format: binary } } } }
 
+  /rooms/settings:
+    get:
+      tags: [Rooms]
+      operationId: getRoomSettings
+      summary: Get optional school room scheduling settings
+      responses:
+        "200": { description: OK }
+    put:
+      tags: [Rooms]
+      operationId: updateRoomSettings
+      summary: Update room scheduling settings and soft weights
+      responses:
+        "200": { description: OK }
+  /rooms:
+    get:
+      tags: [Rooms]
+      operationId: listRooms
+      summary: List rooms with optional filters
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [Rooms]
+      operationId: createRoom
+      summary: Create a room or facility
+      responses:
+        "201": { description: Created }
+  /rooms/bulk:
+    post:
+      tags: [Rooms]
+      operationId: bulkCreateRooms
+      summary: Bulk create rooms
+      responses:
+        "201": { description: Created }
+  /rooms/{roomId}:
+    get:
+      tags: [Rooms]
+      operationId: getRoom
+      summary: Get room details
+      responses:
+        "200": { description: OK }
+    put:
+      tags: [Rooms]
+      operationId: updateRoom
+      summary: Update or deactivate a room
+      responses:
+        "200": { description: OK }
+  /rooms/{roomId}/availability:
+    get:
+      tags: [Rooms]
+      operationId: listRoomAvailability
+      summary: List room availability overrides
+      responses:
+        "200": { description: OK }
+    put:
+      tags: [Rooms]
+      operationId: saveRoomAvailability
+      summary: Replace room availability overrides
+      responses:
+        "200": { description: OK }
+  /rooms/class-policies:
+    get:
+      tags: [Rooms]
+      operationId: listClassRoomPolicies
+      summary: List class strength and home room policies
+      responses:
+        "200": { description: OK }
+  /rooms/class-policies/{classSectionId}:
+    put:
+      tags: [Rooms]
+      operationId: upsertClassRoomPolicy
+      summary: Set class strength, home room, and permitted rooms
+      responses:
+        "200": { description: OK }
+  /rooms/subject-requirements:
+    get:
+      tags: [Rooms]
+      operationId: listSubjectRoomRequirements
+      summary: List subject room requirements
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [Rooms]
+      operationId: createSubjectRoomRequirement
+      summary: Create subject room requirement
+      responses:
+        "201": { description: Created }
+  /rooms/subject-requirements/{requirementId}:
+    delete:
+      tags: [Rooms]
+      operationId: deleteSubjectRoomRequirement
+      summary: Delete subject room requirement
+      responses:
+        "204": { description: No Content }
+  /rooms/locked-lesson-rooms:
+    get:
+      tags: [Rooms]
+      operationId: listLockedLessonRooms
+      summary: List locked lesson room reservations
+      responses:
+        "200": { description: OK }
+  /rooms/locked-lesson-rooms/{lockId}:
+    put:
+      tags: [Rooms]
+      operationId: setLockedLessonRoom
+      summary: Assign or clear room for locked lesson
+      responses:
+        "204": { description: No Content }
+  /rooms/readiness:
+    get:
+      tags: [Rooms]
+      operationId: checkRoomReadiness
+      summary: Check room scheduling readiness issues
+      responses:
+        "200": { description: OK }
+  /rooms/timetables/{versionId}:
+    get:
+      tags: [Rooms]
+      operationId: getRoomTimetable
+      summary: Load individual or consolidated room timetable and utilization
+      responses:
+        "200": { description: OK }
+  /rooms/timetables/{versionId}/available-rooms:
+    get:
+      tags: [Rooms]
+      operationId: getAvailableRoomsForSlot
+      summary: Find available rooms for a timetable slot
+      responses:
+        "200": { description: OK }
+  /rooms/timetables/{versionId}/export/xlsx:
+    get:
+      tags: [Rooms]
+      operationId: exportRoomXlsx
+      summary: Export room schedules and utilization workbook (XLSX)
+      responses:
+        "200": { description: OK, content: { application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: { schema: { type: string, format: binary } } } }
+  /rooms/timetables/{versionId}/export/pdf:
+    get:
+      tags: [Rooms]
+      operationId: exportRoomPdf
+      summary: Export room schedules and utilization report (PDF)
+      responses:
+        "200": { description: OK, content: { application/pdf: { schema: { type: string, format: binary } } } }
+  /rooms/import/template:
+    get:
+      tags: [Rooms]
+      operationId: downloadRoomImportTemplate
+      summary: Download blank or Fixture A sample room-enabled Excel workbook
+      responses:
+        "200": { description: OK, content: { application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: { schema: { type: string, format: binary } } } }
+  /rooms/import:
+    post:
+      tags: [Rooms]
+      operationId: importRoomWorkbook
+      summary: Validate and atomically import optional room sheets from XLSX
+      responses:
+        "200": { description: Committed }
+        "422": { description: Validation errors (rolled back) }
+  /timetables/{versionId}/edits/room:
+    post:
+      tags: [Timetables]
+      operationId: reassignTimetableLessonRoom
+      summary: Reassign room for a lesson in a timetable draft
+      responses:
+        "200": { description: OK }
+        "422": { description: Constraint conflict }
+
 components:
   securitySchemes:
     sessionCookie:

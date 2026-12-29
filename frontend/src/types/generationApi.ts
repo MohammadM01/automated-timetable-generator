@@ -162,6 +162,7 @@ export interface ScheduledLesson {
   durationPeriods: number;
   occupiedSlotIds: string[];
   locked: boolean;
+  roomId?: string | null;
 }
 
 export interface AlternativePlacementsResponse {

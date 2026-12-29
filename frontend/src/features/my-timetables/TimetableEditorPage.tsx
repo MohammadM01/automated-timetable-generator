@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowLeft,
+  Building2,
   CheckCircle2,
   Coffee,
   Copy,
@@ -44,6 +45,7 @@ import {
   type MoveSuggestion,
   type TimetableDetail,
 } from "./timetableApi";
+import { roomsApi, ROOM_CATEGORY_LABELS, type AvailableRoomView } from "../rooms/roomsApi";
 
 type EditorMode = "class" | "teacher" | "all-classes" | "all-teachers" | "analytics" | "revisions";
 
@@ -117,6 +119,9 @@ export default function TimetableEditorPage({ publishedMode = false }: { publish
   const [mobileView, setMobileView] = useState<"day" | "week">("day");
   const [mobileDayIdx, setMobileDayIdx] = useState(0);
   const [suggestionsOpen, setSuggestionsOpen] = useState(true);
+  const [roomModalOpen, setRoomModalOpen] = useState(false);
+  const [availableRooms, setAvailableRooms] = useState<AvailableRoomView[]>([]);
+  const [loadingRooms, setLoadingRooms] = useState(false);
 
   const meta = metaQuery.data ?? null;
   const indexed = useMemo(
@@ -227,6 +232,56 @@ export default function TimetableEditorPage({ publishedMode = false }: { publish
     },
     onError: (err) => setApiError(err instanceof ApiClientError ? err : null),
   });
+
+  const roomChangeMut = useMutation({
+    mutationFn: (vars: { lessonKey: string; targetRoomId: string | null }) => {
+      if (!etag) throw new Error("Missing ETag.");
+      return timetableApi.reassignRoom(resolvedId, vars, etag);
+    },
+    onSuccess: (res) => {
+      setApiError(null);
+      setRoomModalOpen(false);
+      if (res.data.applied) {
+        setConflicts([]);
+        setSelectedLessonKey(null);
+        syncVersion({ data: res.data.timetable, etag: res.etag });
+        toast.notify({ title: res.data.message, tone: "success" });
+      } else {
+        setConflicts(res.data.conflicts);
+        toast.notify({ title: "Room change blocked", description: res.data.message, tone: "danger" });
+      }
+    },
+    onError: (err) => {
+      setRoomModalOpen(false);
+      setApiError(err instanceof ApiClientError ? err : null);
+    },
+  });
+
+  const hasRoomData = useMemo(() => lessons.some((l) => Boolean(l.roomId)), [lessons]);
+  const roomsQuery = useQuery({
+    queryKey: ["school", schoolId, "rooms-active"],
+    queryFn: ({ signal }) => roomsApi.listRooms({ activeOnly: true }, signal),
+    enabled: Boolean(schoolId && hasRoomData),
+  });
+  const roomCodeById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const r of roomsQuery.data ?? []) m.set(r.id, r.roomCode);
+    return m;
+  }, [roomsQuery.data]);
+
+  const openRoomModal = async () => {
+    if (!selectedLessonObj) return;
+    setRoomModalOpen(true);
+    setLoadingRooms(true);
+    try {
+      const list = await roomsApi.getAvailableRooms(resolvedId, selectedLessonObj.startSlotId);
+      setAvailableRooms(list);
+    } catch {
+      setAvailableRooms([]);
+    } finally {
+      setLoadingRooms(false);
+    }
+  };
 
   const undoMut = useMutation({
     mutationFn: () => timetableApi.undo(resolvedId, etag!),
@@ -478,6 +533,11 @@ export default function TimetableEditorPage({ publishedMode = false }: { publish
             {selectedLessonObj.durationPeriods === 2 ? " · Double block (2P)" : " · Single"} — tap or drop on a highlighted slot to move, or tap another lesson to swap.
           </span>
           <div className="flex items-center gap-2">
+            {hasRoomData && (
+              <Button variant="outline" size="sm" onClick={() => void openRoomModal()}>
+                <Building2 className="h-3.5 w-3.5" /> Change room
+              </Button>
+            )}
             <Button variant="outline" size="sm" onClick={() => setSuggestionsOpen((v) => !v)}>
               <Sparkles className="h-3.5 w-3.5" /> {suggestionsOpen ? "Hide tips" : "Show tips"}
             </Button>
@@ -675,6 +735,11 @@ export default function TimetableEditorPage({ publishedMode = false }: { publish
                                 </span>
                                 <span className="mt-0.5 text-[12px] text-[var(--ism-text-secondary)]">
                                   {sec}{lesson.durationPeriods === 2 ? " · Double (2P)" : ""}
+                                  {lesson.roomId && (
+                                    <span className="ml-1.5 rounded bg-[var(--ism-surface-muted)] px-1 py-0.5 font-mono text-[10px] font-semibold text-[var(--ism-text)]">
+                                      {roomCodeById.get(lesson.roomId) ?? "RM"}
+                                    </span>
+                                  )}
                                 </span>
                                 {lesson.locked && (
                                   <LockKeyhole className="absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 opacity-90" aria-label="Locked lesson" />
@@ -818,8 +883,13 @@ export default function TimetableEditorPage({ publishedMode = false }: { publish
                                       )}
                                     </span>
                                     {!compact && (
-                                      <span className="mt-0.5 w-full truncate text-[11px] text-[var(--ism-text-secondary)] leading-tight">
-                                        {sec}
+                                      <span className="mt-0.5 flex w-full items-center gap-1 truncate text-[11px] text-[var(--ism-text-secondary)] leading-tight">
+                                        <span className="truncate">{sec}</span>
+                                        {lesson.roomId && (
+                                          <span className="shrink-0 rounded bg-[var(--ism-surface-muted)] px-1 font-mono text-[9.5px] font-semibold text-[var(--ism-text)]">
+                                            {roomCodeById.get(lesson.roomId) ?? "RM"}
+                                          </span>
+                                        )}
                                       </span>
                                     )}
                                     {lesson.locked && (
@@ -1021,6 +1091,42 @@ export default function TimetableEditorPage({ publishedMode = false }: { publish
             </Button>
           </div>
         </form>
+      </Dialog>
+
+      {/* Reassign Room Dialog */}
+      <Dialog
+        open={roomModalOpen && Boolean(selectedLessonObj)}
+        onClose={() => setRoomModalOpen(false)}
+        title="Change room"
+        description="Select a free compatible room or choose any active room to validate constraints."
+      >
+        {loadingRooms ? (
+          <p className="py-4 text-[13px] text-[var(--ism-text-muted)]">Checking available rooms…</p>
+        ) : (
+          <div className="space-y-2 max-h-80 overflow-y-auto">
+            {availableRooms.map((r) => (
+              <button
+                key={r.roomId}
+                type="button"
+                onClick={() => selectedLessonKey && roomChangeMut.mutate({ lessonKey: selectedLessonKey, targetRoomId: r.roomId })}
+                className="flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--ism-border)] p-3 text-left hover:border-[var(--ism-primary)]"
+              >
+                <div>
+                  <p className="text-[13px] font-semibold text-[var(--ism-text)]">
+                    <span className="font-mono mr-1.5">{r.roomCode}</span>{r.displayName}
+                  </p>
+                  <p className="text-[11.5px] text-[var(--ism-text-secondary)]">
+                    {ROOM_CATEGORY_LABELS[r.category]} · {r.building} {r.floorLabel} · Cap {r.capacity}
+                  </p>
+                </div>
+                <Badge tone="success">Free</Badge>
+              </button>
+            ))}
+            {availableRooms.length === 0 && (
+              <p className="py-3 text-[13px] text-[var(--ism-text-muted)]">No free rooms found for this period.</p>
+            )}
+          </div>
+        )}
       </Dialog>
 
       {/* Duplicate / Restore Dialog */}

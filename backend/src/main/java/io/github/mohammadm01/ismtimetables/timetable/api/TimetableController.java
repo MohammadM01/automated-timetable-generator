@@ -7,6 +7,7 @@ import io.github.mohammadm01.ismtimetables.timetable.api.TimetableDtos.CreateDra
 import io.github.mohammadm01.ismtimetables.timetable.api.TimetableDtos.DuplicateVersionRequest;
 import io.github.mohammadm01.ismtimetables.timetable.api.TimetableDtos.EditMoveRequest;
 import io.github.mohammadm01.ismtimetables.timetable.api.TimetableDtos.EditResponse;
+import io.github.mohammadm01.ismtimetables.timetable.api.TimetableDtos.EditRoomRequest;
 import io.github.mohammadm01.ismtimetables.timetable.api.TimetableDtos.EditSwapRequest;
 import io.github.mohammadm01.ismtimetables.timetable.api.TimetableDtos.PublishRequest;
 import io.github.mohammadm01.ismtimetables.timetable.api.TimetableDtos.RenameVersionRequest;
@@ -171,6 +172,18 @@ public class TimetableController {
     ) {
         AuthorizedSchool auth = tenantPrincipalPort.requireActivePrincipal();
         VersionedPayload<EditResponse> res = service.applySwap(auth, versionId, ifMatch, req);
+        HttpStatus status = res.body().applied() ? HttpStatus.OK : HttpStatus.UNPROCESSABLE_ENTITY;
+        return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).eTag(res.etag()).body(res.body());
+    }
+
+    @PostMapping("/{versionId}/edits/room")
+    public ResponseEntity<EditResponse> reassignRoom(
+            @PathVariable UUID versionId,
+            @RequestHeader(value = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+            @Valid @RequestBody EditRoomRequest req
+    ) {
+        AuthorizedSchool auth = tenantPrincipalPort.requireActivePrincipal();
+        VersionedPayload<EditResponse> res = service.applyRoomChange(auth, versionId, ifMatch, req);
         HttpStatus status = res.body().applied() ? HttpStatus.OK : HttpStatus.UNPROCESSABLE_ENTITY;
         return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).eTag(res.etag()).body(res.body());
     }

@@ -18,6 +18,7 @@ import io.github.mohammadm01.ismtimetables.timetable.api.TimetableDtos.CreateDra
 import io.github.mohammadm01.ismtimetables.timetable.api.TimetableDtos.DuplicateVersionRequest;
 import io.github.mohammadm01.ismtimetables.timetable.api.TimetableDtos.EditMoveRequest;
 import io.github.mohammadm01.ismtimetables.timetable.api.TimetableDtos.EditResponse;
+import io.github.mohammadm01.ismtimetables.timetable.api.TimetableDtos.EditRoomRequest;
 import io.github.mohammadm01.ismtimetables.timetable.api.TimetableDtos.EditSwapRequest;
 import io.github.mohammadm01.ismtimetables.timetable.api.TimetableDtos.PublishRequest;
 import io.github.mohammadm01.ismtimetables.timetable.api.TimetableDtos.RenameVersionRequest;
@@ -314,6 +315,33 @@ public class TimetableService {
         EditOutcome outcome = TimetableEditEngine.applySwap(
                 problem, meta, rec.lessons(), req.lessonKeyA(), req.lessonKeyB());
         return commitEditOutcome(auth, rec, "SWAP", idemKey, outcome);
+    }
+
+    @Transactional
+    public VersionedPayload<EditResponse> applyRoomChange(
+            AuthorizedSchool auth,
+            UUID versionId,
+            String ifMatch,
+            EditRoomRequest req
+    ) {
+        long expected = parseIfMatch(ifMatch);
+        VersionFullRecord rec = store.findFullForSchool(auth.schoolId(), versionId, true)
+                .orElseThrow(() -> notFound("Timetable version was not found."));
+        ensureDraft(rec.header());
+        String idemKey = normalizeKey(req.idempotencyKey());
+        if (idemKey != null) {
+            Optional<RevisionRecord> prior = store.findRevisionByIdempotency(auth.schoolId(), versionId, idemKey);
+            if (prior.isPresent()) {
+                return buildAlreadyAppliedResponse(rec, prior.get(), auth.schoolId());
+            }
+        }
+        checkLock(rec.header(), expected);
+        SchedulingProblem problem = mapper.readValue(rec.inputSnapshotJson(), SchedulingProblem.class);
+        SchedulingDisplayMetadata meta = readMetaOrNull(rec.displayMetadataJson());
+        EditOutcome outcome = TimetableEditEngine.applyRoomChange(
+                problem, meta, rec.lessons(), req.lessonKey(), req.targetRoomId());
+        // Recorded under 'MOVE' action_type to preserve V12 ck_tr_action constraint without an extra migration
+        return commitEditOutcome(auth, rec, "MOVE", idemKey, outcome);
     }
 
     @Transactional

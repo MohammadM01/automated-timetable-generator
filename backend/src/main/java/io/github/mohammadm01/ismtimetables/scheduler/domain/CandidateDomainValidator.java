@@ -172,10 +172,10 @@ public final class CandidateDomainValidator {
             }
         }
 
-        // 4. Duplicate candidate sanity guard (defensive invariant check)
+        // 4. Duplicate candidate sanity guard (includes roomIndex for Phase F13 room-enabled candidates)
         Set<String> seenKeys = new HashSet<>(domain.totalCandidates() * 2 + 1);
         for (CandidatePlacement cp : domain.allCandidates()) {
-            String key = cp.demandIndex() + ":" + cp.startSlotIndex();
+            String key = cp.demandIndex() + ":" + cp.startSlotIndex() + ":" + cp.roomIndex();
             if (!seenKeys.add(key)) {
                 issues.add(new CandidateDomainDiagnostic(
                         "DUPLICATE_CANDIDATE", "CON-H13",

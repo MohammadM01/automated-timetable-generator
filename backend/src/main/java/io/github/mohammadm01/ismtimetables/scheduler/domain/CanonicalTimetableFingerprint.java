@@ -47,6 +47,9 @@ public final class CanonicalTimetableFingerprint {
                 if (i > 0) key.append(',');
                 key.append(sortedSlots.get(i));
             }
+            if (l.roomId() != null) {
+                key.append("|R:").append(l.roomId());
+            }
             String line = key.toString();
             canonicalAll.add(line);
             if (!l.locked()) {

@@ -135,6 +135,20 @@ public final class IndependentPenaltyEvaluator {
         total = Math.addExact(total, Math.multiplyExact(s07Bound, weights.balancedFreeSpread()));
         total = Math.addExact(total, Math.multiplyExact(s09Bound, weights.avoidAdjacentSingles()));
 
+        if (problem.roomSchedulingEnabled()) {
+            long totalBlocks = 0L;
+            for (AssignmentSpec a : problem.assignments()) {
+                totalBlocks = Math.addExact(totalBlocks, Math.addExact(a.requiredSingles(), a.requiredDoubles()));
+            }
+            SchedulingProblem.RoomSoftWeights rw = problem.roomSoftWeights();
+            long perBlockMax = (long) rw.homeRoomBonus()
+                    + rw.minimizeRoomChanges()
+                    + rw.minimizeBuildingChanges()
+                    + rw.preferredSubjectRoom()
+                    + rw.avoidUnnecessaryLab();
+            total = Math.addExact(total, Math.multiplyExact(totalBlocks, perBlockMax));
+        }
+
         if (total > MAX_EXACT_DOUBLE_INTEGER) {
             throw new ArithmeticException(
                     "Worst-case weighted objective bound (" + total + ") exceeds exact IEEE-754 double integer limit.");
@@ -368,6 +382,14 @@ public final class IndependentPenaltyEvaluator {
             totalWeighted = Math.addExact(totalWeighted, it.weightedPenalty());
             variableWeighted = Math.addExact(variableWeighted, Math.multiplyExact(it.variableRawPenalty(), (long) it.weight()));
             constantWeighted = Math.addExact(constantWeighted, Math.multiplyExact(it.constantRawPenalty(), (long) it.weight()));
+        }
+
+        // Phase F13 optional room soft penalty parity (strictly zero when roomSchedulingEnabled is false)
+        if (problem.roomSchedulingEnabled()) {
+            RoomSoftPenaltyEvaluator.RoomPenaltyBreakdown roomPen =
+                    RoomSoftPenaltyEvaluator.evaluate(problem, lessons);
+            totalWeighted = Math.addExact(totalWeighted, roomPen.totalWeightedPenalty());
+            variableWeighted = Math.addExact(variableWeighted, roomPen.totalWeightedPenalty());
         }
 
         return new PenaltyEvaluation(
