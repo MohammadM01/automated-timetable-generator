@@ -35,7 +35,7 @@ import {
 } from "./timetableTransform";
 import { ConsolidatedTimetableMatrix } from "./ConsolidatedTimetableMatrix";
 import { ScheduleAnalyticsPanel } from "./ScheduleAnalyticsPanel";
-import { isActiveJobStatus } from "../../types/generationApi";
+import { isActiveJobStatus, SOFT_CONSTRAINT_LABELS } from "../../types/generationApi";
 
 type ViewerMode = "class" | "teacher" | "all-classes" | "all-teachers" | "compare" | "analytics";
 
@@ -72,6 +72,23 @@ export default function JobDetailPage() {
   const [standardFilter, setStandardFilter] = useState("ALL");
   const [search, setSearch] = useState("");
   const [compact, setCompact] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const leftCompareRef = useRef<HTMLDivElement>(null);
+  const rightCompareRef = useRef<HTMLDivElement>(null);
+  const syncingScrollRef = useRef(false);
+
+  function syncCompareScroll(source: "left" | "right") {
+    if (syncingScrollRef.current) return;
+    const from = source === "left" ? leftCompareRef.current : rightCompareRef.current;
+    const to = source === "left" ? rightCompareRef.current : leftCompareRef.current;
+    if (!from || !to) return;
+    syncingScrollRef.current = true;
+    to.scrollTop = from.scrollTop;
+    to.scrollLeft = from.scrollLeft;
+    requestAnimationFrame(() => {
+      syncingScrollRef.current = false;
+    });
+  }
   const [highlightCode, setHighlightCode] = useState("");
   const [selectedLesson, setSelectedLesson] = useState<SelectedLessonDetail | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
@@ -232,7 +249,7 @@ export default function JobDetailPage() {
             <ArrowLeft className="h-3.5 w-3.5" /> Back to generation history
           </Link>
           <div className="mt-1 flex flex-wrap items-center gap-2">
-            <h1 className="text-[22px] sm:text-[26px] font-semibold tracking-[-0.03em] text-[var(--ism-text)]">
+            <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-[var(--ism-text)]">
               Generation run
             </h1>
             <Badge tone={job.status === "SUCCEEDED" ? "success" : job.status === "FAILED" || job.status === "INFEASIBLE" ? "danger" : "warning"}>
@@ -245,9 +262,8 @@ export default function JobDetailPage() {
             )}
           </div>
           <p className="mt-1 text-[12.5px] text-[var(--ism-text-secondary)] tabular-nums">
-            {job.returnedAlternatives}/{job.requestedAlternatives} alternative(s) · Total {formatDurationMs(job.totalDurationMs)} ·{" "}
-            Seed {job.randomSeed} · {meta ? `Profile: ${meta.ruleProfileName} (v${meta.ruleProfileVersion})` : `Config r${job.snapshotConfigRevision}`}
-            {job.terminationReason ? ` · ${humanizeCode(job.terminationReason)}` : ""}
+            {job.returnedAlternatives} of {job.requestedAlternatives} option{job.requestedAlternatives === 1 ? "" : "s"} ready · Completed in {formatDurationMs(job.totalDurationMs)}
+            {meta ? ` · Profile: ${meta.ruleProfileName}` : ""}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -276,7 +292,7 @@ export default function JobDetailPage() {
 
       {job.stale && (
         <div className="rounded-lg border border-[var(--ism-warning-border)] bg-[var(--ism-warning-bg)] px-4 py-2.5 text-[13px] text-[var(--ism-text)]">
-          <strong>Historical read-only view:</strong> School configuration has changed since this timetable was generated (snapshot r{job.snapshotConfigRevision}, current r{job.currentConfigRevision}). Displayed names, breaks, and periods come strictly from the immutable snapshot.
+          <strong>Historical read-only view:</strong> School settings have changed since this timetable was generated (saved v{job.snapshotConfigRevision}, current v{job.currentConfigRevision}). Displayed names, breaks, and periods reflect the original schedule version.
         </div>
       )}
 
@@ -287,21 +303,23 @@ export default function JobDetailPage() {
         />
       )}
 
-      {/* Alternative Cards */}
+      {/* Option Cards */}
       {alternatives.length > 0 && (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-[15px] font-semibold text-[var(--ism-text)]">
-              Independently validated alternatives ({alternatives.length})
+              Schedule options ({alternatives.length})
             </h2>
             <span className="text-[12px] text-[var(--ism-text-secondary)]">
-              Lower penalty score is better · Optimal claimed only when mathematically proven.
+              Lower balance score means fewer idle periods and smoother days.
             </span>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
             {alternatives.map((alt) => {
               const selected = alt.alternativeId === primaryAltId;
               const isBest = bestAlt?.alternativeId === alt.alternativeId;
+              const idleItem = alt.qualityBreakdown.find((q) => (q.constraintId ?? q.code) === "CON_S02");
+              const idleRaw = idleItem ? (idleItem.rawPenalty ?? idleItem.rawUnits ?? 0) : null;
               return (
                 <button
                   key={alt.alternativeId}
@@ -316,28 +334,28 @@ export default function JobDetailPage() {
                 >
                   <div className="flex items-center justify-between gap-1.5">
                     <span className="text-[14px] font-semibold text-[var(--ism-text)]">
-                      #{alt.rank} {alt.alternativeCode}
+                      Option {alt.rank}
                     </span>
-                    {isBest && <Badge tone="success">Best</Badge>}
+                    {isBest && <Badge tone="success">Recommended</Badge>}
                   </div>
                   <div className="mt-2 flex items-baseline justify-between gap-2">
                     <div>
-                      <p className="text-[10.5px] uppercase tracking-wide text-[var(--ism-text-muted)]">Penalty</p>
+                      <p className="text-[10.5px] uppercase tracking-wide text-[var(--ism-text-muted)]">Schedule quality</p>
                       <p className="text-[20px] font-semibold tabular-nums text-[var(--ism-text)]">
                         {alt.qualityScore ?? "—"}
                       </p>
                     </div>
                     <div className="text-right text-[11.5px] text-[var(--ism-text-secondary)] tabular-nums">
+                      {idleRaw != null && <p>{idleRaw} idle</p>}
                       <p>{formatDurationMs(alt.generationDurationMs)}</p>
-                      <p>Div {alt.minDiversityPct.toFixed(1)}%</p>
                     </div>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-1">
                     <Badge tone={alt.valid && alt.hardViolationCount === 0 ? "success" : "danger"} className="text-[10.5px]">
-                      <CheckCircle2 className="h-2.5 w-2.5" /> {alt.hardViolationCount} violations
+                      <CheckCircle2 className="h-2.5 w-2.5" /> {alt.hardViolationCount} conflicts
                     </Badge>
                     {alt.optimalProven && (
-                      <Badge tone="brand" className="text-[10.5px]">Optimal proven</Badge>
+                      <Badge tone="brand" className="text-[10.5px]">Best possible</Badge>
                     )}
                   </div>
                 </button>
@@ -347,27 +365,70 @@ export default function JobDetailPage() {
         </div>
       )}
 
-      {/* Penalty breakdown strip for selected alternative */}
-      {activeAlt && activeAlt.qualityBreakdown.length > 0 && (
-        <Card className="p-4">
-          <p className="mb-2 text-[12.5px] font-semibold text-[var(--ism-text)]">
-            Penalty breakdown — {activeAlt.alternativeCode} (seed {activeAlt.seed})
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {activeAlt.qualityBreakdown.map((item) => (
-              <div
-                key={item.code}
-                className="rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/35 px-2.5 py-1.5 text-[11.5px] tabular-nums"
-              >
-                <span className="font-medium text-[var(--ism-text)]">{item.label}</span>{" "}
-                <span className="text-[var(--ism-text-secondary)]">
-                  {item.rawUnits}×{item.weight} = <strong>{item.weightedPenalty}</strong>
-                </span>
+      {/* Principal-friendly Schedule Quality Summary + Expandable Advanced Details */}
+      {activeAlt && activeAlt.qualityBreakdown.length > 0 && (() => {
+        const findRaw = (cid: string) => {
+          const item = activeAlt.qualityBreakdown.find((q) => (q.constraintId ?? q.code) === cid);
+          return item ? (item.rawPenalty ?? item.rawUnits ?? 0) : null;
+        };
+        const idle = findRaw("CON_S02");
+        const balance = findRaw("CON_S01");
+        const repeats = findRaw("CON_S09");
+        const spread = findRaw("CON_S03");
+        return (
+          <Card className="p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-3 text-[12.5px]">
+                <span className="font-semibold text-[var(--ism-text)]">Option {activeAlt.rank} summary</span>
+                {idle != null && <span className="text-[var(--ism-text-secondary)] tabular-nums">Teacher idle periods: <strong className="text-[var(--ism-text)]">{idle}</strong></span>}
+                {balance != null && <span className="text-[var(--ism-text-secondary)] tabular-nums">Workload balance score: <strong className="text-[var(--ism-text)]">{balance}</strong></span>}
+                {spread != null && <span className="text-[var(--ism-text-secondary)] tabular-nums">Same-day subject extras: <strong className="text-[var(--ism-text)]">{spread}</strong></span>}
+                {repeats != null && <span className="text-[var(--ism-text-secondary)] tabular-nums">Repeated back-to-back: <strong className="text-[var(--ism-text)]">{repeats}</strong></span>}
               </div>
-            ))}
-          </div>
-        </Card>
-      )}
+              <button
+                type="button"
+                aria-expanded={advancedOpen}
+                onClick={() => setAdvancedOpen((v) => !v)}
+                className="text-[12px] font-medium text-[var(--ism-primary-text)] hover:underline cursor-pointer"
+              >
+                {advancedOpen ? "Hide advanced details" : "Advanced details"}
+              </button>
+            </div>
+            {advancedOpen && (
+              <div className="border-t border-[var(--ism-border)] pt-3 space-y-2.5">
+                <p className="text-[11.5px] text-[var(--ism-text-muted)] tabular-nums">
+                  Code: {activeAlt.alternativeCode} · Repeatability seed: {activeAlt.seed} (run {job.randomSeed}) · Settings v{job.snapshotConfigRevision}
+                  {job.terminationReason ? ` · Completion: ${humanizeCode(job.terminationReason)}` : ""} · Difference vs others: {activeAlt.minDiversityPct.toFixed(1)}%
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {activeAlt.qualityBreakdown.map((item, idx) => {
+                    const id = item.constraintId ?? item.code ?? `rule-${idx}`;
+                    const label =
+                      (item.constraintId ? SOFT_CONSTRAINT_LABELS[item.constraintId] : undefined) ??
+                      item.label ??
+                      item.constraintId ??
+                      item.code ??
+                      "Schedule rule";
+                    const raw = item.rawPenalty ?? item.rawUnits ?? 0;
+                    return (
+                      <div
+                        key={id}
+                        className="rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/35 px-2.5 py-1.5 text-[11.5px] tabular-nums"
+                        title={item.constraintId ? `${item.constraintId}: ${label}` : label}
+                      >
+                        <span className="font-medium text-[var(--ism-text)]">{label}</span>{" "}
+                        <span className="text-[var(--ism-text-secondary)]">
+                          {raw}×{item.weight} = <strong className="text-[var(--ism-text)]">{item.weightedPenalty}</strong>
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </Card>
+        );
+      })()}
 
       {/* View Switcher & Filters */}
       {meta && indexedPrimary && (
@@ -406,7 +467,7 @@ export default function JobDetailPage() {
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Filter classes / teachers…"
-                    className="h-8 w-44 pl-8 text-[12.5px]"
+                    className="h-8 w-52 pl-8 text-[12.5px]"
                   />
                 </div>
                 {(mode === "class" || mode === "all-classes" || mode === "compare") && (
@@ -518,41 +579,87 @@ export default function JobDetailPage() {
             />
           ) : mode === "compare" ? (
             <div className="space-y-3">
-              <p className="text-[12.5px] text-[var(--ism-text-secondary)]">
-                Highlighting <strong className="tabular-nums">{diffKeys?.size ?? 0}</strong> changed class-slot placement(s) between{" "}
-                <strong>{activeAlt?.alternativeCode}</strong> and{" "}
-                <strong>{alternatives.find((a) => a.alternativeId === compareAltId)?.alternativeCode ?? "—"}</strong>.
-              </p>
+              {(() => {
+                const otherAlt = alternatives.find((a) => a.alternativeId === compareAltId);
+                const getRaw = (alt: typeof activeAlt | undefined, cid: string) => {
+                  const found = alt?.qualityBreakdown.find((q) => (q.constraintId ?? q.code) === cid);
+                  return found ? (found.rawPenalty ?? found.rawUnits ?? 0) : "—";
+                };
+                return (
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5 text-[12.5px]">
+                    <div className="rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/30 p-3">
+                      <p className="text-[11px] text-[var(--ism-text-muted)]">Changed placements</p>
+                      <p className="mt-0.5 text-[17px] font-semibold tabular-nums">{diffKeys?.size ?? 0}</p>
+                    </div>
+                    <div className="rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/30 p-3">
+                      <p className="text-[11px] text-[var(--ism-text-muted)]">Conflicts (Opt {activeAlt?.rank} / {otherAlt?.rank})</p>
+                      <p className="mt-0.5 text-[17px] font-semibold tabular-nums text-[var(--ism-success)]">
+                        {activeAlt?.hardViolationCount ?? 0} / {otherAlt?.hardViolationCount ?? 0}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/30 p-3">
+                      <p className="text-[11px] text-[var(--ism-text-muted)]">Teacher idle periods</p>
+                      <p className="mt-0.5 text-[17px] font-semibold tabular-nums">
+                        {getRaw(activeAlt, "CON_S02")} / {getRaw(otherAlt, "CON_S02")}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/30 p-3">
+                      <p className="text-[11px] text-[var(--ism-text-muted)]">Workload balance</p>
+                      <p className="mt-0.5 text-[17px] font-semibold tabular-nums">
+                        {getRaw(activeAlt, "CON_S01")} / {getRaw(otherAlt, "CON_S01")}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/30 p-3">
+                      <p className="text-[11px] text-[var(--ism-text-muted)]">Repeated subjects</p>
+                      <p className="mt-0.5 text-[17px] font-semibold tabular-nums">
+                        {getRaw(activeAlt, "CON_S09")} / {getRaw(otherAlt, "CON_S09")}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })()}
               {comparePlacementsQuery.isLoading || !indexedCompare ? (
                 <Skeleton className="h-72 w-full" />
               ) : (
                 <div className="grid gap-4 xl:grid-cols-2">
                   <div className="space-y-2 min-w-0">
                     <h3 className="text-[13.5px] font-semibold text-[var(--ism-text)]">
-                      {activeAlt?.alternativeCode} (Penalty {activeAlt?.qualityScore ?? "—"})
+                      Option {activeAlt?.rank} · Score {activeAlt?.qualityScore ?? "—"}
                     </h3>
-                    <ConsolidatedTimetableMatrix
-                      indexed={indexedPrimary}
-                      mode="classes"
-                      compact
-                      standardFilter={standardFilter}
-                      search={search}
-                      changedKeys={diffKeys}
-                    />
+                    <div
+                      ref={leftCompareRef}
+                      onScroll={() => syncCompareScroll("left")}
+                      className="max-h-[60vh] overflow-auto rounded-lg border border-[var(--ism-border)]"
+                    >
+                      <ConsolidatedTimetableMatrix
+                        indexed={indexedPrimary}
+                        mode="classes"
+                        compact
+                        standardFilter={standardFilter}
+                        search={search}
+                        changedKeys={diffKeys}
+                      />
+                    </div>
                   </div>
                   <div className="space-y-2 min-w-0">
                     <h3 className="text-[13.5px] font-semibold text-[var(--ism-text)]">
-                      {alternatives.find((a) => a.alternativeId === compareAltId)?.alternativeCode ?? "—"} (Penalty{" "}
-                      {alternatives.find((a) => a.alternativeId === compareAltId)?.qualityScore ?? "—"})
+                      Option {alternatives.find((a) => a.alternativeId === compareAltId)?.rank ?? "—"} · Score{" "}
+                      {alternatives.find((a) => a.alternativeId === compareAltId)?.qualityScore ?? "—"}
                     </h3>
-                    <ConsolidatedTimetableMatrix
-                      indexed={indexedCompare}
-                      mode="classes"
-                      compact
-                      standardFilter={standardFilter}
-                      search={search}
-                      changedKeys={diffKeys}
-                    />
+                    <div
+                      ref={rightCompareRef}
+                      onScroll={() => syncCompareScroll("right")}
+                      className="max-h-[60vh] overflow-auto rounded-lg border border-[var(--ism-border)]"
+                    >
+                      <ConsolidatedTimetableMatrix
+                        indexed={indexedCompare}
+                        mode="classes"
+                        compact
+                        standardFilter={standardFilter}
+                        search={search}
+                        changedKeys={diffKeys}
+                      />
+                    </div>
                   </div>
                 </div>
               )}

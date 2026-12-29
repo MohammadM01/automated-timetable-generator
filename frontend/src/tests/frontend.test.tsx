@@ -74,12 +74,14 @@ describe("Reusable TimetableGrid", () => {
 });
 
 describe("LandingPage", () => {
-  it("renders hero headline, CTAs, interactive preview, and honest local demo label", async () => {
+  it("renders hero headline, CTAs, interactive preview, and sample school stats", async () => {
     renderWithProviders(<LandingPage />);
-    expect(await screen.findByRole("heading", { name: /Your entire school timetable, organized\./i })).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: /Get started/i }).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByRole("link", { name: /Explore demo/i })).toBeInTheDocument();
-    expect(screen.getByText(/15,326 → 9,794/)).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: /Your school's entire timetable\. Ready in minutes\./i })
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: /Create your timetable/i }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByRole("link", { name: /Try interactive demo/i }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/1,096/)).toBeInTheDocument();
     await waitFor(() => {});
   });
 });
@@ -88,7 +90,7 @@ describe("DemoPage", () => {
   it("switches to Quality review and Teacher T1 cleanly", async () => {
     const user = userEvent.setup();
     renderWithProviders(<DemoPage />, ["/demo"]);
-    expect(screen.getAllByText(/Demo school/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Interactive sample school/i).length).toBeGreaterThanOrEqual(1);
 
     const qualityButtons = screen.getAllByRole("button", { name: /Quality review/i });
     await user.click(qualityButtons[0]);
@@ -120,7 +122,7 @@ describe("Authentication forms & validation", () => {
     await user.type(screen.getByLabelText(/Principal full name/i), "Principal One");
     await user.type(screen.getByLabelText(/Work email/i), "principal@test.edu");
     await user.type(screen.getByLabelText(/^Password/i), "short");
-    await user.click(screen.getByRole("button", { name: /Create school workspace/i }));
+    await user.click(screen.getByRole("button", { name: /Create your timetable/i }));
     await waitFor(() => {
       expect(screen.getByText(/at least 12 characters/i)).toBeInTheDocument();
     });

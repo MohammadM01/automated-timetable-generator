@@ -10,22 +10,22 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 
 const variantClasses: Record<NonNullable<ButtonProps["variant"]>, string> = {
   primary:
-    "bg-[var(--ism-primary)] text-[var(--ism-primary-ink)] border border-transparent hover:bg-[var(--ism-primary-hover)] shadow-[var(--ism-shadow-xs)] active:scale-[0.98]",
+    "bg-[var(--ism-primary)] text-[var(--ism-primary-ink)] border border-transparent hover:bg-[var(--ism-primary-hover)] shadow-[var(--ism-shadow-xs)] active:scale-[0.985]",
   secondary:
-    "bg-[var(--ism-surface-muted)] text-[var(--ism-text)] border border-[var(--ism-border)] hover:border-[var(--ism-border-strong)] hover:bg-[var(--ism-border)]/45 active:scale-[0.98]",
+    "bg-[var(--ism-surface-muted)] text-[var(--ism-text)] border border-[var(--ism-border)] hover:border-[var(--ism-border-strong)] hover:bg-[var(--ism-border)]/50 active:scale-[0.985]",
   outline:
-    "bg-[var(--ism-surface)] text-[var(--ism-text)] border border-[var(--ism-border)] hover:border-[var(--ism-border-strong)] hover:bg-[var(--ism-surface-muted)] shadow-[var(--ism-shadow-xs)] active:scale-[0.98]",
+    "bg-[var(--ism-surface)] text-[var(--ism-text)] border border-[var(--ism-border)] hover:border-[var(--ism-border-strong)] hover:bg-[var(--ism-surface-muted)]/70 shadow-[var(--ism-shadow-xs)] active:scale-[0.985]",
   ghost:
     "bg-transparent text-[var(--ism-text-secondary)] border border-transparent hover:bg-[var(--ism-surface-muted)] hover:text-[var(--ism-text)]",
   danger:
-    "bg-[var(--ism-danger)] text-white border border-transparent hover:opacity-90 active:scale-[0.98]",
+    "bg-[var(--ism-danger)] text-white border border-transparent hover:opacity-92 shadow-[var(--ism-shadow-xs)] active:scale-[0.985]",
 };
 
 const sizeClasses: Record<NonNullable<ButtonProps["size"]>, string> = {
-  sm: "h-8 px-3 text-[13px] rounded-lg gap-1.5",
-  md: "h-9.5 px-4 text-[13.5px] rounded-lg gap-2",
-  lg: "h-11 px-5 text-[14.5px] rounded-[10px] gap-2",
-  icon: "h-9 w-9 p-0 rounded-lg",
+  sm: "h-8 px-2.5 text-[12.5px] rounded-md gap-1.5",
+  md: "h-9 px-3.5 text-[13px] rounded-lg gap-2",
+  lg: "h-10 px-4.5 text-[14px] rounded-lg gap-2",
+  icon: "h-8.5 w-8.5 p-0 rounded-lg",
 };
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
@@ -42,7 +42,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       )}
       {...props}
     >
-      {loading && <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />}
+      {loading && <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" aria-hidden="true" />}
       {children}
     </button>
   )

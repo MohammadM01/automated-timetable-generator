@@ -1,4 +1,4 @@
-﻿import { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "motion/react";
 import {
@@ -65,7 +65,7 @@ export default function DemoPage() {
               <BrandLogo />
             </Link>
             <Badge tone="warning" className="hidden sm:inline-flex">
-              Demo school · Static synthetic data
+              Interactive sample school
             </Badge>
           </div>
 
@@ -143,11 +143,11 @@ export default function DemoPage() {
       <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8">
         <div className="no-print mb-5 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-[12.5px] font-medium text-[var(--ism-text-secondary)]">
-              Read-only interactive preview · Completely separate from school accounts
+            <p className="text-[13px] font-medium text-[var(--ism-text-secondary)]">
+              Read-only sample workspace · Try classes, teachers, and schedule balancing freely
             </p>
             <h1 className="mt-1 text-[26px] sm:text-[30px] font-semibold tracking-[-0.03em] text-[var(--ism-text)]">
-              {tab === "grid" ? "Weekly timetable" : "Optimization quality review"}
+              {tab === "grid" ? "Weekly timetable" : "Schedule quality review"}
             </h1>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -173,16 +173,16 @@ export default function DemoPage() {
         {tab === "quality" ? (
           <motion.div
             key="quality"
-            initial={{ opacity: 0, y: 8 }}
+            initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.2 }}
+            transition={{ duration: 0.16 }}
             className="mx-auto max-w-[920px]"
           >
             <QualityComparison
               initialPenalty={15326}
               finalPenalty={9794}
               metrics={DEMO_QUALITY_METRICS}
-              subtitle="Synthetic local demonstration (44 teachers · 22 classes · 1,096 periods · 0 hard violations · 60-second two-stage run · optimality not proven)"
+              subtitle="Sample school · 44 teachers · 22 classes · 1,096 weekly periods · 0 conflicts"
               action={
                 <Button variant="primary" onClick={() => chooseEntity(2)}>
                   Inspect shared teacher T1 <ArrowUpRight className="h-4 w-4" />
@@ -191,13 +191,7 @@ export default function DemoPage() {
             />
           </motion.div>
         ) : (
-          <motion.div
-            key="grid"
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.2 }}
-            className="space-y-4"
-          >
+          <div className="space-y-4">
             <Card className="overflow-hidden">
               {/* Toolbar */}
               <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-[var(--ism-border)] px-4 py-3 sm:px-5">
@@ -257,8 +251,8 @@ export default function DemoPage() {
                     onChange={(e) => setStage(Number(e.target.value) as 0 | 1)}
                     className="h-9 rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface)] px-3 text-[13px] font-medium text-[var(--ism-text)] hover:border-[var(--ism-border-strong)] disabled:opacity-55 cursor-pointer"
                   >
-                    <option value="0">Initial feasible</option>
-                    <option value="1">Optimized (60s)</option>
+                    <option value="0">First draft</option>
+                    <option value="1">Balanced schedule</option>
                   </select>
                 </div>
               </div>
@@ -303,7 +297,7 @@ export default function DemoPage() {
                 />
               </div>
             )}
-          </motion.div>
+          </div>
         )}
       </main>
 
@@ -311,20 +305,18 @@ export default function DemoPage() {
       <Dialog
         open={aboutOpen}
         onClose={() => setAboutOpen(false)}
-        title="About this demo workspace"
-        description="Static synthetic data from local Phase 15.2 verification."
+        title="About this sample school"
+        description="Read-only preview with 44 teachers, 22 classes, and 1,096 weekly periods."
       >
-        <p className="text-[13.5px] text-[var(--ism-text-secondary)] leading-relaxed">
-          These read-only timetables come from a synthetic 60-second two-stage CP-SAT run
-          covering 44 teachers, 22 classes, and 1,096 weekly periods (Mon–Thu 9 periods, Friday 5
-          periods, Saturday 9 periods). No backend connection, real school records, or live
-          generation are used in demo mode. The Excel export lazily loads a lightweight write-only
-          generator (write-excel-file) strictly for these sample views.
+        <p className="text-[14px] text-[var(--ism-text-secondary)] leading-relaxed">
+          Explore how iSM Timetables handles a realistic school week: 9 periods Monday to Thursday,
+          a shorter 5-period Friday, and 9 periods on Saturday, with morning assembly, recess,
+          mandatory double lab sessions, and locked periods. No real school data is shown here.
         </p>
         <div className="mt-5 flex justify-end">
           <Link to="/register">
             <Button variant="primary" size="sm">
-              Create your school workspace
+              Create your timetable
             </Button>
           </Link>
         </div>

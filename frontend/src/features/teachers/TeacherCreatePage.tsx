@@ -167,7 +167,7 @@ export default function TeacherCreatePage() {
           >
             <ArrowLeft className="h-3.5 w-3.5" /> Back to teachers
           </Link>
-          <h1 className="mt-1.5 text-[26px] sm:text-[30px] font-semibold tracking-[-0.03em] text-[var(--ism-text)]">
+          <h1 className="mt-1.5 text-[22px] font-semibold tracking-[-0.025em] text-[var(--ism-text)]">
             Add teachers
           </h1>
         </div>

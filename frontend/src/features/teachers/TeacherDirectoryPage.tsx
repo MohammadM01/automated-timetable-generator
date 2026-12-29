@@ -19,6 +19,7 @@ import { Input } from "../../components/ui/Input";
 import { EmptyState, ErrorPanel, useToast } from "../../components/ui/Feedback";
 import { ApiClientError } from "../../lib/api/client";
 import { cn } from "../../lib/utilities/cn";
+import { compareAcademicNatural } from "../../lib/utilities/naturalSort";
 import { useAuth } from "../auth/AuthProvider";
 import type { AppShellContext } from "../../app/layouts/AppShell";
 import type { EmploymentType, TeacherResponse, TeacherWorkloadReconciliation } from "../../types/api";
@@ -53,6 +54,7 @@ export default function TeacherDirectoryPage() {
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
   const [employmentFilter, setEmploymentFilter] = useState<EmploymentType | "">("");
   const [sort, setSort] = useState("displayName,asc");
+  const [clientSort, setClientSort] = useState<"default" | "workloadDesc" | "remainingDesc">("default");
   const [page, setPage] = useState(0);
   const [toggleTarget, setToggleTarget] = useState<TeacherResponse | null>(null);
 
@@ -96,6 +98,46 @@ export default function TeacherDirectoryPage() {
     return map;
   }, [coverageQuery.data]);
 
+  const summaryStats = useMemo(() => {
+    const all = coverageQuery.data?.teachers ?? [];
+    const activeList = all.filter((w) => w.active);
+    const totalCap = activeList.reduce((sum, w) => sum + (w.teachingEnabled ? w.effectiveWeeklyUpperBound : 0), 0);
+    const totalAssigned = activeList.reduce((sum, w) => sum + w.assignedWeeklyPeriods, 0);
+    const overloaded = activeList.filter((w) => w.overloaded).length;
+    const unassigned = activeList.filter((w) => w.teachingEnabled && w.assignedWeeklyPeriods === 0).length;
+    return {
+      active: activeList.length,
+      availableCap: Math.max(0, totalCap - totalAssigned),
+      overloaded,
+      unassigned,
+    };
+  }, [coverageQuery.data]);
+
+  const sortedItems = useMemo(() => {
+    const raw = (teachersQuery.data?.items ?? []).slice();
+    if (clientSort === "workloadDesc") {
+      return raw.sort(
+        (a, b) =>
+          (workloadById.get(b.id)?.assignedWeeklyPeriods ?? -1) -
+          (workloadById.get(a.id)?.assignedWeeklyPeriods ?? -1)
+      );
+    }
+    if (clientSort === "remainingDesc") {
+      const rem = (id: string) => {
+        const w = workloadById.get(id);
+        return w && w.teachingEnabled ? w.effectiveWeeklyUpperBound - w.assignedWeeklyPeriods : -999;
+      };
+      return raw.sort((a, b) => rem(b.id) - rem(a.id));
+    }
+    if (sort === "teacherCode,asc") {
+      return raw.sort((a, b) => compareAcademicNatural(a.teacherCode || a.displayName, b.teacherCode || b.displayName));
+    }
+    if (sort === "displayName,asc") {
+      return raw.sort((a, b) => compareAcademicNatural(a.displayName, b.displayName));
+    }
+    return raw;
+  }, [teachersQuery.data, clientSort, sort, workloadById]);
+
   const toggleActiveMutation = useMutation({
     mutationFn: async (teacher: TeacherResponse) => {
       const fresh = await teachersApi.getTeacher(teacher.id);
@@ -107,7 +149,7 @@ export default function TeacherDirectoryPage() {
       notify({
         tone: "success",
         title: res.data.active ? `${res.data.displayName} reactivated` : `${res.data.displayName} deactivated`,
-        description: "Teacher identity (UUID) and historical records are preserved.",
+        description: "Teacher records and past timetables are preserved.",
       });
     },
     onError: (err) => {
@@ -132,7 +174,7 @@ export default function TeacherDirectoryPage() {
             Staff directory &amp; workload summary
             {data && ` · ${data.totalElements} matching`}
           </p>
-          <h1 className="mt-1 text-[26px] sm:text-[30px] font-semibold tracking-[-0.03em] text-[var(--ism-text)]">
+          <h1 className="mt-1 text-[22px] font-semibold tracking-[-0.025em] text-[var(--ism-text)]">
             Teachers
           </h1>
         </div>
@@ -162,9 +204,37 @@ export default function TeacherDirectoryPage() {
         </div>
       </div>
 
+      {/* Summary Stats */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Card className="p-3.5">
+          <p className="text-[11.5px] font-medium text-[var(--ism-text-muted)]">Active teachers</p>
+          <p className="mt-1 text-[22px] font-semibold tabular-nums text-[var(--ism-text)]">
+            {summaryStats.active || data?.totalElements || 0}
+          </p>
+        </Card>
+        <Card className="p-3.5">
+          <p className="text-[11.5px] font-medium text-[var(--ism-text-muted)]">Available capacity</p>
+          <p className="mt-1 text-[22px] font-semibold tabular-nums text-[var(--ism-primary-text)]">
+            {summaryStats.availableCap}p
+          </p>
+        </Card>
+        <Card className={cn("p-3.5", summaryStats.overloaded > 0 && "border-[var(--ism-danger-border)]")}>
+          <p className="text-[11.5px] font-medium text-[var(--ism-text-muted)]">Overloaded</p>
+          <p className={cn("mt-1 text-[22px] font-semibold tabular-nums", summaryStats.overloaded > 0 ? "text-[var(--ism-danger)]" : "text-[var(--ism-text)]")}>
+            {summaryStats.overloaded}
+          </p>
+        </Card>
+        <Card className="p-3.5">
+          <p className="text-[11.5px] font-medium text-[var(--ism-text-muted)]">Unassigned staff</p>
+          <p className="mt-1 text-[22px] font-semibold tabular-nums text-[var(--ism-text)]">
+            {summaryStats.unassigned}
+          </p>
+        </Card>
+      </div>
+
       {/* Filters */}
       <Card className="p-4">
-        <div className="grid gap-3 sm:grid-cols-[1.4fr_160px_170px_190px]">
+        <div className="grid gap-3 sm:grid-cols-[1.4fr_150px_150px_210px]">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ism-text-muted)]" />
             <Input
@@ -198,13 +268,24 @@ export default function TeacherDirectoryPage() {
           </select>
           <select
             aria-label="Sort teachers"
-            value={sort}
-            onChange={(e) => { setSort(e.target.value); setPage(0); }}
+            value={clientSort !== "default" ? clientSort : sort}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v === "workloadDesc" || v === "remainingDesc") {
+                setClientSort(v);
+              } else {
+                setClientSort("default");
+                setSort(v);
+              }
+              setPage(0);
+            }}
             className="h-10 rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface)] px-3 text-[13.5px]"
           >
             <option value="displayName,asc">Name (A–Z)</option>
             <option value="displayName,desc">Name (Z–A)</option>
-            <option value="teacherCode,asc">Code (A–Z)</option>
+            <option value="teacherCode,asc">Code (natural order)</option>
+            <option value="workloadDesc">Highest workload</option>
+            <option value="remainingDesc">Most remaining capacity</option>
           </select>
         </div>
       </Card>
@@ -254,16 +335,27 @@ export default function TeacherDirectoryPage() {
                     <th className="px-4 py-3">Code</th>
                     <th className="px-4 py-3">Type</th>
                     <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3 text-right">Eff. cap</th>
-                    <th className="px-4 py-3 text-right">Assigned</th>
+                    <th className="px-4 py-3">Weekly capacity</th>
+                    <th className="px-4 py-3 text-right">Remaining</th>
                     <th className="px-5 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--ism-border)]">
-                  {data.items.map((t) => {
+                  {sortedItems.map((t) => {
                     const wl = workloadById.get(t.id);
+                    const cap = wl?.policyConfigured && wl.teachingEnabled ? wl.effectiveWeeklyUpperBound : 0;
+                    const assigned = wl?.assignedWeeklyPeriods ?? 0;
+                    const rem = cap > 0 ? cap - assigned : null;
+                    const pct = cap > 0 ? Math.min(100, Math.round((assigned / cap) * 100)) : 0;
+                    const nearCap = cap > 0 && !wl?.overloaded && pct >= 85;
                     return (
-                      <tr key={t.id} className="hover:bg-[var(--ism-surface-muted)]/30 transition-colors">
+                      <tr
+                        key={t.id}
+                        className={cn(
+                          "hover:bg-[var(--ism-surface-muted)]/35 transition-colors",
+                          t.isPrincipalProfile && "bg-[var(--ism-primary-soft)]/25"
+                        )}
+                      >
                         <td className="px-5 py-3.5">
                           <Link
                             to={`/app/teachers/${t.id}`}
@@ -286,17 +378,39 @@ export default function TeacherDirectoryPage() {
                             {t.active ? "Active" : "Inactive"}
                           </Badge>
                         </td>
-                        <td className="px-4 py-3.5 text-right tabular-nums">
-                          {wl ? (
-                            wl.policyConfigured ? (
-                              wl.teachingEnabled ? wl.effectiveWeeklyUpperBound : "0 (Admin)"
+                        <td className="px-4 py-3.5 min-w-[165px]">
+                          {wl?.policyConfigured ? (
+                            wl.teachingEnabled ? (
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between text-[12.5px] tabular-nums">
+                                  <span className={cn("font-semibold", wl.overloaded ? "text-[var(--ism-danger)]" : nearCap ? "text-[var(--ism-primary-text)]" : "text-[var(--ism-text)]")}>
+                                    {assigned}/{cap}
+                                  </span>
+                                  {wl.overloaded ? (
+                                    <Badge tone="danger" className="text-[10px]">Over</Badge>
+                                  ) : nearCap ? (
+                                    <Badge tone="brand" className="text-[10px]">High</Badge>
+                                  ) : null}
+                                </div>
+                                <div className="h-1.5 overflow-hidden rounded-full bg-[var(--ism-surface-muted)]">
+                                  <div
+                                    className={cn(
+                                      "h-full rounded-full transition-all",
+                                      wl.overloaded ? "bg-[var(--ism-danger)]" : nearCap ? "bg-[var(--ism-primary)]" : "bg-[var(--ism-accent-mint)]"
+                                    )}
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                              </div>
                             ) : (
-                              <span className="text-[var(--ism-text-muted)]">Not set</span>
+                              <span className="text-[12.5px] text-[var(--ism-text-muted)]">0 (Admin only)</span>
                             )
-                          ) : "—"}
+                          ) : (
+                            <span className="text-[12.5px] text-[var(--ism-text-muted)]">Not configured</span>
+                          )}
                         </td>
-                        <td className={cn("px-4 py-3.5 text-right tabular-nums font-medium", wl?.overloaded && "text-[var(--ism-danger)]")}>
-                          {wl ? wl.assignedWeeklyPeriods : "—"}
+                        <td className={cn("px-4 py-3.5 text-right tabular-nums font-medium", rem !== null && rem < 0 && "text-[var(--ism-danger)]")}>
+                          {rem === null ? "—" : rem}
                         </td>
                         <td className="px-5 py-3.5">
                           <div className="flex items-center justify-end gap-1.5">
@@ -307,6 +421,7 @@ export default function TeacherDirectoryPage() {
                               variant="ghost"
                               size="sm"
                               onClick={() => setToggleTarget(t)}
+                              title={t.active ? `Deactivate ${t.displayName}` : `Reactivate ${t.displayName}`}
                               aria-label={t.active ? `Deactivate ${t.displayName}` : `Reactivate ${t.displayName}`}
                             >
                               {t.active ? <UserMinus className="h-3.5 w-3.5" /> : <UserPlus className="h-3.5 w-3.5" />}
@@ -399,7 +514,7 @@ export default function TeacherDirectoryPage() {
       >
         <p className="text-[13.5px] leading-relaxed text-[var(--ism-text-secondary)]">
           {toggleTarget?.active
-            ? "Deactivating preserves this teacher's identity (UUID), historical records, and availability without deleting anything."
+            ? "Deactivating preserves this teacher's past timetables, records, and availability without deleting anything."
             : "Reactivating restores this teacher as eligible for future teaching assignments."}
         </p>
         <div className="mt-5 flex justify-end gap-2">

@@ -131,26 +131,26 @@ export function QualityComparison({
   return (
     <div className="rounded-2xl border border-[var(--ism-border)] bg-[var(--ism-surface)] p-5 sm:p-7 shadow-[var(--ism-shadow-sm)]">
       <div className="rounded-xl border border-[var(--ism-primary)]/20 bg-[var(--ism-primary)] p-5 sm:p-6 text-white">
-        <p className="text-[12.5px] font-medium text-white/80">School-wide weighted penalty (lower is better)</p>
+        <p className="text-[13px] font-medium text-white/85">Schedule balance score (lower is better)</p>
         <div className="mt-1.5 flex flex-wrap items-baseline gap-3">
           <span className="text-[28px] sm:text-[34px] font-semibold tracking-[-0.03em] tabular-nums">
             {initialPenalty.toLocaleString("en-IN")} → {finalPenalty.toLocaleString("en-IN")}
           </span>
           {pct && (
             <span className="rounded-full bg-white/18 px-2.5 py-0.5 text-[12.5px] font-medium tabular-nums">
-              {pct}% lower penalty
+              {pct}% smoother week
             </span>
           )}
         </div>
-        <p className="mt-2 text-[13px] text-white/85">{subtitle}</p>
+        <p className="mt-2 text-[13.5px] text-white/85">{subtitle}</p>
       </div>
 
       <div className="mt-6">
         <h3 className="text-[17px] font-semibold tracking-[-0.02em] text-[var(--ism-text)]">
           Before and after breakdown
         </h3>
-        <p className="mt-1 text-[13px] text-[var(--ism-text-secondary)]">
-          Raw penalty counts across the synthetic school. Each row scales relative to its initial value.
+        <p className="mt-1 text-[13.5px] text-[var(--ism-text-secondary)]">
+          Lower counts mean fewer teacher gaps and more evenly spread subjects across the week.
         </p>
 
         <div className="mt-4 divide-y divide-[var(--ism-border)]">

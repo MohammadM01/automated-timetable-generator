@@ -293,7 +293,7 @@ export default function CalendarPage() {
   if (!yearsQuery.isLoading && !selectedYear) {
     return (
       <div className="space-y-6">
-        <h1 className="text-[26px] sm:text-[30px] font-semibold tracking-[-0.03em]">Academic calendar</h1>
+        <h1 className="text-[22px] font-semibold tracking-[-0.025em]">Academic calendar</h1>
         <EmptyState
           icon={<CalendarClock className="h-5 w-5" />}
           title="Create an academic year first"
@@ -315,10 +315,9 @@ export default function CalendarPage() {
         <div>
           <p className="text-[12.5px] font-medium text-[var(--ism-text-secondary)]">
             {selectedYear ? `Academic year ${selectedYear.label}` : "Academic calendar"}
-            {etag && ` · ${etag.replace(/"/g, "")}`}
             {dirty && " · Unsaved changes"}
           </p>
-          <h1 className="mt-1 text-[26px] sm:text-[30px] font-semibold tracking-[-0.03em] text-[var(--ism-text)]">
+          <h1 className="mt-1 text-[22px] font-semibold tracking-[-0.025em] text-[var(--ism-text)]">
             Academic calendar
           </h1>
         </div>
@@ -511,91 +510,162 @@ export default function CalendarPage() {
                 No periods added yet. Click <strong>Teaching period</strong>, <strong>Break</strong>, or use <strong>Quick setup</strong>.
               </p>
             ) : (
-              <div className="space-y-2.5">
-                {activeDay.slots.map((slot, idx) => (
-                  <div
-                    key={`${activeDay.dayOfWeek}-${slot.id ?? `new-${idx}`}`}
-                    className={cn(
-                      "grid gap-2.5 rounded-xl border p-3 sm:grid-cols-[44px_140px_1fr_112px_112px_auto] sm:items-center",
-                      slot.slotType === "TEACHING"
-                        ? "border-[var(--ism-border)] bg-[var(--ism-surface)]"
-                        : "border-[var(--ism-warning-border)] bg-[var(--ism-warning-bg)]/45"
-                    )}
-                  >
-                    <span className="text-[12px] font-semibold text-[var(--ism-text-muted)] tabular-nums">
-                      #{idx + 1}
-                    </span>
-                    <select
-                      aria-label={`Slot ${idx + 1} type`}
-                      disabled={isArchived}
-                      value={slot.slotType}
-                      onChange={(e) => updateSlot(activeDay.dayOfWeek, idx, { slotType: e.target.value as SlotType })}
-                      className="h-9 rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface)] px-2.5 text-[13px]"
-                    >
-                      {SLOT_TYPE_OPTIONS.map((o) => (
-                        <option key={o.value} value={o.value}>{o.label}</option>
-                      ))}
-                    </select>
-                    <Input
-                      aria-label={`Slot ${idx + 1} label`}
-                      disabled={isArchived}
-                      value={slot.label}
-                      onChange={(e) => updateSlot(activeDay.dayOfWeek, idx, { label: e.target.value })}
-                      className="h-9 text-[13px]"
-                    />
-                    <Input
-                      aria-label={`Slot ${idx + 1} start time`}
-                      disabled={isArchived}
-                      type="time"
-                      value={slot.startTime}
-                      onChange={(e) => updateSlot(activeDay.dayOfWeek, idx, { startTime: e.target.value })}
-                      className="h-9 text-[13px] tabular-nums"
-                    />
-                    <Input
-                      aria-label={`Slot ${idx + 1} end time`}
-                      disabled={isArchived}
-                      type="time"
-                      value={slot.endTime}
-                      onChange={(e) => updateSlot(activeDay.dayOfWeek, idx, { endTime: e.target.value })}
-                      className="h-9 text-[13px] tabular-nums"
-                    />
-                    {!isArchived && (
-                      <div className="flex items-center justify-end gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`Move slot ${idx + 1} up`}
-                          disabled={idx === 0}
-                          onClick={() => moveSlot(activeDay.dayOfWeek, idx, -1)}
-                        >
-                          <ArrowUp className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`Move slot ${idx + 1} down`}
-                          disabled={idx === activeDay.slots.length - 1}
-                          onClick={() => moveSlot(activeDay.dayOfWeek, idx, 1)}
-                        >
-                          <ArrowDown className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`Remove slot ${idx + 1}`}
-                          onClick={() => removeSlot(activeDay.dayOfWeek, idx)}
-                        >
-                          <Trash2 className="h-3.5 w-3.5 text-[var(--ism-danger)]" />
-                        </Button>
+              <div className="space-y-3">
+                {/* Daily Timeline Preview + Start / Close / Teaching Minutes */}
+                {(() => {
+                  const firstStart = activeDay.slots[0]?.startTime;
+                  const lastEnd = activeDay.slots[activeDay.slots.length - 1]?.endTime;
+                  const teachingMins = activeDay.slots.reduce((sum, s) => {
+                    if (s.slotType !== "TEACHING") return sum;
+                    const st = timeToMinutes(s.startTime);
+                    const en = timeToMinutes(s.endTime);
+                    return st !== null && en !== null && en > st ? sum + (en - st) : sum;
+                  }, 0);
+                  return (
+                    <div className="rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/35 p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--ism-text-secondary)] tabular-nums">
+                        <span>
+                          School day: <strong className="text-[var(--ism-text)]">{firstStart ?? "—"}</strong> to{" "}
+                          <strong className="text-[var(--ism-text)]">{lastEnd ?? "—"}</strong>
+                        </span>
+                        <span>
+                          Teaching time: <strong className="text-[var(--ism-text)]">{teachingMins} min</strong> ({Math.floor(teachingMins / 60)}h {teachingMins % 60}m)
+                        </span>
                       </div>
-                    )}
-                  </div>
-                ))}
+                      <div className="flex h-2.5 overflow-hidden rounded-full bg-[var(--ism-border)]/45">
+                        {activeDay.slots.map((s, i) => {
+                          const st = timeToMinutes(s.startTime);
+                          const en = timeToMinutes(s.endTime);
+                          const dur = st !== null && en !== null && en > st ? en - st : 10;
+                          return (
+                            <div
+                              key={`${s.id ?? i}-bar`}
+                              title={`${s.label}: ${s.startTime}–${s.endTime} (${dur} min)`}
+                              style={{ flexGrow: dur }}
+                              className={cn(
+                                "h-full border-r border-[var(--ism-surface)] last:border-r-0",
+                                s.slotType === "TEACHING" ? "bg-[var(--ism-primary)]/80" : s.slotType === "ASSEMBLY" ? "bg-sky-500/80" : "bg-amber-400/90"
+                              )}
+                            />
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Column Headings (Desktop) */}
+                <div className="hidden sm:grid sm:grid-cols-[44px_140px_1fr_136px_136px_68px_auto] sm:items-center gap-2.5 px-3 text-[11.5px] font-semibold uppercase tracking-[0.04em] text-[var(--ism-text-muted)]">
+                  <span>#</span>
+                  <span>Type</span>
+                  <span>Label</span>
+                  <span>Start time</span>
+                  <span>End time</span>
+                  <span className="text-right">Duration</span>
+                  <span className="text-right">Actions</span>
+                </div>
+
+                {activeDay.slots.map((slot, idx) => {
+                  const st = timeToMinutes(slot.startTime);
+                  const en = timeToMinutes(slot.endTime);
+                  const durMin = st !== null && en !== null && en > st ? en - st : null;
+                  const prevEnd = idx > 0 ? timeToMinutes(activeDay.slots[idx - 1].endTime) : null;
+                  const hasOverlap = prevEnd !== null && st !== null && st < prevEnd;
+                  return (
+                    <div
+                      key={`${activeDay.dayOfWeek}-${slot.id ?? `new-${idx}`}`}
+                      className={cn(
+                        "grid gap-2.5 rounded-xl border p-3 sm:grid-cols-[44px_140px_1fr_136px_136px_68px_auto] sm:items-center",
+                        hasOverlap
+                          ? "border-[var(--ism-danger-border)] bg-[var(--ism-danger-bg)]/50"
+                          : slot.slotType === "TEACHING"
+                            ? "border-[var(--ism-border)] bg-[var(--ism-surface)]"
+                            : slot.slotType === "ASSEMBLY"
+                              ? "border-[var(--ism-info-border)] bg-[var(--ism-info-bg)]/45"
+                              : "border-[var(--ism-warning-border)] bg-[var(--ism-warning-bg)]/45"
+                      )}
+                    >
+                      <span className="text-[12px] font-semibold text-[var(--ism-text-muted)] tabular-nums">
+                        #{idx + 1}
+                      </span>
+                      <select
+                        aria-label={`Slot ${idx + 1} type`}
+                        disabled={isArchived}
+                        value={slot.slotType}
+                        onChange={(e) => updateSlot(activeDay.dayOfWeek, idx, { slotType: e.target.value as SlotType })}
+                        className="h-9 rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface)] px-2.5 text-[13px]"
+                      >
+                        {SLOT_TYPE_OPTIONS.map((o) => (
+                          <option key={o.value} value={o.value}>{o.label}</option>
+                        ))}
+                      </select>
+                      <Input
+                        aria-label={`Slot ${idx + 1} label`}
+                        disabled={isArchived}
+                        value={slot.label}
+                        onChange={(e) => updateSlot(activeDay.dayOfWeek, idx, { label: e.target.value })}
+                        className="h-9 text-[13px]"
+                      />
+                      <Input
+                        aria-label={`Slot ${idx + 1} start time`}
+                        disabled={isArchived}
+                        type="time"
+                        value={slot.startTime}
+                        onChange={(e) => updateSlot(activeDay.dayOfWeek, idx, { startTime: e.target.value })}
+                        className="h-9 text-[13px] tabular-nums"
+                      />
+                      <Input
+                        aria-label={`Slot ${idx + 1} end time`}
+                        disabled={isArchived}
+                        type="time"
+                        value={slot.endTime}
+                        onChange={(e) => updateSlot(activeDay.dayOfWeek, idx, { endTime: e.target.value })}
+                        className="h-9 text-[13px] tabular-nums"
+                      />
+                      <span className={cn("text-right text-[12px] font-medium tabular-nums", hasOverlap ? "text-[var(--ism-danger)]" : "text-[var(--ism-text-secondary)]")}>
+                        {hasOverlap ? "Overlap" : durMin != null ? `${durMin} min` : "—"}
+                      </span>
+                      {!isArchived && (
+                        <div className="flex items-center justify-end gap-1">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Move up"
+                            aria-label={`Move slot ${idx + 1} up`}
+                            disabled={idx === 0}
+                            onClick={() => moveSlot(activeDay.dayOfWeek, idx, -1)}
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Move down"
+                            aria-label={`Move slot ${idx + 1} down`}
+                            disabled={idx === activeDay.slots.length - 1}
+                            onClick={() => moveSlot(activeDay.dayOfWeek, idx, 1)}
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Remove slot"
+                            aria-label={`Remove slot ${idx + 1}`}
+                            onClick={() => removeSlot(activeDay.dayOfWeek, idx)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-[var(--ism-danger)]" />
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
 
             {!isArchived && dirty && (
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--ism-border)] pt-4">
+              <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--ism-primary)]/40 bg-[var(--ism-surface)]/95 p-3.5 shadow-[var(--ism-shadow-md)] backdrop-blur-sm">
                 <p className="text-[12.5px] text-[var(--ism-text-secondary)]">
                   Unsaved draft changes. Existing slot IDs are preserved on save so teacher availability stays linked.
                 </p>

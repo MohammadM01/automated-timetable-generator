@@ -19,6 +19,7 @@ import { Field, Input } from "../../components/ui/Input";
 import { EmptyState, ErrorPanel, useToast } from "../../components/ui/Feedback";
 import { ApiClientError } from "../../lib/api/client";
 import { cn, formatNumber } from "../../lib/utilities/cn";
+import { compareAcademicNatural, formatStandardLabel } from "../../lib/utilities/naturalSort";
 import { buildLessonBlocks, formatCategoryLabel } from "../../lib/schoolConfig/helpers";
 import type { AppShellContext } from "../../app/layouts/AppShell";
 import { useAuth } from "../auth/AuthProvider";
@@ -80,6 +81,7 @@ export default function CurriculumPage() {
   const [eligDraft, setEligDraft] = useState<TeacherEligibilityItemDto[]>([]);
   const [eligSearch, setEligSearch] = useState("");
   const [eligScopeStdId, setEligScopeStdId] = useState<string>("");
+  const [subjectSearch, setSubjectSearch] = useState("");
 
   const standardsQuery = useQuery({
     queryKey: ["school", schoolId, "year", selectedYearId, "standards"],
@@ -105,8 +107,22 @@ export default function CurriculumPage() {
     enabled: Boolean(schoolId && tab === "eligibility"),
   });
 
-  const standards = useMemo(() => (standardsQuery.data?.items ?? []).filter((s) => s.active), [standardsQuery.data]);
-  const activeClasses = useMemo(() => (classesQuery.data?.items ?? []).filter((c) => c.active), [classesQuery.data]);
+  const standards = useMemo(
+    () =>
+      (standardsQuery.data?.items ?? [])
+        .filter((s) => s.active)
+        .slice()
+        .sort((a, b) => compareAcademicNatural(a.name, b.name)),
+    [standardsQuery.data]
+  );
+  const activeClasses = useMemo(
+    () =>
+      (classesQuery.data?.items ?? [])
+        .filter((c) => c.active)
+        .slice()
+        .sort((a, b) => compareAcademicNatural(a.displayName, b.displayName)),
+    [classesQuery.data]
+  );
   const activeSubjects = useMemo(() => (subjectsQuery.data?.items ?? []).filter((s) => s.active), [subjectsQuery.data]);
 
   useEffect(() => {
@@ -407,7 +423,7 @@ export default function CurriculumPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-[24px] sm:text-[28px] font-semibold tracking-[-0.03em] text-[var(--ism-text)]">
+          <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-[var(--ism-text)]">
             Curriculum &amp; eligibility
           </h1>
           <p className="mt-1 text-[13.5px] text-[var(--ism-text-secondary)]">
@@ -489,7 +505,7 @@ export default function CurriculumPage() {
                   className="h-9 rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface)] px-2.5 text-[13px]"
                 >
                   {standards.map((s) => (
-                    <option key={s.id} value={s.id}>{s.name} ({s.code})</option>
+                    <option key={s.id} value={s.id}>{formatStandardLabel(s.name, s.code)}</option>
                   ))}
                 </select>
 
@@ -541,14 +557,15 @@ export default function CurriculumPage() {
                 </p>
               </div>
               <div className="rounded-lg border border-[var(--ism-border)] p-3">
-                <p className="text-[12px] text-[var(--ism-text-muted)]">Singles / Doubles</p>
-                <p className="text-[22px] font-semibold tabular-nums text-[var(--ism-text)]">
-                  {totals.singles} <span className="text-[14px] text-[var(--ism-text-muted)]">+</span> {totals.doubles}×2
+                <p className="text-[12px] text-[var(--ism-text-muted)]">Lesson format</p>
+                <p className="text-[16px] font-semibold tabular-nums text-[var(--ism-text)] mt-1">
+                  {totals.singles} single{totals.singles === 1 ? "" : "s"}
+                  {totals.doubles > 0 ? `, ${totals.doubles} double${totals.doubles === 1 ? "" : "s"}` : ""}
                 </p>
               </div>
               <div className="rounded-lg border border-[var(--ism-border)] p-3">
                 <p className="text-[12px] text-[var(--ism-text-muted)]">
-                  {scope === "division" ? "Class capacity" : "Ref. class capacity"}
+                  Weekly class capacity
                 </p>
                 <p className="text-[22px] font-semibold tabular-nums text-[var(--ism-primary-text)]">
                   {capacitySnap ? formatNumber(capacitySnap.effectiveAvailablePeriods) : "—"}
@@ -560,7 +577,7 @@ export default function CurriculumPage() {
                   ? "border-[var(--ism-danger-border)] bg-[var(--ism-danger-bg)]"
                   : "border-[var(--ism-border)]"
               )}>
-                <p className="text-[12px] text-[var(--ism-text-muted)]">Remaining unallocated</p>
+                <p className="text-[12px] text-[var(--ism-text-muted)]">Periods remaining</p>
                 <p className={cn(
                   "text-[22px] font-semibold tabular-nums",
                   capacitySnap && capacitySnap.excessDemandPeriods > 0 ? "text-[var(--ism-danger)]" : "text-[var(--ism-text)]"
@@ -573,6 +590,37 @@ export default function CurriculumPage() {
                 </p>
               </div>
             </div>
+
+            {/* Visual Allocation Progress Bar + Subject Search */}
+            {capacitySnap && capacitySnap.effectiveAvailablePeriods > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-[200px] flex-1 space-y-1">
+                  <div className="flex items-center justify-between text-[12px] text-[var(--ism-text-secondary)] tabular-nums">
+                    <span>Weekly allocation</span>
+                    <span className="font-semibold text-[var(--ism-text)]">
+                      {Math.min(100, Math.round((totals.weekly / capacitySnap.effectiveAvailablePeriods) * 100))}% ({totals.weekly}/{capacitySnap.effectiveAvailablePeriods})
+                    </span>
+                  </div>
+                  <div className="h-2 overflow-hidden rounded-full bg-[var(--ism-surface-muted)]">
+                    <div
+                      className={cn(
+                        "h-full rounded-full transition-all",
+                        capacitySnap.excessDemandPeriods > 0 ? "bg-[var(--ism-danger)]" : totals.weekly === capacitySnap.effectiveAvailablePeriods ? "bg-[var(--ism-accent-mint)]" : "bg-[var(--ism-primary)]"
+                      )}
+                      style={{ width: `${Math.min(100, Math.round((totals.weekly / capacitySnap.effectiveAvailablePeriods) * 100))}%` }}
+                    />
+                  </div>
+                </div>
+                <Input
+                  type="search"
+                  aria-label="Filter subjects"
+                  placeholder="Filter subjects…"
+                  value={subjectSearch}
+                  onChange={(e) => setSubjectSearch(e.target.value)}
+                  className="h-9 w-56 text-[13px]"
+                />
+              </div>
+            )}
 
             {capacitySnap && capacitySnap.diagnostics.length > 0 && (
               <div className="space-y-1.5">
@@ -613,13 +661,20 @@ export default function CurriculumPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--ism-border)]">
-                    {displayedReqs.map((r) => (
+                    {displayedReqs
+                      .filter((r) => {
+                        const q = subjectSearch.trim().toLowerCase();
+                        return !q || `${r.subjectName} ${r.subjectCode}`.toLowerCase().includes(q);
+                      })
+                      .map((r) => (
                       <tr key={r.id} className="hover:bg-[var(--ism-surface-muted)]/35">
                         <td className="py-3 pr-4">
                           <span className="inline-flex items-center gap-2 font-medium text-[var(--ism-text)]">
                             <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: r.subjectColorHex }} />
                             {r.subjectName}
-                            <span className="text-[11.5px] text-[var(--ism-text-muted)]">{r.subjectCode}</span>
+                            {r.subjectCode && r.subjectName.toLowerCase() !== r.subjectCode.toLowerCase() && (
+                              <span className="text-[11.5px] text-[var(--ism-text-muted)]">{r.subjectCode}</span>
+                            )}
                           </span>
                         </td>
                         <td className="py-3 pr-4">

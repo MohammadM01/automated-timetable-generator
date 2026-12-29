@@ -319,7 +319,7 @@ export default function RulesPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-[24px] sm:text-[28px] font-semibold tracking-[-0.03em] text-[var(--ism-text)]">
+          <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-[var(--ism-text)]">
             Scheduling rules &amp; preferences
           </h1>
           <p className="mt-1 text-[13.5px] text-[var(--ism-text-secondary)]">

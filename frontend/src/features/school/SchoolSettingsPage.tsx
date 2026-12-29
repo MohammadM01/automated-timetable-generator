@@ -211,7 +211,7 @@ export default function SchoolSettingsPage() {
           <p className="text-[12.5px] font-medium text-[var(--ism-text-secondary)]">
             School configuration · Profile, scheduling defaults, academic years &amp; terms
           </p>
-          <h1 className="mt-1 text-[26px] sm:text-[30px] font-semibold tracking-[-0.03em] text-[var(--ism-text)]">
+          <h1 className="mt-1 text-[22px] font-semibold tracking-[-0.025em] text-[var(--ism-text)]">
             School settings
           </h1>
         </div>

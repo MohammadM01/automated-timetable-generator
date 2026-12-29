@@ -5,6 +5,10 @@ import {
   AlertTriangle,
   CheckCircle2,
   Link2,
+  Maximize2,
+  Minimize2,
+  PanelRightClose,
+  PanelRightOpen,
   RefreshCw,
   Trash2,
   UserPlus,
@@ -15,6 +19,7 @@ import { Dialog } from "../../components/ui/Dialog";
 import { ErrorPanel, EmptyState, useToast } from "../../components/ui/Feedback";
 import { ApiClientError } from "../../lib/api/client";
 import { cn, formatNumber } from "../../lib/utilities/cn";
+import { compareAcademicNatural } from "../../lib/utilities/naturalSort";
 import { humanizeCode } from "../../lib/schoolConfig/helpers";
 import type { AppShellContext } from "../../app/layouts/AppShell";
 import { useAuth } from "../auth/AuthProvider";
@@ -49,7 +54,20 @@ export default function AssignmentsPage() {
   const [standardFilter, setStandardFilter] = useState("ALL");
   const [unassignedOnly, setUnassignedOnly] = useState(false);
   const [search, setSearch] = useState("");
+  const [matrixFullscreen, setMatrixFullscreen] = useState(false);
+  const [workloadOpen, setWorkloadOpen] = useState(true);
+  const [selectedTeacherHighlight, setSelectedTeacherHighlight] = useState<string | null>(null);
+  const [hoveredCell, setHoveredCell] = useState<{ row: number; col: number } | null>(null);
   const [actionError, setActionError] = useState<ApiClientError | null>(null);
+
+  useEffect(() => {
+    if (!matrixFullscreen) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMatrixFullscreen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [matrixFullscreen]);
 
   const [pickerTarget, setPickerTarget] = useState<{
     classSectionId: string;
@@ -139,25 +157,39 @@ export default function AssignmentsPage() {
     for (const c of coverage?.classes ?? []) {
       map.set(c.standardId, c.standardName);
     }
-    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+    return Array.from(map.entries())
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => compareAcademicNatural(a.name, b.name));
   }, [coverage]);
 
   const filteredClasses = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (coverage?.classes ?? []).filter((c) => {
-      if (standardFilter !== "ALL" && c.standardId !== standardFilter) return false;
-      if (unassignedOnly && c.unassignedPeriods === 0 && c.invalidAssignmentPeriods === 0) return false;
-      if (
-        q &&
-        !`${c.displayName} ${c.standardName} ${c.subjects.map((s) => `${s.subjectName} ${s.subjectCode} ${s.teacherDisplayName ?? ""}`).join(" ")}`
-          .toLowerCase()
-          .includes(q)
-      ) {
-        return false;
-      }
-      return true;
-    });
+    return (coverage?.classes ?? [])
+      .filter((c) => {
+        if (standardFilter !== "ALL" && c.standardId !== standardFilter) return false;
+        if (unassignedOnly && c.unassignedPeriods === 0 && c.invalidAssignmentPeriods === 0) return false;
+        if (
+          q &&
+          !`${c.displayName} ${c.standardName} ${c.subjects.map((s) => `${s.subjectName} ${s.subjectCode} ${s.teacherDisplayName ?? ""}`).join(" ")}`
+            .toLowerCase()
+            .includes(q)
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .slice()
+      .sort((a, b) => compareAcademicNatural(a.displayName, b.displayName));
   }, [coverage, standardFilter, unassignedOnly, search]);
+
+  const sortedTeachers = useMemo(
+    () =>
+      (coverage?.teachers ?? [])
+        .filter((t) => t.active && t.teachingEnabled)
+        .slice()
+        .sort((a, b) => compareAcademicNatural(a.teacherCode || a.displayName, b.teacherCode || b.displayName)),
+    [coverage]
+  );
 
   const matrixSubjects = useMemo(() => {
     const seen = new Map<string, { id: string; code: string; name: string }>();
@@ -169,7 +201,7 @@ export default function AssignmentsPage() {
         }
       }
     }
-    return Array.from(seen.values()).sort((a, b) => a.code.localeCompare(b.code));
+    return Array.from(seen.values()).sort((a, b) => compareAcademicNatural(a.code, b.code));
   }, [filteredClasses]);
 
   const filteredCandidates = useMemo(() => {
@@ -199,7 +231,7 @@ export default function AssignmentsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-[24px] sm:text-[28px] font-semibold tracking-[-0.03em] text-[var(--ism-text)]">
+          <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-[var(--ism-text)]">
             Teaching assignments
           </h1>
           <p className="mt-1 text-[13.5px] text-[var(--ism-text-secondary)]">
@@ -255,9 +287,9 @@ export default function AssignmentsPage() {
         </Card>
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-[1fr_320px]">
+      <div className={cn("grid gap-5", workloadOpen && !matrixFullscreen ? "xl:grid-cols-[1fr_300px]" : "grid-cols-1", matrixFullscreen && "fixed inset-0 z-40 overflow-auto bg-[var(--ism-bg)] p-4 sm:p-5")}>
         {/* Assignment Matrix */}
-        <Card className="p-5 min-w-0">
+        <Card className="p-4 sm:p-5 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div className="flex flex-wrap items-center gap-2">
               <input
@@ -287,12 +319,33 @@ export default function AssignmentsPage() {
                 />
                 Needs attention only
               </label>
+              {selectedTeacherHighlight && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedTeacherHighlight(null)}
+                  className="rounded-md bg-[var(--ism-primary-soft)] px-2 py-1 text-[11.5px] font-medium text-[var(--ism-primary-text)] cursor-pointer"
+                >
+                  Clear highlight
+                </button>
+              )}
             </div>
-            {coverage?.coverageComplete ? (
-              <Badge tone="success"><CheckCircle2 className="h-3 w-3" /> Complete coverage</Badge>
-            ) : (
-              <Badge tone="warning">Incomplete coverage</Badge>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {coverage?.coverageComplete ? (
+                <Badge tone="success"><CheckCircle2 className="h-3 w-3" /> Complete coverage</Badge>
+              ) : (
+                <Badge tone="warning">Incomplete coverage</Badge>
+              )}
+              <Button variant="outline" size="sm" onClick={() => setMatrixFullscreen((v) => !v)} title="Toggle fullscreen matrix">
+                {matrixFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                <span className="hidden sm:inline">{matrixFullscreen ? "Exit" : "Fullscreen"}</span>
+              </Button>
+              {!matrixFullscreen && (
+                <Button variant="outline" size="sm" onClick={() => setWorkloadOpen((v) => !v)} title="Toggle teacher workload panel">
+                  {workloadOpen ? <PanelRightClose className="h-3.5 w-3.5" /> : <PanelRightOpen className="h-3.5 w-3.5" />}
+                  <span className="hidden sm:inline">{workloadOpen ? "Hide workload" : "Workload"}</span>
+                </Button>
+              )}
+            </div>
           </div>
 
           {coverageQuery.isLoading ? (
@@ -302,32 +355,39 @@ export default function AssignmentsPage() {
               No active curriculum demand matches the current filter. Configure <Link to="/app/curriculum" className="text-[var(--ism-primary-text)] hover:underline">curriculum</Link> first.
             </p>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-auto max-h-[68vh] rounded-lg border border-[var(--ism-border)]">
               <table className="w-full border-collapse text-left text-[12.5px]">
-                <thead>
-                  <tr className="border-b border-[var(--ism-border)]">
-                    <th className="sticky left-0 z-10 bg-[var(--ism-surface)] py-2.5 pr-3 text-[12px] font-semibold text-[var(--ism-text-muted)] min-w-[110px]">
+                <thead className="sticky top-0 z-20 bg-[var(--ism-surface)] shadow-[0_1px_0_var(--ism-border)]">
+                  <tr>
+                    <th className="sticky left-0 z-30 bg-[var(--ism-surface)] px-3 py-2.5 text-[12px] font-semibold text-[var(--ism-text-muted)] border-r border-[var(--ism-border)] min-w-[116px]">
                       Class
                     </th>
-                    {matrixSubjects.map((s) => (
-                      <th key={s.id} className="px-2 py-2.5 text-[11.5px] font-semibold text-[var(--ism-text-muted)] min-w-[126px]">
+                    {matrixSubjects.map((s, cIdx) => (
+                      <th
+                        key={s.id}
+                        className={cn(
+                          "px-2 py-2.5 text-[11.5px] font-semibold text-[var(--ism-text-muted)] min-w-[134px] transition-colors",
+                          hoveredCell?.col === cIdx && "bg-[var(--ism-primary-soft)]/50 text-[var(--ism-primary-text)]"
+                        )}
+                      >
                         <span className="block truncate" title={s.name}>{s.code}</span>
                       </th>
                     ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--ism-border)]">
-                  {filteredClasses.map((cls) => {
+                  {filteredClasses.map((cls, rIdx) => {
                     const rowMap = new Map(cls.subjects.map((r) => [r.subjectId, r]));
+                    const rowHot = hoveredCell?.row === rIdx;
                     return (
-                      <tr key={cls.classSectionId}>
-                        <td className="sticky left-0 z-10 bg-[var(--ism-surface)] py-2 pr-3 font-semibold text-[var(--ism-text)] whitespace-nowrap">
+                      <tr key={cls.classSectionId} className={cn(rowHot && "bg-[var(--ism-primary-soft)]/20")}>
+                        <td className={cn("sticky left-0 z-10 px-3 py-2 font-semibold text-[var(--ism-text)] border-r border-[var(--ism-border)] whitespace-nowrap", rowHot ? "bg-[var(--ism-primary-soft)]/45" : "bg-[var(--ism-surface)]")}>
                           {cls.displayName}
                           <span className="ml-1.5 text-[11px] font-normal text-[var(--ism-text-muted)] tabular-nums">
                             {cls.coveredPeriods}/{cls.totalRequiredPeriods}
                           </span>
                         </td>
-                        {matrixSubjects.map((subj) => {
+                        {matrixSubjects.map((subj, cIdx) => {
                           const row = rowMap.get(subj.id);
                           if (!row || row.requiredPeriods === 0) {
                             return (
@@ -336,8 +396,14 @@ export default function AssignmentsPage() {
                           }
                           const assigned = Boolean(row.assignmentId);
                           const invalid = assigned && row.issues.length > 0;
+                          const teacherMatched = selectedTeacherHighlight && row.teacherId === selectedTeacherHighlight;
                           return (
-                            <td key={subj.id} className="px-1.5 py-1.5 align-top">
+                            <td
+                              key={subj.id}
+                              onMouseEnter={() => setHoveredCell({ row: rIdx, col: cIdx })}
+                              onMouseLeave={() => setHoveredCell(null)}
+                              className={cn("px-1.5 py-1.5 align-top", hoveredCell?.col === cIdx && "bg-[var(--ism-primary-soft)]/15")}
+                            >
                               <button
                                 type="button"
                                 onClick={() => {
@@ -353,11 +419,13 @@ export default function AssignmentsPage() {
                                   "w-full rounded-lg border px-2 py-1.5 text-left transition-colors cursor-pointer",
                                   invalid
                                     ? "border-[var(--ism-danger-border)] bg-[var(--ism-danger-bg)] text-[var(--ism-danger)]"
-                                    : assigned
-                                      ? "border-[var(--ism-border)] bg-[var(--ism-surface)] hover:border-[var(--ism-primary)]"
-                                      : "border-dashed border-[var(--ism-warning-border)] bg-[var(--ism-warning-bg)] text-[var(--ism-text)] hover:border-[var(--ism-primary)]"
+                                    : teacherMatched
+                                      ? "border-[var(--ism-primary)] bg-[var(--ism-primary-soft)] ring-1 ring-[var(--ism-primary)]"
+                                      : assigned
+                                        ? "border-[var(--ism-border)] bg-[var(--ism-surface)] hover:border-[var(--ism-primary)]"
+                                        : "border-dashed border-[var(--ism-warning-border)] bg-[var(--ism-warning-bg)] text-[var(--ism-text)] hover:border-[var(--ism-primary)]"
                                 )}
-                                title={invalid ? row.issues.join(", ") : `${cls.displayName} · ${row.subjectName}`}
+                                title={invalid ? row.issues.join(", ") : `${cls.displayName} · ${row.subjectName} · ${row.teacherDisplayName ?? "Unassigned"} (${row.requiredPeriods}p/wk)`}
                               >
                                 <div className="flex items-center justify-between gap-1">
                                   <span className="truncate text-[12px] font-medium">
@@ -386,43 +454,49 @@ export default function AssignmentsPage() {
           )}
         </Card>
 
-        {/* Teacher Workload Sidebar */}
-        <Card className="p-5 h-fit max-h-[680px] overflow-y-auto">
+        {/* Collapsible Teacher Workload Sidebar */}
+        {workloadOpen && !matrixFullscreen && (
+        <Card className="p-4 sm:p-5 h-fit max-h-[680px] overflow-y-auto">
           <h2 className="text-[15px] font-semibold text-[var(--ism-text)] mb-1">Teacher workload</h2>
           <p className="text-[12px] text-[var(--ism-text-secondary)] mb-3">
-            Assigned periods vs. effective weekly capacity.
+            Click a teacher to highlight their classes in the matrix.
           </p>
           <div className="space-y-2.5">
-            {(coverage?.teachers ?? [])
-              .filter((t) => t.active && t.teachingEnabled)
-              .map((t) => {
+            {sortedTeachers.map((t) => {
                 const cap = Math.max(t.effectiveWeeklyUpperBound, 1);
                 const pct = Math.min(100, Math.round((t.assignedWeeklyPeriods / cap) * 100));
+                const activeHi = selectedTeacherHighlight === t.teacherId;
                 return (
-                  <div key={t.teacherId} className="rounded-lg border border-[var(--ism-border)] p-2.5">
+                  <button
+                    key={t.teacherId}
+                    type="button"
+                    onClick={() => setSelectedTeacherHighlight((prev) => (prev === t.teacherId ? null : t.teacherId))}
+                    className={cn(
+                      "w-full rounded-lg border p-2.5 text-left transition-colors cursor-pointer",
+                      activeHi ? "border-[var(--ism-primary)] bg-[var(--ism-primary-soft)]/50" : "border-[var(--ism-border)] hover:border-[var(--ism-border-strong)]"
+                    )}
+                  >
                     <div className="flex items-center justify-between gap-2 text-[12.5px]">
-                      <Link
-                        to={t.principalProfile ? "/app/teachers/principal" : `/app/teachers/${t.teacherId}`}
-                        className="truncate font-medium text-[var(--ism-text)] hover:text-[var(--ism-primary-text)]"
-                      >
+                      <span className="truncate font-medium text-[var(--ism-text)]">
                         {t.displayName}
                         {t.principalProfile && <span className="ml-1 text-[11px] text-[var(--ism-primary-text)]">(P)</span>}
-                      </Link>
+                      </span>
                       <span className={cn("tabular-nums font-semibold shrink-0", t.overloaded ? "text-[var(--ism-danger)]" : "text-[var(--ism-text-secondary)]")}>
                         {t.assignedWeeklyPeriods}/{t.effectiveWeeklyUpperBound}
                       </span>
                     </div>
                     <div className="mt-1.5 h-1.5 rounded-full bg-[var(--ism-surface-muted)] overflow-hidden">
                       <div
-                        className={cn("h-full rounded-full", t.overloaded ? "bg-[var(--ism-danger)]" : "bg-[var(--ism-primary)]")}
+                        className={cn("h-full rounded-full", t.overloaded ? "bg-[var(--ism-danger)]" : pct >= 85 ? "bg-[var(--ism-primary)]" : "bg-[var(--ism-accent-mint)]")}
                         style={{ width: `${pct}%` }}
                       />
                     </div>
-                  </div>
+                  </button>
                 );
               })}
           </div>
         </Card>
+        )}
       </div>
 
       {/* Candidate Picker Dialog */}

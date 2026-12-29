@@ -98,12 +98,29 @@ export interface GenerationJobPageResponse {
 }
 
 export interface SoftPenaltyItem {
-  code: string;
-  label: string;
-  rawUnits: number;
+  constraintId?: string;
+  variableRawPenalty?: number;
+  constantRawPenalty?: number;
+  rawPenalty?: number;
   weight: number;
   weightedPenalty: number;
+  applicableEntityCount?: number;
+  /** Optional fallback fields if an older payload uses compact names. */
+  code?: string;
+  label?: string;
+  rawUnits?: number;
 }
+
+export const SOFT_CONSTRAINT_LABELS: Record<string, string> = {
+  CON_S01: "Balanced daily workload",
+  CON_S02: "Teacher idle gaps",
+  CON_S03: "Subject day spread",
+  CON_S04: "Preferred slot placement",
+  CON_S05: "Avoid restricted slots",
+  CON_S06: "Teacher prefs & target",
+  CON_S07: "Free-period balance",
+  CON_S09: "Avoid back-to-back repeats",
+};
 
 export interface GenerationAlternativeSummaryResponse {
   alternativeId: string;

@@ -8,9 +8,15 @@ import { ErrorBoundary } from "./components/shared/ErrorBoundary";
 import { BrandLogo } from "./components/shared/BrandLogo";
 import { AuthProvider } from "./features/auth/AuthProvider";
 import { ProtectedRoute } from "./features/auth/ProtectedRoute";
-import { LoginPage, RegisterPage } from "./features/auth/AuthPages";
 import { AppShell } from "./app/layouts/AppShell";
 import LandingPage from "./features/landing/LandingPage";
+
+const LoginPage = lazy(() =>
+  import("./features/auth/AuthPages").then((m) => ({ default: m.LoginPage }))
+);
+const RegisterPage = lazy(() =>
+  import("./features/auth/AuthPages").then((m) => ({ default: m.RegisterPage }))
+);
 
 const DemoPage = lazy(() => import("./features/demo/DemoPage"));
 const DashboardPage = lazy(() => import("./features/dashboard/DashboardPage"));

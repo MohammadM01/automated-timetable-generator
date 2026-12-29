@@ -193,7 +193,7 @@ export default function TeacherDetailPage({ principalMode = false }: { principal
       notify({
         tone: "success",
         title: res.data.active ? "Teacher reactivated" : "Teacher deactivated",
-        description: "UUID and historical configuration remain intact.",
+        description: "Teacher history and past schedules remain intact.",
       });
     },
     onError: (err) => setGeneralError(err instanceof ApiClientError ? err : null),
@@ -553,7 +553,7 @@ export default function TeacherDetailPage({ principalMode = false }: { principal
             <ArrowLeft className="h-3.5 w-3.5" /> Back to teachers
           </Link>
           <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
-            <h1 className="text-[26px] sm:text-[30px] font-semibold tracking-[-0.03em] text-[var(--ism-text)]">
+            <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-[var(--ism-text)]">
               {teacher?.displayName ?? (principalMode ? "Principal profile" : "Teacher")}
             </h1>
             {isPrincipal && <Badge tone="brand"><UserCheck className="h-3 w-3" /> Principal</Badge>}

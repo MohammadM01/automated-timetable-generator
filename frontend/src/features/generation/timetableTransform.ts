@@ -1,4 +1,5 @@
 import { DAY_NAMES, DAY_SHORT } from "../../lib/schoolConfig/helpers";
+import { compareAcademicNatural } from "../../lib/utilities/naturalSort";
 import type {
   GenerationDisplayMetadata,
   ScheduledLesson,
@@ -58,6 +59,22 @@ export function indexSchedule(
     .filter((d) => d.workingDay)
     .slice()
     .sort((a, b) => a.dayOfWeek - b.dayOfWeek);
+
+  const sortedClasses = metadata.classes
+    .slice()
+    .sort((a, b) => compareAcademicNatural(a.displayName, b.displayName));
+  const sortedTeachers = metadata.teachers
+    .slice()
+    .sort((a, b) => compareAcademicNatural(a.teacherCode || a.displayName, b.teacherCode || b.displayName));
+  const sortedSubjects = metadata.subjects
+    .slice()
+    .sort((a, b) => compareAcademicNatural(a.code || a.name, b.code || b.name));
+  const sortedMetadata: GenerationDisplayMetadata = {
+    ...metadata,
+    classes: sortedClasses,
+    teachers: sortedTeachers,
+    subjects: sortedSubjects,
+  };
 
   const slotByDaySeq = new Map<string, SnapshotSlotMetadata>();
   const slotById = new Map<string, { day: SnapshotDayMetadata; slot: SnapshotSlotMetadata }>();
@@ -121,7 +138,7 @@ export function indexSchedule(
   }
 
   return {
-    metadata,
+    metadata: sortedMetadata,
     workingDays,
     unifiedRows,
     slotByDaySeq,

@@ -1,8 +1,9 @@
 @import "tailwindcss";
 
 /*
- * iSM Timetables — Semantic Design Tokens (Tailwind CSS 4.1)
- * Light & Dark modes with restrained commercial SaaS aesthetic.
+ * iSM Timetables — Enterprise Design System (Tailwind CSS 4.1)
+ * Deep midnight navy, refined indigo actions, restrained emerald success states,
+ * neutral off-white workspace, crisp hairline borders, and balanced dark mode.
  */
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -24,71 +25,73 @@
 
 :root {
   color-scheme: light;
-  --ism-primary: #4e3fc9;
-  --ism-primary-hover: #3f31b0;
-  --ism-primary-text: #4637bd;
-  --ism-primary-soft: #efedfd;
+  --ism-navy: #0b1220;
+  --ism-primary: #4f46e5;
+  --ism-primary-hover: #4338ca;
+  --ism-primary-text: #4338ca;
+  --ism-primary-soft: #eef2ff;
   --ism-primary-ink: #ffffff;
-  --ism-accent-mint: #0f9f74;
+  --ism-accent-mint: #059669;
   --ism-accent-mint-soft: #ecfdf5;
 
-  --ism-bg: #f5f7fb;
+  --ism-bg: #f7f8fa;
   --ism-surface: #ffffff;
   --ism-surface-raised: #ffffff;
-  --ism-surface-muted: #eff2f8;
-  --ism-sidebar: #fbfcfe;
+  --ism-surface-muted: #f1f3f6;
+  --ism-sidebar: #fbfcfd;
 
-  --ism-text: #141d33;
-  --ism-text-secondary: #435167;
-  --ism-text-muted: #526177;
+  --ism-text: #0b1220;
+  --ism-text-secondary: #475467;
+  --ism-text-muted: #667085;
 
-  --ism-border: #e2e6ef;
-  --ism-border-strong: #c9d1e0;
+  --ism-border: #e5e7eb;
+  --ism-border-strong: #d0d5dd;
 
-  --ism-success: #0d695f;
+  --ism-success: #047857;
   --ism-success-bg: #ecfdf5;
   --ism-success-border: #a7f3d0;
-  --ism-warning: #854d0e;
-  --ism-warning-bg: #fefce8;
-  --ism-warning-border: #fde047;
-  --ism-danger: #9f1239;
-  --ism-danger-bg: #fff1f2;
-  --ism-danger-border: #fecdd3;
-  --ism-info: #1e40af;
+  --ism-warning: #92400e;
+  --ism-warning-bg: #fffbeb;
+  --ism-warning-border: #fcd34d;
+  --ism-danger: #b42318;
+  --ism-danger-bg: #fef3f2;
+  --ism-danger-border: #fecdca;
+  --ism-info: #1d4ed8;
   --ism-info-bg: #eff6ff;
   --ism-info-border: #bfdbfe;
 
-  --ism-shadow-xs: 0 1px 2px rgba(25, 35, 60, 0.04);
-  --ism-shadow-sm: 0 2px 8px rgba(25, 35, 60, 0.05), 0 1px 2px rgba(25, 35, 60, 0.04);
-  --ism-shadow-md: 0 8px 24px rgba(25, 35, 60, 0.08), 0 2px 6px rgba(25, 35, 60, 0.04);
-  --ism-shadow-lg: 0 20px 48px rgba(25, 35, 60, 0.12), 0 4px 12px rgba(25, 35, 60, 0.06);
+  --ism-shadow-xs: 0 1px 2px rgba(11, 18, 32, 0.04);
+  --ism-shadow-sm: 0 1px 3px rgba(11, 18, 32, 0.06), 0 1px 2px rgba(11, 18, 32, 0.04);
+  --ism-shadow-md: 0 6px 18px rgba(11, 18, 32, 0.08), 0 2px 4px rgba(11, 18, 32, 0.04);
+  --ism-shadow-lg: 0 16px 40px rgba(11, 18, 32, 0.12), 0 4px 10px rgba(11, 18, 32, 0.06);
 
-  --ism-hatch-a: #f5f7fb;
-  --ism-hatch-b: #eaeef5;
+  --ism-hatch-a: #f7f8fa;
+  --ism-hatch-b: #eceff3;
 }
 
 .dark {
   color-scheme: dark;
-  --ism-primary: #5646d1;
-  --ism-primary-hover: #4b3bc2;
-  --ism-primary-text: #b2a9ff;
-  --ism-primary-soft: rgba(124, 110, 246, 0.2);
+  --ism-navy: #f8fafc;
+  --ism-primary: #6366f1;
+  --ism-primary-hover: #4f46e5;
+  --ism-primary-text: #a5b4fc;
+  --ism-primary-soft: rgba(99, 102, 241, 0.16);
   --ism-primary-ink: #ffffff;
-  --ism-accent-mint: #34d399;
-  --ism-accent-mint-soft: rgba(52, 211, 153, 0.14);
+  --ism-accent-mint: #10b981;
+  --ism-accent-mint-soft: rgba(16, 185, 129, 0.14);
 
-  --ism-bg: #0c1018;
-  --ism-surface: #131823;
-  --ism-surface-raised: #181f2e;
-  --ism-surface-muted: #1b2333;
-  --ism-sidebar: #101520;
+  --ism-bg: #0b1220;
+  --ism-surface: #111927;
+  --ism-surface-raised: #162032;
+  --ism-surface-muted: #182235;
+  --ism-sidebar: #0e1524;
 
-  --ism-text: #f0f4fa;
-  --ism-text-secondary: #b0bccf;
-  --ism-text-muted: #93a1b8;
+  --ism-text: #f3f6fa;
+  --ism-text-secondary: #a8b3c5;
+  --ism-text-muted: #8492a6;
 
-  --ism-border: #252f42;
-  --ism-border-strong: #37455e;
+  --ism-border: #1e293b;
+  --ism-border-strong: #334155;
 
   --ism-success: #34d399;
   --ism-success-bg: rgba(16, 185, 129, 0.12);
@@ -96,20 +99,20 @@
   --ism-warning: #fbbf24;
   --ism-warning-bg: rgba(245, 158, 11, 0.12);
   --ism-warning-border: rgba(251, 191, 36, 0.28);
-  --ism-danger: #fb7185;
-  --ism-danger-bg: rgba(244, 63, 94, 0.13);
-  --ism-danger-border: rgba(251, 113, 133, 0.3);
+  --ism-danger: #f87171;
+  --ism-danger-bg: rgba(239, 68, 68, 0.13);
+  --ism-danger-border: rgba(248, 113, 113, 0.28);
   --ism-info: #60a5fa;
   --ism-info-bg: rgba(59, 130, 246, 0.13);
   --ism-info-border: rgba(96, 165, 250, 0.28);
 
-  --ism-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --ism-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.32);
-  --ism-shadow-md: 0 10px 28px rgba(0, 0, 0, 0.42);
-  --ism-shadow-lg: 0 24px 56px rgba(0, 0, 0, 0.52);
+  --ism-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --ism-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.36);
+  --ism-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --ism-shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.56);
 
-  --ism-hatch-a: #121722;
-  --ism-hatch-b: #192030;
+  --ism-hatch-a: #0f172a;
+  --ism-hatch-b: #162032;
 }
 
 @layer base {
@@ -131,6 +134,19 @@
     outline: 2px solid var(--ism-primary);
     outline-offset: 2px;
   }
+
+  /* Subtle precision scrollbars */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--ism-border-strong);
+    border-radius: 999px;
+  }
 }
 
 .tabular-nums {
@@ -147,27 +163,65 @@
   );
 }
 
+/* Flagship spreadsheet-like sticky timetable headers & period column */
+.ism-tt-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  background: var(--ism-surface);
+  box-shadow: inset 0 -1px 0 var(--ism-border);
+}
+.ism-tt-scroll tbody th[scope="row"] {
+  position: sticky;
+  left: 0;
+  z-index: 10;
+  background: var(--ism-surface);
+}
+.ism-tt-scroll thead th:first-child {
+  left: 0;
+  z-index: 20;
+}
+
+/* Architectural subtle grid background for hero & branded auth showcase */
+.ism-grid-bg {
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--ism-border) 55%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--ism-border) 55%, transparent) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+.ism-grid-bg-dark {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
 .ism-lesson-card {
   position: relative;
   background: color-mix(in srgb, var(--lesson-color) 10%, var(--ism-surface));
-  color: color-mix(in srgb, var(--lesson-color) 52%, #0e1629);
-  border: 1px solid color-mix(in srgb, var(--lesson-color) 22%, var(--ism-border));
-  transition: transform 160ms ease, background-color 160ms ease, border-color 160ms ease, opacity 160ms ease;
+  color: color-mix(in srgb, var(--lesson-color) 46%, #0b1220);
+  border: 1px solid color-mix(in srgb, var(--lesson-color) 24%, var(--ism-border));
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    opacity 140ms ease;
 }
 
 .dark .ism-lesson-card {
   background: color-mix(in srgb, var(--lesson-color) 18%, var(--ism-surface));
-  color: color-mix(in srgb, var(--lesson-color) 28%, #f8fafc);
-  border-color: color-mix(in srgb, var(--lesson-color) 32%, var(--ism-border));
+  color: color-mix(in srgb, var(--lesson-color) 20%, #f8fafc);
+  border-color: color-mix(in srgb, var(--lesson-color) 34%, var(--ism-border));
 }
 
 .ism-lesson-card::before {
   content: "";
   position: absolute;
   left: 0;
-  top: 7px;
-  bottom: 7px;
-  width: 3px;
+  top: 6px;
+  bottom: 6px;
+  width: 3.5px;
   border-radius: 999px;
   background: var(--lesson-color);
 }
@@ -175,7 +229,12 @@
 .ism-lesson-card:hover {
   background: color-mix(in srgb, var(--lesson-color) 16%, var(--ism-surface));
   border-color: color-mix(in srgb, var(--lesson-color) 48%, var(--ism-border));
+  box-shadow: var(--ism-shadow-sm);
   transform: translateY(-1px);
+}
+
+.ism-lesson-card:active {
+  transform: translateY(0px) scale(0.99);
 }
 
 .dark .ism-lesson-card:hover {
@@ -227,7 +286,7 @@
   }
   body {
     background: #ffffff !important;
-    color: #19233c !important;
+    color: #0b1220 !important;
     print-color-adjust: exact;
   }
   .ism-print-page {

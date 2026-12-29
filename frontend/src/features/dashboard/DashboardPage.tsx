@@ -1,18 +1,22 @@
-import { useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "motion/react";
 import {
   AlertTriangle,
+  ArrowRight,
   BookOpen,
   CalendarClock,
   CheckCircle2,
   ChevronRight,
   Circle,
+  FileSpreadsheet,
   GraduationCap,
   Lock,
   RefreshCw,
   ShieldAlert,
+  Sparkles,
+  UserPlus,
   Users,
 } from "lucide-react";
 import { Badge, Card, Skeleton } from "../../components/ui/Card";
@@ -20,22 +24,34 @@ import { Button } from "../../components/ui/Button";
 import { ErrorPanel } from "../../components/ui/Feedback";
 import { ApiClientError } from "../../lib/api/client";
 import { cn, formatNumber } from "../../lib/utilities/cn";
+import { compareAcademicNatural } from "../../lib/utilities/naturalSort";
 import { useAuth } from "../auth/AuthProvider";
 import type { AppShellContext } from "../../app/layouts/AppShell";
+import { generationApi } from "../generation/generationApi";
+import { formatDurationMs } from "../generation/timetableTransform";
+import { timetableApi } from "../my-timetables/timetableApi";
 import { dashboardApi } from "./dashboardApi";
 import { PrincipalOnboardingCard } from "./PrincipalOnboardingCard";
 
 function statusTone(status: string): "success" | "warning" | "danger" | "neutral" | "info" {
   switch (status) {
     case "COMPLETE":
+    case "SUCCEEDED":
+    case "PUBLISHED":
       return "success";
     case "PARTIAL":
     case "WARNING":
+    case "PARTIALLY_SUCCEEDED":
+    case "TIMED_OUT":
       return "warning";
     case "BLOCKED":
     case "INVALID":
+    case "FAILED":
+    case "INFEASIBLE":
       return "danger";
     case "NOT_IMPLEMENTED":
+    case "QUEUED":
+    case "RUNNING":
       return "info";
     default:
       return "neutral";
@@ -164,6 +180,19 @@ export default function DashboardPage() {
     enabled: Boolean(schoolId && selectedYearId),
   });
 
+  const publishedQuery = useQuery({
+    queryKey: ["school", schoolId, "timetable-published", selectedYearId],
+    queryFn: ({ signal }) => timetableApi.getPublishedForYear(selectedYearId!, signal),
+    enabled: Boolean(schoolId && selectedYearId),
+    retry: false,
+  });
+
+  const jobsQuery = useQuery({
+    queryKey: ["school", schoolId, "generation-jobs", "recent", selectedYearId],
+    queryFn: ({ signal }) => generationApi.listJobs({ academicYearId: selectedYearId ?? undefined, page: 0, size: 4 }, signal),
+    enabled: Boolean(schoolId && selectedYearId),
+  });
+
   const primaryError = yearsQuery.error ?? configStatusQuery.error;
   const errObj = primaryError instanceof ApiClientError ? primaryError : null;
 
@@ -173,7 +202,29 @@ export default function DashboardPage() {
 
   const coverage = coverageQuery.data;
   const status = configStatusQuery.data;
-  const workloads = (coverage?.teachers ?? []).filter((t) => t.active && t.teachingEnabled);
+  const published = publishedQuery.data?.data.version ?? null;
+  const recentJobs = jobsQuery.data?.items ?? [];
+  const [showAllChecks, setShowAllChecks] = useState(false);
+  const workloads = useMemo(
+    () =>
+      (coverage?.teachers ?? [])
+        .filter((t) => t.active && t.teachingEnabled)
+        .slice()
+        .sort((a, b) => compareAcademicNatural(a.teacherCode || a.displayName, b.teacherCode || b.displayName)),
+    [coverage]
+  );
+
+  const items = useMemo(() => status?.items ?? [], [status?.items]);
+  const completeCount = items.filter((i) => i.status === "COMPLETE").length;
+  const setupPct = items.length > 0 ? Math.round((completeCount / items.length) * 100) : 0;
+  const coveragePct =
+    coverage && coverage.totalRequiredPeriods > 0
+      ? Math.round((coverage.totalValidAssignedPeriods / coverage.totalRequiredPeriods) * 100)
+      : 0;
+  const visibleChecks = useMemo(() => {
+    if (!status?.readyForGeneration || showAllChecks) return items;
+    return items.filter((i) => i.status !== "COMPLETE");
+  }, [items, status?.readyForGeneration, showAllChecks]);
 
   function refetchAll() {
     void yearsQuery.refetch();
@@ -182,27 +233,46 @@ export default function DashboardPage() {
       void principalQuery.refetch();
       void classesCountQuery.refetch();
       void coverageQuery.refetch();
+      void publishedQuery.refetch();
+      void jobsQuery.refetch();
     }
     void teachersCountQuery.refetch();
     void subjectsCountQuery.refetch();
   }
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className="space-y-5">
+      {/* Compact Enterprise Header + Contextual Quick Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-[12.5px] font-medium text-[var(--ism-text-secondary)]">
-            {selectedYear ? `Academic year ${selectedYear.label}` : "No academic year created yet"}
-            {status && ` · Config revision r${status.schedulingConfigRevision}`}
-          </p>
-          <h1 className="mt-1 text-[26px] sm:text-[30px] font-semibold tracking-[-0.03em] text-[var(--ism-text)]">
-            {user?.membership.schoolName ?? "School dashboard"}
+          <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-[var(--ism-text)]">
+            Operations overview
           </h1>
+          <p className="mt-0.5 text-[12.5px] text-[var(--ism-text-secondary)]">
+            {selectedYear ? `Academic year ${selectedYear.label} (${selectedYear.status})` : "No academic year created yet"}
+            {status && ` · Settings v${status.schedulingConfigRevision}`}
+          </p>
         </div>
-        <Button variant="outline" size="sm" onClick={refetchAll}>
-          <RefreshCw className="h-3.5 w-3.5" /> Refresh status
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={refetchAll}>
+            <RefreshCw className="h-3.5 w-3.5" /> Refresh
+          </Button>
+          <Link to="/app/teachers/new">
+            <Button variant="outline" size="sm">
+              <UserPlus className="h-3.5 w-3.5" /> Add teacher
+            </Button>
+          </Link>
+          <Link to="/app/reports">
+            <Button variant="outline" size="sm">
+              <FileSpreadsheet className="h-3.5 w-3.5" /> Exports
+            </Button>
+          </Link>
+          <Link to="/app/generate">
+            <Button size="sm">
+              <Sparkles className="h-3.5 w-3.5" /> Generate
+            </Button>
+          </Link>
+        </div>
       </div>
 
       {primaryError && (
@@ -224,205 +294,300 @@ export default function DashboardPage() {
         />
       )}
 
-      {/* Compact Real Summary Metric Cards */}
+      {/* KPI Strip (real backend counts only) */}
       <section aria-label="School metrics" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         {[
-          { label: "Active teachers", value: teachersCountQuery.data, icon: Users, loading: teachersCountQuery.isLoading },
-          { label: "Active classes", value: selectedYear ? classesCountQuery.data : 0, icon: GraduationCap, loading: Boolean(selectedYear && classesCountQuery.isLoading) },
-          { label: "Active subjects", value: subjectsCountQuery.data, icon: BookOpen, loading: subjectsCountQuery.isLoading },
-          { label: "Required periods", value: selectedYear ? coverage?.totalRequiredPeriods : 0, icon: CalendarClock, loading: Boolean(selectedYear && coverageQuery.isLoading) },
-          { label: "Assigned periods", value: selectedYear ? coverage?.totalValidAssignedPeriods : 0, icon: CheckCircle2, loading: Boolean(selectedYear && coverageQuery.isLoading) },
-          { label: "Unassigned", value: selectedYear ? coverage?.totalUnassignedPeriods : 0, icon: AlertTriangle, loading: Boolean(selectedYear && coverageQuery.isLoading), warn: Boolean(coverage && coverage.totalUnassignedPeriods > 0) },
+          { label: "Active teachers", value: teachersCountQuery.data, icon: Users, to: "/app/teachers", loading: teachersCountQuery.isLoading },
+          { label: "Active classes", value: selectedYear ? classesCountQuery.data : 0, icon: GraduationCap, to: "/app/classes", loading: Boolean(selectedYear && classesCountQuery.isLoading) },
+          { label: "Subjects", value: subjectsCountQuery.data, icon: BookOpen, to: "/app/subjects", loading: subjectsCountQuery.isLoading },
+          { label: "Required periods", value: selectedYear ? coverage?.totalRequiredPeriods : 0, icon: CalendarClock, to: "/app/curriculum", loading: Boolean(selectedYear && coverageQuery.isLoading) },
+          { label: "Assigned periods", value: selectedYear ? coverage?.totalValidAssignedPeriods : 0, icon: CheckCircle2, to: "/app/assignments", loading: Boolean(selectedYear && coverageQuery.isLoading) },
+          { label: "Unassigned", value: selectedYear ? coverage?.totalUnassignedPeriods : 0, icon: AlertTriangle, to: "/app/assignments", loading: Boolean(selectedYear && coverageQuery.isLoading), warn: Boolean(coverage && coverage.totalUnassignedPeriods > 0) },
         ].map((m, idx) => {
           const Icon = m.icon;
           return (
             <motion.div
               key={m.label}
-              initial={{ opacity: 0, y: 8 }}
+              initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.22, delay: idx * 0.03 }}
+              transition={{ duration: 0.18, delay: idx * 0.025 }}
             >
-              <Card className={cn("p-4", m.warn && "border-[var(--ism-warning-border)]")}>
-                <div className="flex items-center justify-between text-[var(--ism-text-muted)]">
-                  <span className="text-[12px] font-medium">{m.label}</span>
-                  <Icon className="h-4 w-4" />
-                </div>
-                <div className="mt-2">
-                  {m.loading ? (
-                    <Skeleton className="h-7 w-16" />
-                  ) : (
-                    <span className={cn("text-[24px] font-semibold tracking-[-0.03em] tabular-nums", m.warn ? "text-[var(--ism-warning)]" : "text-[var(--ism-text)]")}>
-                      {formatNumber(m.value ?? 0)}
-                    </span>
-                  )}
-                </div>
-              </Card>
+              <Link to={m.to} className="block">
+                <Card className={cn("p-3.5 hover:border-[var(--ism-border-strong)] transition-colors", m.warn && "border-[var(--ism-warning-border)]")}>
+                  <div className="flex items-center justify-between text-[var(--ism-text-muted)]">
+                    <span className="text-[11.5px] font-medium">{m.label}</span>
+                    <Icon className="h-3.5 w-3.5" />
+                  </div>
+                  <div className="mt-1.5">
+                    {m.loading ? (
+                      <Skeleton className="h-6 w-14" />
+                    ) : (
+                      <span className={cn("text-[22px] font-semibold tracking-[-0.03em] tabular-nums", m.warn ? "text-[var(--ism-warning)]" : "text-[var(--ism-text)]")}>
+                        {formatNumber(m.value ?? 0)}
+                      </span>
+                    )}
+                  </div>
+                </Card>
+              </Link>
             </motion.div>
           );
         })}
       </section>
 
-      <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr]">
-        {/* Configuration Readiness */}
-        <Card className="p-5 sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Main 2-column operational grid */}
+      <div className="grid gap-4 lg:grid-cols-[1.15fr_0.85fr]">
+        {/* Left: Configuration Readiness + Setup Progress Bar */}
+        <Card className="p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-[var(--ism-text)]">
-                Configuration readiness
+              <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-[var(--ism-text)]">
+                Setup &amp; readiness
               </h2>
-              <p className="mt-0.5 text-[13px] text-[var(--ism-text-secondary)]">
-                Live status from backend validation rules.
+              <p className="mt-0.5 text-[12px] text-[var(--ism-text-secondary)]">
+                {completeCount} of {items.length} checks complete · Required assignments {coveragePct}%
+                {status?.readyForGeneration && items.length > completeCount && " · Remaining item is optional"}
               </p>
             </div>
             <Badge tone={status?.readyForGeneration ? "success" : "info"}>
-              {status?.readyForGeneration ? "Ready" : "Not ready for generation"}
+              {status?.readyForGeneration ? "Ready to generate" : "Setup in progress"}
             </Badge>
           </div>
 
+          <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[var(--ism-surface-muted)]">
+            <div
+              className="h-full rounded-full bg-[var(--ism-accent-mint)] transition-all duration-300"
+              style={{ width: `${setupPct}%` }}
+            />
+          </div>
+
           {configStatusQuery.isLoading ? (
-            <div className="mt-5 space-y-2.5">
-              {[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-11 w-full" />)}
+            <div className="mt-4 space-y-2">
+              {[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-10 w-full" />)}
             </div>
           ) : (
-            <ul className="mt-4 divide-y divide-[var(--ism-border)]">
-              {(status?.items ?? []).map((item) => {
-                const route = categoryRoute(item.category);
-                return (
-                  <li key={item.category} className="flex items-start justify-between gap-4 py-3">
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      {item.status === "COMPLETE" ? (
-                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ism-success)]" />
-                      ) : item.status === "NOT_IMPLEMENTED" ? (
-                        <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ism-info)]" />
-                      ) : (
-                        <Circle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ism-text-muted)]" />
-                      )}
-                      <div className="min-w-0">
-                        <p className="text-[13.5px] font-medium text-[var(--ism-text)]">
-                          {route ? (
-                            <Link to={route} className="inline-flex items-center gap-1 hover:text-[var(--ism-primary-text)]">
-                              {humanCategory(item.category)}
-                              <ChevronRight className="h-3.5 w-3.5 opacity-65" />
-                            </Link>
+            <div className="mt-3 space-y-2">
+              {status?.readyForGeneration && completeCount > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--ism-success-border)] bg-[var(--ism-success-bg)]/60 px-3 py-2 text-[12.5px]">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-[var(--ism-success)]">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    {completeCount} completed setup checks hidden
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowAllChecks((v) => !v)}
+                    className="font-semibold text-[var(--ism-primary-text)] hover:underline cursor-pointer"
+                  >
+                    {showAllChecks ? "Hide completed" : "Show all checks"}
+                  </button>
+                </div>
+              )}
+              {visibleChecks.length > 0 && (
+                <ul className="divide-y divide-[var(--ism-border)]">
+                  {visibleChecks.map((item) => {
+                    const route = categoryRoute(item.category);
+                    const optional =
+                      item.category === "LOCKED_LESSONS" ||
+                      item.category === "SUBJECT_SLOT_PREFERENCES" ||
+                      item.category === "TEACHER_PREFERENCES";
+                    return (
+                      <li key={item.category} className="flex items-start justify-between gap-3 py-2.5">
+                        <div className="flex items-start gap-2 min-w-0">
+                          {item.status === "COMPLETE" ? (
+                            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--ism-accent-mint)]" />
+                          ) : item.status === "NOT_IMPLEMENTED" ? (
+                            <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--ism-info)]" />
                           ) : (
-                            humanCategory(item.category)
+                            <Circle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--ism-text-muted)]" />
                           )}
-                        </p>
-                        <p className="mt-0.5 text-[12.5px] text-[var(--ism-text-secondary)] leading-snug">
-                          {item.message}
-                        </p>
-                      </div>
-                    </div>
-                    <Badge tone={statusTone(item.status)}>{humanStatus(item.status)}</Badge>
-                  </li>
-                );
-              })}
-            </ul>
+                          <div className="min-w-0">
+                            <p className="text-[13px] font-medium text-[var(--ism-text)]">
+                              {route ? (
+                                <Link to={route} className="inline-flex items-center gap-0.5 hover:text-[var(--ism-primary-text)]">
+                                  {humanCategory(item.category)}
+                                  <ChevronRight className="h-3.5 w-3.5 opacity-60" />
+                                </Link>
+                              ) : (
+                                humanCategory(item.category)
+                              )}
+                              <span className="ml-1.5 text-[11px] font-normal text-[var(--ism-text-muted)]">
+                                ({optional ? "Optional" : "Required"})
+                              </span>
+                            </p>
+                            <p className="text-[12px] text-[var(--ism-text-secondary)] leading-snug">{item.message}</p>
+                          </div>
+                        </div>
+                        <Badge tone={statusTone(item.status)}>{humanStatus(item.status)}</Badge>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
           )}
         </Card>
 
-        {/* Issues Requiring Attention + Generation Notice */}
-        <div className="space-y-5">
-          <Card className="p-5 sm:p-6">
-            <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-[var(--ism-text)]">
-              Issues requiring attention
-            </h2>
-            <div className="mt-3 space-y-2.5">
-              {status && status.blockingIssues.length > 0 ? (
-                status.blockingIssues.map((msg) => (
+        {/* Right Column: Published Status, Recent Generation History, Blocking Issues */}
+        <div className="space-y-4">
+          {/* Official Published Timetable */}
+          <Card className="p-4 sm:p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-[var(--ism-text)]">
+                Published timetable
+              </h2>
+              <Badge tone={published ? "success" : "neutral"}>
+                {published ? `PUBLISHED v${published.versionNumber}` : "Not published"}
+              </Badge>
+            </div>
+            {published ? (
+              <div className="mt-3 space-y-3">
+                <p className="text-[13px] font-medium text-[var(--ism-text)]">{published.name}</p>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-md border border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/50 py-2">
+                    <span className="block text-[10.5px] uppercase text-[var(--ism-text-muted)]">Periods</span>
+                    <span className="text-[14px] font-semibold tabular-nums">{formatNumber(published.totalPeriods)}</span>
+                  </div>
+                  <div className="rounded-md border border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/50 py-2">
+                    <span className="block text-[10.5px] uppercase text-[var(--ism-text-muted)]">Score</span>
+                    <span className="text-[14px] font-semibold tabular-nums">{published.qualityScore ?? "—"}</span>
+                  </div>
+                  <div className="rounded-md border border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/50 py-2">
+                    <span className="block text-[10.5px] uppercase text-[var(--ism-text-muted)]">Edits</span>
+                    <span className="text-[14px] font-semibold tabular-nums">{published.manualEditCount}</span>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Link to="/app/timetables/published">
+                    <Button size="sm" variant="primary">Open published</Button>
+                  </Link>
+                  <Link to="/app/reports">
+                    <Button size="sm" variant="outline">Download Excel / PDF</Button>
+                  </Link>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-2 space-y-3">
+                <p className="text-[12.5px] text-[var(--ism-text-secondary)]">
+                  No official timetable published for {selectedYear ? `AY ${selectedYear.label}` : "this year"} yet.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Link to="/app/generate">
+                    <Button size="sm" variant={status?.readyForGeneration ? "primary" : "outline"}>
+                      Generate timetable
+                    </Button>
+                  </Link>
+                  <Link to="/app/timetables">
+                    <Button size="sm" variant="outline">View drafts</Button>
+                  </Link>
+                </div>
+              </div>
+            )}
+          </Card>
+
+          {/* Recent Generation Jobs */}
+          <Card className="p-4 sm:p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-[var(--ism-text)]">
+                Recent generation runs
+              </h2>
+              <Link to="/app/generate" className="inline-flex items-center gap-0.5 text-[12px] font-medium text-[var(--ism-primary-text)] hover:underline">
+                All runs <ArrowRight className="h-3 w-3" />
+              </Link>
+            </div>
+            {recentJobs.length === 0 ? (
+              <p className="mt-3 text-[12.5px] text-[var(--ism-text-secondary)]">
+                No generation runs recorded for this academic year yet.
+              </p>
+            ) : (
+              <ul className="mt-3 divide-y divide-[var(--ism-border)]">
+                {recentJobs.map((j) => (
+                  <li key={j.jobId} className="flex items-center justify-between gap-2 py-2 text-[12.5px]">
+                    <Link to={`/app/generate/jobs/${j.jobId}`} className="min-w-0 flex-1 hover:text-[var(--ism-primary-text)]">
+                      <span className="font-medium text-[var(--ism-text)]">
+                        {j.returnedAlternatives}/{j.requestedAlternatives} options
+                      </span>
+                      <span className="block text-[11px] text-[var(--ism-text-muted)] tabular-nums">
+                        {j.totalDurationMs != null ? formatDurationMs(j.totalDurationMs) : "In progress"} · v{j.snapshotConfigRevision}
+                      </span>
+                    </Link>
+                    <Badge tone={statusTone(j.status)}>{j.status}</Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          {/* Actionable Blocking Issues */}
+          {((status && status.blockingIssues.length > 0) || (coverage && coverage.overloadedTeacherCount > 0)) && (
+            <Card className="p-4 sm:p-5">
+              <h2 className="text-[14.5px] font-semibold text-[var(--ism-text)]">Action required</h2>
+              <div className="mt-2.5 space-y-2">
+                {(status?.blockingIssues ?? []).slice(0, 4).map((msg) => (
                   <div
                     key={msg}
-                    className="flex items-start gap-2.5 rounded-lg border border-[var(--ism-warning-border)] bg-[var(--ism-warning-bg)] p-3 text-[13px] text-[var(--ism-text)]"
+                    className="flex items-start gap-2 rounded-md border border-[var(--ism-warning-border)] bg-[var(--ism-warning-bg)] p-2.5 text-[12px] text-[var(--ism-text)]"
                   >
-                    <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ism-warning)]" />
+                    <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--ism-warning)]" />
                     <span>{msg}</span>
                   </div>
-                ))
-              ) : (
-                <p className="rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/45 p-3.5 text-[13px] text-[var(--ism-text-secondary)]">
-                  No blocking configuration issues reported beyond upcoming management phases.
-                </p>
-              )}
-
-              {coverage && coverage.unassignedRequirements.length > 0 && (
-                <div className="rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/35 p-3.5 text-[13px] text-[var(--ism-text-secondary)]">
-                  <strong className="text-[var(--ism-text)] tabular-nums">
-                    {coverage.unassignedRequirements.length}
-                  </strong>{" "}
-                  subject requirement(s) still need a teacher assigned.
-                </div>
-              )}
-
-              {coverage && coverage.overloadedTeacherCount > 0 && (
-                <div className="rounded-lg border border-[var(--ism-danger-border)] bg-[var(--ism-danger-bg)] p-3.5 text-[13px] text-[var(--ism-text)]">
-                  <strong className="tabular-nums">{coverage.overloadedTeacherCount}</strong>{" "}
-                  teacher(s) exceed their configured weekly capacity.
-                </div>
-              )}
-            </div>
-          </Card>
-
-          <Card className="p-5 sm:p-6">
-            <h2 className="text-[16px] font-semibold tracking-[-0.02em] text-[var(--ism-text)]">
-              Timetable generation
-            </h2>
-            <p className="mt-1.5 text-[13.5px] leading-relaxed text-[var(--ism-text-secondary)]">
-              {status?.readyForGeneration
-                ? "Your school configuration is ready. Generate, compare, and inspect validated timetables."
-                : "Resolve the remaining configuration items above, then generate and compare validated alternatives."}
-            </p>
-            <Link to="/app/generate" className="mt-4 inline-block">
-              <Button variant={status?.readyForGeneration ? "primary" : "secondary"} size="sm">
-                Open generation workspace
-              </Button>
-            </Link>
-          </Card>
+                ))}
+                {coverage && coverage.overloadedTeacherCount > 0 && (
+                  <div className="rounded-md border border-[var(--ism-danger-border)] bg-[var(--ism-danger-bg)] p-2.5 text-[12px] text-[var(--ism-text)]">
+                    <strong className="tabular-nums">{coverage.overloadedTeacherCount}</strong> teacher(s) exceed configured weekly capacity.
+                  </div>
+                )}
+              </div>
+            </Card>
+          )}
         </div>
       </div>
 
-      {/* Aggregated Teacher Workload Overview (1 single API call — zero N+1!) */}
+      {/* Teacher Workload Distribution */}
       {workloads.length > 0 && (
-        <Card className="p-5 sm:p-6">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <Card className="p-4 sm:p-5">
+          <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-[var(--ism-text)]">
-                Teacher workload overview
+              <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-[var(--ism-text)]">
+                Teacher workload distribution
               </h2>
-              <p className="text-[13px] text-[var(--ism-text-secondary)]">
-                Assigned weekly periods vs. effective upper bound (aggregated endpoint).
+              <p className="text-[12px] text-[var(--ism-text-secondary)]">
+                Assigned weekly periods vs. weekly capacity (showing first 12 of {workloads.length}).
               </p>
             </div>
-            {coverage && coverage.overloadedTeacherCount > 0 && (
-              <Badge tone="danger">{coverage.overloadedTeacherCount} overloaded</Badge>
-            )}
+            <Link to="/app/teachers">
+              <Button variant="outline" size="sm">View all teachers</Button>
+            </Link>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {workloads.slice(0, 12).map((t) => {
               const cap = Math.max(t.effectiveWeeklyUpperBound, 1);
               const pct = Math.min(100, Math.round((t.assignedWeeklyPeriods / cap) * 100));
               return (
-                <div key={t.teacherId} className="rounded-lg border border-[var(--ism-border)] p-3.5">
+                <Link
+                  key={t.teacherId}
+                  to={`/app/teachers/${t.teacherId}`}
+                  className="block rounded-md border border-[var(--ism-border)] p-3 hover:border-[var(--ism-border-strong)] transition-colors"
+                >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-[13.5px] font-medium text-[var(--ism-text)]">
+                    <span className="truncate text-[12.5px] font-medium text-[var(--ism-text)]">
                       {t.displayName}
                       {t.principalProfile && (
-                        <span className="ml-1.5 text-[11px] text-[var(--ism-primary-text)]">(Principal)</span>
+                        <span className="ml-1 text-[10.5px] text-[var(--ism-primary-text)]">[P]</span>
                       )}
                     </span>
-                    <span className={cn("text-[12.5px] font-semibold tabular-nums", t.overloaded ? "text-[var(--ism-danger)]" : "text-[var(--ism-text-secondary)]")}>
+                    <span className={cn("text-[12px] font-semibold tabular-nums", t.overloaded ? "text-[var(--ism-danger)]" : "text-[var(--ism-text-secondary)]")}>
                       {t.assignedWeeklyPeriods}/{t.effectiveWeeklyUpperBound}
                     </span>
                   </div>
-                  <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--ism-surface-muted)]">
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--ism-surface-muted)]">
                     <div
                       className={cn(
                         "h-full rounded-full transition-all duration-300",
-                        t.overloaded ? "bg-[var(--ism-danger)]" : "bg-[var(--ism-primary)]"
+                        t.overloaded ? "bg-[var(--ism-danger)]" : pct >= 90 ? "bg-[var(--ism-primary)]" : "bg-[var(--ism-accent-mint)]"
                       )}
                       style={{ width: `${pct}%` }}
                     />
                   </div>
-                </div>
+                </Link>
               );
             })}
           </div>

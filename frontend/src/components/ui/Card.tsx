@@ -1,11 +1,11 @@
-﻿import React from "react";
+import React from "react";
 import { cn } from "../../lib/utilities/cn";
 
 export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       className={cn(
-        "rounded-xl border border-[var(--ism-border)] bg-[var(--ism-surface)] shadow-[var(--ism-shadow-xs)]",
+        "rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface)] shadow-[var(--ism-shadow-xs)]",
         className
       )}
       {...props}
@@ -30,7 +30,7 @@ export function Badge({ tone = "neutral", className, ...props }: BadgeProps) {
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[12px] font-medium whitespace-nowrap",
+        "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11.5px] font-medium whitespace-nowrap leading-tight",
         badgeTones[tone],
         className
       )}
@@ -40,5 +40,5 @@ export function Badge({ tone = "neutral", className, ...props }: BadgeProps) {
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn("ism-skeleton rounded-lg", className)} aria-hidden="true" />;
+  return <div className={cn("ism-skeleton rounded-md", className)} aria-hidden="true" />;
 }

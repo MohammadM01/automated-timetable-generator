@@ -85,6 +85,8 @@ export default function GeneratePage() {
   const [executionMode, setExecutionMode] = useState<ExecutionMode>("TWO_STAGE_FEASIBILITY_THEN_OPTIMIZE");
   const [timeBudgetSeconds, setTimeBudgetSeconds] = useState(30);
   const [manualSeed, setManualSeed] = useState("");
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [historyExpanded, setHistoryExpanded] = useState(true);
   const [historyPage, setHistoryPage] = useState(0);
   const [cancelTarget, setCancelTarget] = useState<GenerationJobResponse | null>(null);
   const [submitError, setSubmitError] = useState<ApiClientError | null>(null);
@@ -265,10 +267,10 @@ export default function GeneratePage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-[12.5px] font-medium text-[var(--ism-text-secondary)]">
-            {status ? `Config revision r${status.schedulingConfigRevision}` : "Loading revision…"}
-            {profileQuery.data?.data ? ` · Profile: ${profileQuery.data.data.name}` : ""}
+            {profileQuery.data?.data ? `Schedule profile: ${profileQuery.data.data.name}` : "Automatic timetable builder"}
+            {status ? ` · Settings v${status.schedulingConfigRevision}` : ""}
           </p>
-          <h1 className="mt-1 text-[24px] sm:text-[28px] font-semibold tracking-[-0.03em] text-[var(--ism-text)]">
+          <h1 className="mt-1 text-[22px] font-semibold tracking-[-0.025em] text-[var(--ism-text)]">
             Generate timetables
           </h1>
         </div>
@@ -387,16 +389,21 @@ export default function GeneratePage() {
 
       <div className="grid gap-5 lg:grid-cols-[0.95fr_1.05fr]">
         {/* Controls */}
-        <Card className="p-5 sm:p-6 space-y-4 h-fit">
+        <Card className="p-5 sm:p-6 space-y-5 h-fit">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-[16.5px] font-semibold text-[var(--ism-text)]">New generation run</h2>
+            <div>
+              <h2 className="text-[16.5px] font-semibold text-[var(--ism-text)]">New timetable run</h2>
+              <p className="mt-0.5 text-[12.5px] text-[var(--ism-text-secondary)]">
+                Choose how many conflict-free options to create and compare.
+              </p>
+            </div>
             <Badge tone={ready ? "success" : "warning"}>
-              {ready ? "Ready" : "Incomplete"}
+              {ready ? "Ready to generate" : "Setup incomplete"}
             </Badge>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Alternatives (1–5)" htmlFor="gen-alts">
+            <Field label="Number of timetable options" htmlFor="gen-alts">
               <select
                 id="gen-alts"
                 value={requestedAlternatives}
@@ -407,63 +414,83 @@ export default function GeneratePage() {
                 className="h-10 w-full rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface)] px-3 text-[13.5px]"
               >
                 {[1, 2, 3, 4, 5].map((n) => (
-                  <option key={n} value={n}>{n} alternative{n === 1 ? "" : "s"}</option>
+                  <option key={n} value={n}>{n} option{n === 1 ? "" : "s"}</option>
                 ))}
               </select>
             </Field>
-            <Field label="Time budget (seconds)" htmlFor="gen-budget">
+            <Field label="Generation mode" htmlFor="gen-mode">
               <select
-                id="gen-budget"
-                value={timeBudgetSeconds}
+                id="gen-mode"
+                value={executionMode}
                 onChange={(e) => {
                   resetPendingKey();
-                  setTimeBudgetSeconds(Number(e.target.value));
+                  setExecutionMode(e.target.value as ExecutionMode);
                 }}
                 className="h-10 w-full rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface)] px-3 text-[13.5px]"
               >
-                {[10, 20, 30, 60, 90, 120].map((s) => (
-                  <option key={s} value={s}>{s} seconds</option>
-                ))}
+                <option value="FEASIBILITY_ONLY">Quick generation</option>
+                <option value="TWO_STAGE_FEASIBILITY_THEN_OPTIMIZE">Optimized generation</option>
               </select>
             </Field>
           </div>
 
-          <Field label="Generation mode" htmlFor="gen-mode">
-            <select
-              id="gen-mode"
-              value={executionMode}
-              onChange={(e) => {
-                resetPendingKey();
-                setExecutionMode(e.target.value as ExecutionMode);
-              }}
-              className="h-10 w-full rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface)] px-3 text-[13.5px]"
+          <div className="rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/35 px-3.5 py-2.5 text-[12.5px] text-[var(--ism-text-secondary)]">
+            {executionMode === "FEASIBILITY_ONLY"
+              ? "Quick generation creates valid, conflict-free timetables rapidly so you can inspect or edit right away."
+              : "Optimized generation finds valid schedules first, then reduces teacher idle periods and balances daily workloads."}
+          </div>
+
+          <div className="rounded-lg border border-[var(--ism-border)]">
+            <button
+              type="button"
+              aria-expanded={advancedOpen}
+              onClick={() => setAdvancedOpen((v) => !v)}
+              className="flex w-full items-center justify-between px-3.5 py-2.5 text-[13px] font-medium text-[var(--ism-text-secondary)] hover:text-[var(--ism-text)] cursor-pointer"
             >
-              <option value="FEASIBILITY_ONLY">Fast feasibility (conflict-free schedules quickly)</option>
-              <option value="TWO_STAGE_FEASIBILITY_THEN_OPTIMIZE">Optimized (two-stage quality optimization)</option>
-            </select>
-          </Field>
+              <span>Advanced settings</span>
+              <span className="text-[11.5px]">{advancedOpen ? "Hide" : `Time limit ${timeBudgetSeconds}s`}</span>
+            </button>
+            {advancedOpen && (
+              <div className="grid gap-4 border-t border-[var(--ism-border)] p-3.5 sm:grid-cols-2">
+                <Field label="Time limit per run" htmlFor="gen-budget">
+                  <select
+                    id="gen-budget"
+                    value={timeBudgetSeconds}
+                    onChange={(e) => {
+                      resetPendingKey();
+                      setTimeBudgetSeconds(Number(e.target.value));
+                    }}
+                    className="h-10 w-full rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface)] px-3 text-[13.5px]"
+                  >
+                    {[10, 20, 30, 60, 90, 120].map((s) => (
+                      <option key={s} value={s}>{s} seconds</option>
+                    ))}
+                  </select>
+                </Field>
+                <Field
+                  label="Repeatability code (optional)"
+                  htmlFor="gen-seed"
+                  hint="Leave blank for automatic variety."
+                >
+                  <Input
+                    id="gen-seed"
+                    type="text"
+                    inputMode="numeric"
+                    value={manualSeed}
+                    onChange={(e) => {
+                      resetPendingKey();
+                      setManualSeed(e.target.value);
+                    }}
+                    placeholder="Automatic"
+                  />
+                </Field>
+              </div>
+            )}
+          </div>
 
-          <Field
-            label="Manual seed (optional)"
-            htmlFor="gen-seed"
-            hint="Leave blank for automatic seed. Reuse a seed for reproducible runs."
-          >
-            <Input
-              id="gen-seed"
-              type="text"
-              inputMode="numeric"
-              value={manualSeed}
-              onChange={(e) => {
-                resetPendingKey();
-                setManualSeed(e.target.value);
-              }}
-              placeholder="Auto-generated"
-            />
-          </Field>
-
-          <div className="flex items-center justify-between gap-3 pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <span className="text-[12px] text-[var(--ism-text-secondary)]">
-              Every candidate passes independent validation before saving.
+              Every option is checked for zero clashes before saving.
             </span>
             <Button
               size="lg"
@@ -472,23 +499,32 @@ export default function GeneratePage() {
               onClick={() => submitMut.mutate()}
             >
               <Sparkles className="h-4 w-4" />
-              {activeJob ? "Job running…" : "Generate timetables"}
+              {activeJob ? "Generating…" : "Generate timetables"}
             </Button>
           </div>
         </Card>
 
-        {/* Paginated History */}
+        {/* Expandable Paginated History */}
         <Card className="p-5 sm:p-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-[16.5px] font-semibold text-[var(--ism-text)]">
-              Generation history
+              Recent generation history
             </h2>
-            <span className="text-[12px] text-[var(--ism-text-muted)] tabular-nums">
-              {historyQuery.data?.totalElements ?? 0} total
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-[12px] text-[var(--ism-text-muted)] tabular-nums">
+                {historyQuery.data?.totalElements ?? 0} total
+              </span>
+              <button
+                type="button"
+                onClick={() => setHistoryExpanded((v) => !v)}
+                className="text-[12px] font-medium text-[var(--ism-primary-text)] hover:underline cursor-pointer"
+              >
+                {historyExpanded ? "Collapse" : "Expand"}
+              </button>
+            </div>
           </div>
 
-          {historyQuery.isLoading ? (
+          {!historyExpanded ? null : historyQuery.isLoading ? (
             <div className="space-y-2">{[1, 2, 3].map((i) => <Skeleton key={i} className="h-16 w-full" />)}</div>
           ) : (historyQuery.data?.items ?? []).length === 0 ? (
             <p className="py-10 text-center text-[13.5px] text-[var(--ism-text-secondary)]">
@@ -507,14 +543,14 @@ export default function GeneratePage() {
                         </Badge>
                       )}
                       <span className="text-[12px] font-medium text-[var(--ism-text)] tabular-nums">
-                        {job.returnedAlternatives}/{job.requestedAlternatives} alt(s)
+                        {job.returnedAlternatives}/{job.requestedAlternatives} options
                       </span>
                       <span className="text-[11.5px] text-[var(--ism-text-muted)] tabular-nums">
                         · {formatDurationMs(job.totalDurationMs)}
                       </span>
                     </div>
                     <p className="text-[12px] text-[var(--ism-text-secondary)]">
-                      {job.executionMode === "FEASIBILITY_ONLY" ? "Feasibility" : "Optimized"} ·{" "}
+                      {job.executionMode === "FEASIBILITY_ONLY" ? "Quick generation" : "Optimized generation"} ·{" "}
                       {new Date(job.createdAt).toLocaleString()}
                       {job.safeMessage ? ` · ${job.safeMessage}` : ""}
                     </p>

@@ -218,13 +218,13 @@ export default function ReportsPage() {
     <div className="space-y-5">
       {/* Screen-only control header */}
       <div className="print:hidden space-y-5">
-        <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-[22px] sm:text-[26px] font-semibold tracking-[-0.03em] text-[var(--ism-text)]">
-              Reports, Exports &amp; Printing
+            <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-[var(--ism-text)]">
+              Reports &amp; export center
             </h1>
-            <p className="mt-1 text-[13.5px] text-[var(--ism-text-secondary)]">
-              Generate school-ready Excel workbooks, Unicode/Devanagari PDF documents, and ink-friendly printouts from immutable snapshots.
+            <p className="mt-0.5 text-[12.5px] text-[var(--ism-text-secondary)]">
+              Excel workbooks, multilingual PDF packages (A4 &amp; A3), and ink-saving printouts tailored to each schedule version.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -403,7 +403,7 @@ export default function ReportsPage() {
               </span>
               {activeSource.stale && (
                 <Badge tone="warning">
-                  <AlertTriangle className="h-3 w-3" /> Historical snapshot r{activeSource.snapshotConfigRevision} (current r{activeSource.currentConfigRevision})
+                  <AlertTriangle className="h-3 w-3" /> Older settings v{activeSource.snapshotConfigRevision} (current v{activeSource.currentConfigRevision})
                 </Badge>
               )}
             </div>

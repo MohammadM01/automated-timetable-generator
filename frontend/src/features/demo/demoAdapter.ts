@@ -56,11 +56,11 @@ const SUBJECT_COLORS: Record<string, string> = {
 };
 
 export const DEMO_QUALITY_METRICS: QualityMetricRow[] = [
-  { id: "CON-S02", label: "Teacher internal gaps", initialRaw: 597, finalRaw: 390, weight: 15 },
-  { id: "CON-S03", label: "Subject distribution", initialRaw: 313, finalRaw: 178, weight: 10 },
-  { id: "CON-S09", label: "Adjacent single repeats", initialRaw: 73, finalRaw: 12, weight: 12 },
-  { id: "CON-S01", label: "Daily workload spread", initialRaw: 156, finalRaw: 132, weight: 10 },
-  { id: "CON-S07", label: "Free period spread", initialRaw: 161, finalRaw: 140, weight: 5 },
+  { id: "CON-S02", label: "Teacher idle gaps", initialRaw: 597, finalRaw: 390, weight: 15 },
+  { id: "CON-S03", label: "Subject spread across days", initialRaw: 313, finalRaw: 178, weight: 10 },
+  { id: "CON-S09", label: "Back-to-back repeats", initialRaw: 73, finalRaw: 12, weight: 12 },
+  { id: "CON-S01", label: "Daily workload balance", initialRaw: 156, finalRaw: 132, weight: 10 },
+  { id: "CON-S07", label: "Free-period balance", initialRaw: 161, finalRaw: 140, weight: 5 },
 ];
 
 const PERIOD_TIMES = [
@@ -149,7 +149,7 @@ export function buildDemoTimetable(entityId: number, stage: 0 | 1): TimetableDis
           locked: parsed.locked,
           isDouble: parsed.isDouble,
           weeklyCount: weeklyCounts[parsed.code],
-          notes: "Static synthetic output from the local Phase 15.2 Run C demonstration (60s two-stage CP-SAT run).",
+          notes: "Sample schedule from a 44-teacher, 22-class demonstration school with zero scheduling conflicts.",
         };
         if (!legendMap.has(parsed.code)) {
           legendMap.set(parsed.code, { code: parsed.code, label: parsed.subjectName, color });
@@ -161,7 +161,7 @@ export function buildDemoTimetable(entityId: number, stage: 0 | 1): TimetableDis
   return {
     id: `demo-${entityId}-${effectiveStage}`,
     title: entity.group === "class" ? `Class ${entity.label}` : entity.label,
-    subtitle: effectiveStage === 1 ? "Optimized (60s synthetic run)" : "Initial feasible schedule",
+    subtitle: effectiveStage === 1 ? "Balanced schedule" : "First draft schedule",
     days: DEMO_DAYS,
     rows: DEMO_ROWS,
     cells,

@@ -11,7 +11,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
     <input
       ref={ref}
       className={cn(
-        "h-10 w-full rounded-lg border bg-[var(--ism-surface)] px-3.5 text-[14px] text-[var(--ism-text)] placeholder:text-[var(--ism-text-muted)] transition-colors duration-150",
+        "h-9.5 w-full rounded-lg border bg-[var(--ism-surface)] px-3 text-[13.5px] text-[var(--ism-text)] placeholder:text-[var(--ism-text-muted)] transition-colors duration-150 shadow-[var(--ism-shadow-xs)]",
         hasError
           ? "border-[var(--ism-danger)] focus-visible:outline-[var(--ism-danger)]"
           : "border-[var(--ism-border)] hover:border-[var(--ism-border-strong)] focus-visible:border-[var(--ism-primary)]",
@@ -40,9 +40,9 @@ export const PasswordInput = React.forwardRef<HTMLInputElement, InputProps>(
           type="button"
           onClick={() => setVisible((v) => !v)}
           aria-label={visible ? "Hide password" : "Show password"}
-          className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ism-text-muted)] hover:bg-[var(--ism-surface-muted)] hover:text-[var(--ism-text)] cursor-pointer transition-colors"
+          className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex h-6.5 w-6.5 items-center justify-center rounded-md text-[var(--ism-text-muted)] hover:bg-[var(--ism-surface-muted)] hover:text-[var(--ism-text)] cursor-pointer transition-colors"
         >
-          {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+          {visible ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
         </button>
       </div>
     );
@@ -69,18 +69,18 @@ export function Field({
     <div className="space-y-1.5">
       <label
         htmlFor={htmlFor}
-        className="block text-[13px] font-medium text-[var(--ism-text)]"
+        className="block text-[12.5px] font-medium text-[var(--ism-text)]"
       >
         {label}
         {required && <span className="ml-0.5 text-[var(--ism-danger)]">*</span>}
       </label>
       {children}
       {error ? (
-        <p role="alert" className="text-[12.5px] text-[var(--ism-danger)] leading-snug">
+        <p role="alert" className="text-[12px] text-[var(--ism-danger)] leading-snug">
           {error}
         </p>
       ) : hint ? (
-        <p className="text-[12.5px] text-[var(--ism-text-secondary)] leading-snug">
+        <p className="text-[12px] text-[var(--ism-text-secondary)] leading-snug">
           {hint}
         </p>
       ) : null}
