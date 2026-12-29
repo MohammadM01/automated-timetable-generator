@@ -110,27 +110,40 @@ public final class RoomProblemEnricher {
             }
         }
 
-        List<LockedPlacementSpec> locks = base.lockedPlacements().stream()
-                .map(lp -> {
-                    UUID roomId = lockRooms.get(lp.lockId());
-                    if (roomId == null) {
-                        AssignmentSpec as = assignById.get(lp.assignmentId());
-                        ClassSectionSpec cs = classById.get(lp.classSectionId());
-                        RoomRequirementSpec req = as != null ? as.roomRequirement() : null;
-                        if (req == null || !req.roomFree()) {
-                            roomId = pickFallbackRoomForLock(rooms, cs, req, lp.occupiedSlotIds(), lockedRoomSlotUsed);
-                            if (roomId != null) {
-                                for (UUID sid : lp.occupiedSlotIds()) {
-                                    lockedRoomSlotUsed.put(roomId + ":" + sid, Boolean.TRUE);
-                                }
-                            }
-                        }
-                    }
-                    return new LockedPlacementSpec(
-                            lp.lockId(), lp.assignmentId(), lp.classSectionId(), lp.teacherId(),
-                            lp.durationPeriods(), lp.occupiedSlotIds(), roomId
-                    );
+        // Process locked lessons with explicit rooms first, then unassigned locks in MRV order
+        // (fewest compatible rooms first) so a constrained lab lock never loses its only room to a flexible class!
+        Map<UUID, UUID> resolvedLockRooms = new HashMap<>(lockRooms);
+        List<LockedPlacementSpec> unassigned = base.lockedPlacements().stream()
+                .filter(lp -> !resolvedLockRooms.containsKey(lp.lockId()))
+                .filter(lp -> {
+                    AssignmentSpec as = assignById.get(lp.assignmentId());
+                    RoomRequirementSpec req = as != null ? as.roomRequirement() : null;
+                    return req == null || !req.roomFree();
                 })
+                .sorted(java.util.Comparator.comparingInt(lp -> {
+                    AssignmentSpec as = assignById.get(lp.assignmentId());
+                    ClassSectionSpec cs = classById.get(lp.classSectionId());
+                    RoomRequirementSpec req = as != null ? as.roomRequirement() : null;
+                    return countCompatibleRoomsForLock(rooms, cs, req, lp.occupiedSlotIds(), lockedRoomSlotUsed);
+                }))
+                .toList();
+        for (LockedPlacementSpec lp : unassigned) {
+            AssignmentSpec as = assignById.get(lp.assignmentId());
+            ClassSectionSpec cs = classById.get(lp.classSectionId());
+            RoomRequirementSpec req = as != null ? as.roomRequirement() : null;
+            UUID picked = pickFallbackRoomForLock(rooms, cs, req, lp.occupiedSlotIds(), lockedRoomSlotUsed);
+            if (picked != null) {
+                resolvedLockRooms.put(lp.lockId(), picked);
+                for (UUID sid : lp.occupiedSlotIds()) {
+                    lockedRoomSlotUsed.put(picked + ":" + sid, Boolean.TRUE);
+                }
+            }
+        }
+        List<LockedPlacementSpec> locks = base.lockedPlacements().stream()
+                .map(lp -> new LockedPlacementSpec(
+                        lp.lockId(), lp.assignmentId(), lp.classSectionId(), lp.teacherId(),
+                        lp.durationPeriods(), lp.occupiedSlotIds(), resolvedLockRooms.get(lp.lockId())
+                ))
                 .toList();
 
         RoomSoftWeights rsw = new RoomSoftWeights(
@@ -169,6 +182,34 @@ public final class RoomProblemEnricher {
             }
         }
         return best;
+    }
+
+    private static int countCompatibleRoomsForLock(
+            List<RoomSpec> rooms,
+            ClassSectionSpec cs,
+            RoomRequirementSpec req,
+            List<UUID> occupiedSlotIds,
+            Map<String, Boolean> usedRoomSlots
+    ) {
+        int count = 0;
+        for (RoomSpec r : rooms) {
+            if (!r.active()) continue;
+            if (cs != null && cs.studentStrength() != null && r.capacity() < cs.studentStrength()) continue;
+            if (req != null) {
+                if (req.mandatoryRoomId() != null && !req.mandatoryRoomId().equals(r.roomId())) continue;
+                if (req.requiredCategory() != null && !req.requiredCategory().equals(r.category())) continue;
+                if (!req.requiredEquipment().isEmpty() && !r.equipmentTags().containsAll(req.requiredEquipment())) continue;
+            }
+            boolean free = true;
+            for (UUID sid : occupiedSlotIds) {
+                if (r.unavailableSlotIds().contains(sid) || usedRoomSlots.containsKey(r.roomId() + ":" + sid)) {
+                    free = false;
+                    break;
+                }
+            }
+            if (free) count++;
+        }
+        return count;
     }
 
     private static UUID pickFallbackRoomForLock(

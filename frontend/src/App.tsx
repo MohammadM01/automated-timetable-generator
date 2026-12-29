@@ -64,15 +64,28 @@ function RouteFallback() {
 }
 
 export function App() {
+  const isDemoMode = import.meta.env.MODE === "demo";
   return (
     <ErrorBoundary>
       <ThemeProvider>
         <MotionConfig reducedMotion="user">
           <QueryClientProvider client={queryClient}>
             <ToastProvider>
-              <AuthProvider>
+              {isDemoMode ? (
                 <Suspense fallback={<RouteFallback />}>
                   <Routes>
+                    <Route path="/" element={<LandingPage />} />
+                    <Route path="/demo" element={<DemoPage />} />
+                    <Route path="/login" element={<Navigate to="/demo" replace />} />
+                    <Route path="/register" element={<Navigate to="/demo" replace />} />
+                    <Route path="/app/*" element={<Navigate to="/demo" replace />} />
+                    <Route path="*" element={<Navigate to="/" replace />} />
+                  </Routes>
+                </Suspense>
+              ) : (
+                <AuthProvider>
+                  <Suspense fallback={<RouteFallback />}>
+                    <Routes>
                     <Route path="/" element={<LandingPage />} />
                     <Route path="/demo" element={<DemoPage />} />
                     <Route path="/login" element={<LoginPage />} />
@@ -109,10 +122,11 @@ export function App() {
                       <Route path="substitutions" element={<SubstitutionsPage />} />
                       <Route path="reports" element={<ReportsPage />} />
                     </Route>
-                    <Route path="*" element={<Navigate to="/" replace />} />
-                  </Routes>
-                </Suspense>
-              </AuthProvider>
+                      <Route path="*" element={<Navigate to="/" replace />} />
+                    </Routes>
+                  </Suspense>
+                </AuthProvider>
+              )}
             </ToastProvider>
           </QueryClientProvider>
         </MotionConfig>

@@ -2,7 +2,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
@@ -18,6 +18,8 @@ export default defineConfig({
     },
   },
   build: {
+    outDir: mode === "demo" ? "dist-demo" : "dist",
+    emptyOutDir: true,
     target: "es2022",
     sourcemap: false,
     rollupOptions: {
@@ -30,4 +32,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));
