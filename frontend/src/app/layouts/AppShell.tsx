@@ -58,6 +58,8 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
       { label: "Rules & prefs", to: "/app/rules", icon: SlidersHorizontal },
       { label: "Locked lessons", to: "/app/locked-lessons", icon: LockKeyhole },
       { label: "Generate", to: "/app/generate", icon: Sparkles },
+      { label: "My timetables", to: "/app/timetables", icon: CalendarDays },
+      { label: "Published", to: "/app/timetables/published", icon: CalendarRange },
     ],
   },
   {

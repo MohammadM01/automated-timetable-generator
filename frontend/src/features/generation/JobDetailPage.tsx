@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -14,8 +14,10 @@ import {
 } from "lucide-react";
 import { Badge, Card, Skeleton } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
-import { Input } from "../../components/ui/Input";
-import { ErrorPanel } from "../../components/ui/Feedback";
+import { Dialog } from "../../components/ui/Dialog";
+import { Field, Input } from "../../components/ui/Input";
+import { ErrorPanel, useToast } from "../../components/ui/Feedback";
+import { timetableApi } from "../my-timetables/timetableApi";
 import { ApiClientError } from "../../lib/api/client";
 import { cn } from "../../lib/utilities/cn";
 import { humanizeCode } from "../../lib/schoolConfig/helpers";
@@ -42,6 +44,25 @@ export default function JobDetailPage() {
   const { user } = useAuth();
   const schoolId = user?.membership.schoolId ?? "";
   const containerRef = useRef<HTMLDivElement>(null);
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [draftAltId, setDraftAltId] = useState<string | null>(null);
+  const [draftName, setDraftName] = useState("");
+
+  const createDraftMut = useMutation({
+    mutationFn: () => timetableApi.createDraft({ jobId, alternativeId: draftAltId!, name: draftName.trim() }),
+    onSuccess: (res) => {
+      setDraftAltId(null);
+      void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "timetables"] });
+      toast.notify({ title: `Draft "${res.data.version.name}" created`, tone: "success" });
+      navigate(`/app/timetables/${res.data.version.id}`);
+    },
+    onError: (err) => {
+      setDraftAltId(null);
+      toast.notify({ title: "Could not create draft", description: err instanceof Error ? err.message : undefined, tone: "danger" });
+    },
+  });
 
   const [primaryAltId, setPrimaryAltId] = useState<string>("");
   const [compareAltId, setCompareAltId] = useState<string>("");
@@ -239,6 +260,17 @@ export default function JobDetailPage() {
               <Sparkles className="h-3.5 w-3.5" /> Generate new set
             </Button>
           </Link>
+          {activeAlt && activeAlt.valid && activeAlt.hardViolationCount === 0 && (
+            <Button
+              size="sm"
+              onClick={() => {
+                setDraftAltId(activeAlt.alternativeId);
+                setDraftName(`Draft from ${activeAlt.alternativeCode}`);
+              }}
+            >
+              Create editable draft
+            </Button>
+          )}
         </div>
       </div>
 
@@ -537,6 +569,38 @@ export default function JobDetailPage() {
       )}
 
       <LessonDetailsDialog detail={selectedLesson} onClose={() => setSelectedLesson(null)} />
+
+      <Dialog
+        open={Boolean(draftAltId)}
+        onClose={() => setDraftAltId(null)}
+        title="Create editable draft"
+        description="Creates an independent editable copy of this validated alternative. The original generated timetable remains immutable."
+      >
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            createDraftMut.mutate();
+          }}
+        >
+          <Field label="Draft name" htmlFor="new-draft-name" required>
+            <Input
+              id="new-draft-name"
+              value={draftName}
+              onChange={(e) => setDraftName(e.target.value)}
+              required
+              minLength={2}
+              maxLength={120}
+            />
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setDraftAltId(null)}>Cancel</Button>
+            <Button type="submit" disabled={createDraftMut.isPending}>
+              {createDraftMut.isPending ? "Creating…" : "Create draft"}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
     </div>
   );
 }

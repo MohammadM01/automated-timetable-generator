@@ -2,7 +2,7 @@
 
 Commercial SaaS web frontend for **iSM Timetables** (React `19`, TypeScript `strict`, Vite `6.4.6`, Tailwind CSS `4.1.18` via `@tailwindcss/vite`, React Router, TanStack Query, React Hook Form, Zod, Motion for React, Lucide React).
 
-> **Status:** Phase F5 implemented (adds `/app/generate` real async timetable generation workspace, idempotency, polling, cancellation, paginated history & stale warnings, and `/app/generate/jobs/:jobId` alternative comparison, side-by-side placement diff, 4-view timetable viewer backed by immutable `V11` display metadata, and workload analytics). Publication, manual editing, and production Excel/PDF exports remain upcoming (`Soon`).
+> **Status:** Phase F6 implemented (adds `/app/timetables`, `/app/timetables/published`, `/app/timetables/:versionId` manual editor w/ drag-and-drop, click/keyboard move & swap, smart suggestions, persistent undo/redo, revision audit trail, version comparison, restore/duplicate as draft, stale-config checks, and atomic immutable publication backed by `V12`). Production Excel/PDF exports remain upcoming (`Soon`).
 
 ## Scripts
 

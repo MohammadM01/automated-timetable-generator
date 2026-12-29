@@ -94,3 +94,4 @@ describe("timetableTransform", () => {
     expect(formatDurationMs(1250)).toBe("1.25 s");
   });
 });
+

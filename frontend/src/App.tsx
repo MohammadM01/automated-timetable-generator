@@ -27,6 +27,8 @@ const RulesPage = lazy(() => import("./features/rules/RulesPage"));
 const LockedLessonsPage = lazy(() => import("./features/locked-lessons/LockedLessonsPage"));
 const GeneratePage = lazy(() => import("./features/generation/GeneratePage"));
 const JobDetailPage = lazy(() => import("./features/generation/JobDetailPage"));
+const TimetablesPage = lazy(() => import("./features/my-timetables/TimetablesPage"));
+const TimetableEditorPage = lazy(() => import("./features/my-timetables/TimetableEditorPage"));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -89,6 +91,9 @@ export function App() {
                       <Route path="locked-lessons" element={<LockedLessonsPage />} />
                       <Route path="generate" element={<GeneratePage />} />
                       <Route path="generate/jobs/:jobId" element={<JobDetailPage />} />
+                      <Route path="timetables" element={<TimetablesPage />} />
+                      <Route path="timetables/published" element={<TimetableEditorPage publishedMode />} />
+                      <Route path="timetables/:versionId" element={<TimetableEditorPage />} />
                     </Route>
                     <Route path="*" element={<Navigate to="/" replace />} />
                   </Routes>

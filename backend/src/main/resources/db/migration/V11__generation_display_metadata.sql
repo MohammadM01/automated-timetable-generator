@@ -14,3 +14,4 @@
 
 ALTER TABLE "${appSchema}".generation_jobs
   ADD COLUMN display_metadata_json jsonb NULL;
+

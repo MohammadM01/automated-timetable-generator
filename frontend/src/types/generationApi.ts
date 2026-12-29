@@ -235,3 +235,4 @@ export interface GenerationDisplayMetadata {
   subjects: SnapshotSubjectMetadata[];
   assignments: SnapshotAssignmentMetadata[];
 }
+

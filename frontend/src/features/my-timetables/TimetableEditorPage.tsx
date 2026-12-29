@@ -1,0 +1,844 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  Coffee,
+  Copy,
+  History,
+  LockKeyhole,
+  Redo2,
+  RotateCcw,
+  Send,
+  Sparkles,
+  Undo2,
+  X,
+} from "lucide-react";
+import { Badge, Card, Skeleton } from "../../components/ui/Card";
+import { Button } from "../../components/ui/Button";
+import { Dialog } from "../../components/ui/Dialog";
+import { Field, Input } from "../../components/ui/Input";
+import { EmptyState, ErrorPanel, useToast } from "../../components/ui/Feedback";
+import { ApiClientError } from "../../lib/api/client";
+import { cn, formatNumber } from "../../lib/utilities/cn";
+import { DAY_NAMES, DAY_SHORT } from "../../lib/schoolConfig/helpers";
+import type { AppShellContext } from "../../app/layouts/AppShell";
+import { useAuth } from "../auth/AuthProvider";
+import { dashboardApi } from "../dashboard/dashboardApi";
+import {
+  computeScheduleAnalytics,
+  indexSchedule,
+} from "../generation/timetableTransform";
+import { ConsolidatedTimetableMatrix } from "../generation/ConsolidatedTimetableMatrix";
+import { ScheduleAnalyticsPanel } from "../generation/ScheduleAnalyticsPanel";
+import type { ScheduledLesson } from "../../types/generationApi";
+import type { VersionedResponse } from "../../types/api";
+import {
+  buildLessonKey,
+  timetableApi,
+  type ConflictDetail,
+  type MoveSuggestion,
+  type TimetableDetail,
+} from "./timetableApi";
+
+type EditorMode = "class" | "teacher" | "all-classes" | "all-teachers" | "analytics" | "revisions";
+
+export default function TimetableEditorPage({ publishedMode = false }: { publishedMode?: boolean }) {
+  const { versionId: paramVersionId = "" } = useParams();
+  const { user } = useAuth();
+  const schoolId = user?.membership.schoolId ?? "";
+  const { selectedYearId, setSelectedYearId, setYears } = useOutletContext<AppShellContext>();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const toast = useToast();
+
+  const yearsQuery = useQuery({
+    queryKey: ["school", schoolId, "academic-years"],
+    queryFn: ({ signal }) => dashboardApi.listAcademicYears(signal),
+    enabled: Boolean(schoolId && publishedMode),
+  });
+
+  useEffect(() => {
+    if (!publishedMode || !yearsQuery.data) return;
+    setYears(yearsQuery.data);
+    if (!selectedYearId && yearsQuery.data.length > 0) {
+      setSelectedYearId((yearsQuery.data.find((y) => y.status === "ACTIVE") ?? yearsQuery.data[0]).id);
+    }
+  }, [publishedMode, yearsQuery.data, selectedYearId, setSelectedYearId, setYears]);
+
+  const versionQuery = useQuery({
+    queryKey: publishedMode
+      ? ["school", schoolId, "timetable-published", selectedYearId]
+      : ["school", schoolId, "timetable", paramVersionId],
+    queryFn: ({ signal }) =>
+      publishedMode
+        ? timetableApi.getPublishedForYear(selectedYearId!, signal)
+        : timetableApi.getVersion(paramVersionId, signal),
+    enabled: publishedMode ? Boolean(schoolId && selectedYearId) : Boolean(schoolId && paramVersionId),
+    retry: false,
+  });
+
+  const resolvedId = versionQuery.data?.data.version.id ?? "";
+  const version = versionQuery.data?.data.version ?? null;
+  const lessons = useMemo(() => versionQuery.data?.data.lessons ?? [], [versionQuery.data]);
+  const etag = versionQuery.data?.etag ?? null;
+  const isDraft = version?.status === "DRAFT";
+
+  const metaQuery = useQuery({
+    queryKey: ["school", schoolId, "timetable-meta", resolvedId],
+    queryFn: ({ signal }) => timetableApi.getMetadata(resolvedId, signal),
+    enabled: Boolean(schoolId && resolvedId),
+    retry: false,
+  });
+
+  const revisionsQuery = useQuery({
+    queryKey: ["school", schoolId, "timetable-revs", resolvedId],
+    queryFn: ({ signal }) => timetableApi.listRevisions(resolvedId, signal),
+    enabled: Boolean(schoolId && resolvedId),
+  });
+
+  const [mode, setMode] = useState<EditorMode>("class");
+  const [selectedClassId, setSelectedClassId] = useState("");
+  const [selectedTeacherId, setSelectedTeacherId] = useState("");
+  const [selectedLessonKey, setSelectedLessonKey] = useState<string | null>(null);
+  const [dragKey, setDragKey] = useState<string | null>(null);
+  const [conflicts, setConflicts] = useState<ConflictDetail[]>([]);
+  const [apiError, setApiError] = useState<ApiClientError | null>(null);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [publishNote, setPublishNote] = useState("");
+  const [cloneOpen, setCloneOpen] = useState(false);
+  const [cloneName, setCloneName] = useState("");
+  const [compact, setCompact] = useState(false);
+
+  const meta = metaQuery.data ?? null;
+  useEffect(() => {
+    if (!meta) return;
+    if (!selectedClassId && meta.classes.length > 0) setSelectedClassId(meta.classes[0].classSectionId);
+    if (!selectedTeacherId && meta.teachers.length > 0) setSelectedTeacherId(meta.teachers[0].teacherId);
+  }, [meta, selectedClassId, selectedTeacherId]);
+
+  // Escape clears selection
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSelectedLessonKey(null);
+        setConflicts([]);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const suggestionsQuery = useQuery({
+    queryKey: ["school", schoolId, "timetable-sug", resolvedId, selectedLessonKey, version?.versionLock],
+    queryFn: ({ signal }) => timetableApi.getSuggestions(resolvedId, selectedLessonKey!, 15, signal),
+    enabled: Boolean(schoolId && resolvedId && isDraft && selectedLessonKey),
+  });
+
+  const suggestedMoveSlots = useMemo(() => {
+    const map = new Map<string, MoveSuggestion>();
+    for (const s of suggestionsQuery.data ?? []) {
+      if (s.kind === "MOVE") map.set(s.targetStartSlotId, s);
+    }
+    return map;
+  }, [suggestionsQuery.data]);
+
+  const suggestedSwapKeys = useMemo(() => {
+    const map = new Map<string, MoveSuggestion>();
+    for (const s of suggestionsQuery.data ?? []) {
+      if (s.kind === "SWAP" && s.targetLessonKey) map.set(s.targetLessonKey, s);
+    }
+    return map;
+  }, [suggestionsQuery.data]);
+
+  const indexed = useMemo(
+    () => (meta ? indexSchedule(meta, lessons) : null),
+    [meta, lessons]
+  );
+
+  const analytics = useMemo(
+    () => (indexed ? computeScheduleAnalytics(indexed, lessons) : null),
+    [indexed, lessons]
+  );
+
+  const selectedLessonObj = useMemo(() => {
+    if (!selectedLessonKey) return null;
+    return lessons.find((l) => buildLessonKey(l) === selectedLessonKey) ?? null;
+  }, [lessons, selectedLessonKey]);
+
+  function syncVersion(payload: VersionedResponse<TimetableDetail>) {
+    const qKey = publishedMode
+      ? ["school", schoolId, "timetable-published", selectedYearId]
+      : ["school", schoolId, "timetable", paramVersionId];
+    queryClient.setQueryData(qKey, payload);
+    void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "timetable-revs", resolvedId] });
+    void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "timetables"] });
+  }
+
+  const moveMut = useMutation({
+    mutationFn: (vars: { lessonKey: string; targetDayId: string; targetStartSlotId: string }) => {
+      if (!etag) throw new Error("Missing ETag.");
+      return timetableApi.moveLesson(resolvedId, vars, etag);
+    },
+    onSuccess: (res) => {
+      setApiError(null);
+      if (res.data.applied) {
+        setConflicts([]);
+        setSelectedLessonKey(null);
+        syncVersion({ data: res.data.timetable, etag: res.etag });
+        toast.notify({ title: res.data.message, tone: "success" });
+      } else {
+        setConflicts(res.data.conflicts);
+        toast.notify({ title: "Move blocked", description: res.data.message, tone: "danger" });
+      }
+    },
+    onError: (err) => setApiError(err instanceof ApiClientError ? err : null),
+  });
+
+  const swapMut = useMutation({
+    mutationFn: (vars: { lessonKeyA: string; lessonKeyB: string }) => {
+      if (!etag) throw new Error("Missing ETag.");
+      return timetableApi.swapLessons(resolvedId, vars, etag);
+    },
+    onSuccess: (res) => {
+      setApiError(null);
+      if (res.data.applied) {
+        setConflicts([]);
+        setSelectedLessonKey(null);
+        syncVersion({ data: res.data.timetable, etag: res.etag });
+        toast.notify({ title: res.data.message, tone: "success" });
+      } else {
+        setConflicts(res.data.conflicts);
+        toast.notify({ title: "Swap blocked", description: res.data.message, tone: "danger" });
+      }
+    },
+    onError: (err) => setApiError(err instanceof ApiClientError ? err : null),
+  });
+
+  const undoMut = useMutation({
+    mutationFn: () => timetableApi.undo(resolvedId, etag!),
+    onSuccess: (res) => {
+      setApiError(null);
+      setConflicts([]);
+      setSelectedLessonKey(null);
+      syncVersion(res);
+      toast.notify({ title: "Undid last edit", tone: "info" });
+    },
+    onError: (err) => setApiError(err instanceof ApiClientError ? err : null),
+  });
+
+  const redoMut = useMutation({
+    mutationFn: () => timetableApi.redo(resolvedId, etag!),
+    onSuccess: (res) => {
+      setApiError(null);
+      setConflicts([]);
+      setSelectedLessonKey(null);
+      syncVersion(res);
+      toast.notify({ title: "Redid edit", tone: "info" });
+    },
+    onError: (err) => setApiError(err instanceof ApiClientError ? err : null),
+  });
+
+  const publishMut = useMutation({
+    mutationFn: () => timetableApi.publish(resolvedId, publishNote.trim() || undefined, etag!),
+    onSuccess: (res) => {
+      setPublishOpen(false);
+      setApiError(null);
+      void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "timetables"] });
+      void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "timetable-published"] });
+      toast.notify({ title: `Published v${res.data.version.versionNumber}`, tone: "success" });
+      navigate(`/app/timetables/${res.data.version.id}`);
+    },
+    onError: (err) => {
+      setPublishOpen(false);
+      setApiError(err instanceof ApiClientError ? err : null);
+    },
+  });
+
+  const cloneMut = useMutation({
+    mutationFn: () =>
+      version?.status === "SUPERSEDED"
+        ? timetableApi.restoreAsDraft(resolvedId, cloneName.trim())
+        : timetableApi.duplicate(resolvedId, cloneName.trim()),
+    onSuccess: (res) => {
+      setCloneOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "timetables"] });
+      toast.notify({ title: `Created draft "${res.data.version.name}"`, tone: "success" });
+      navigate(`/app/timetables/${res.data.version.id}`);
+    },
+    onError: (err) => setApiError(err instanceof ApiClientError ? err : null),
+  });
+
+  function handleLessonClick(lesson: ScheduledLesson) {
+    if (!isDraft) return;
+    const key = buildLessonKey(lesson);
+    if (lesson.locked) {
+      setConflicts([
+        {
+          code: "LOCKED_LESSON_IMMOVABLE",
+          constraintId: "CON-H17",
+          teacherId: lesson.teacherId,
+          teacherName: null,
+          classSectionId: lesson.classSectionId,
+          className: null,
+          subjectId: lesson.subjectId,
+          subjectCode: null,
+          subjectName: null,
+          dayOfWeek: null,
+          dayLabel: null,
+          slotId: lesson.startSlotId,
+          slotLabel: null,
+          message: "Locked lessons are pinned by school policy and cannot be moved or swapped.",
+        },
+      ]);
+      return;
+    }
+    if (!selectedLessonKey) {
+      setConflicts([]);
+      setSelectedLessonKey(key);
+      return;
+    }
+    if (selectedLessonKey === key) {
+      setSelectedLessonKey(null);
+      setConflicts([]);
+      return;
+    }
+    swapMut.mutate({ lessonKeyA: selectedLessonKey, lessonKeyB: key });
+  }
+
+  function handleEmptySlotClick(dayId: string, slotId: string) {
+    if (!isDraft || !selectedLessonKey) return;
+    moveMut.mutate({ lessonKey: selectedLessonKey, targetDayId: dayId, targetStartSlotId: slotId });
+  }
+
+  if (publishedMode && versionQuery.isError) {
+    return (
+      <EmptyState
+        icon={<CheckCircle2 className="h-5 w-5" />}
+        title="No published timetable yet"
+        description="Generate alternatives, optionally refine a draft, and publish an official school timetable."
+        action={
+          <div className="flex gap-2">
+            <Link to="/app/timetables"><Button variant="outline">My timetables</Button></Link>
+            <Link to="/app/generate"><Button>Generate timetables</Button></Link>
+          </div>
+        }
+      />
+    );
+  }
+
+  if (versionQuery.isLoading || !version || !indexed) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-10 w-64" />
+        <Skeleton className="h-28 w-full" />
+        <Skeleton className="h-96 w-full" />
+      </div>
+    );
+  }
+
+  const workingDayNumbers = indexed.workingDays.map((d) => d.dayOfWeek);
+  const entityId = mode === "class" ? selectedClassId : selectedTeacherId;
+
+  return (
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <Link to="/app/timetables" className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[var(--ism-primary-text)] hover:underline">
+            <ArrowLeft className="h-3.5 w-3.5" /> Back to My timetables
+          </Link>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <h1 className="text-[22px] sm:text-[26px] font-semibold tracking-[-0.03em] text-[var(--ism-text)]">
+              v{version.versionNumber} · {version.name}
+            </h1>
+            <Badge tone={version.status === "PUBLISHED" ? "success" : version.status === "DRAFT" ? "brand" : "neutral"}>
+              {version.status}
+            </Badge>
+            {version.stale && (
+              <Badge tone="warning">
+                <AlertTriangle className="h-3 w-3" /> Stale (r{version.snapshotConfigRevision} vs r{version.currentConfigRevision})
+              </Badge>
+            )}
+          </div>
+          <p className="mt-1 text-[12.5px] text-[var(--ism-text-secondary)] tabular-nums">
+            {formatNumber(version.totalPeriods)} periods · Penalty <strong>{version.qualityScore ?? "—"}</strong> (lower is better) ·{" "}
+            {version.manualEditCount} manual edit(s) · Rev {version.currentRevisionNo}/{version.maxRevisionNo}
+            {moveMut.isPending || swapMut.isPending || undoMut.isPending || redoMut.isPending ? " · Saving…" : " · Saved"}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {isDraft && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!version.canUndo || undoMut.isPending || !etag}
+                onClick={() => undoMut.mutate()}
+              >
+                <Undo2 className="h-3.5 w-3.5" /> Undo
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!version.canRedo || redoMut.isPending || !etag}
+                onClick={() => redoMut.mutate()}
+              >
+                <Redo2 className="h-3.5 w-3.5" /> Redo
+              </Button>
+              <Button
+                size="sm"
+                disabled={version.stale || publishMut.isPending || !etag}
+                onClick={() => setPublishOpen(true)}
+                title={version.stale ? "Generate a fresh timetable for current configuration before publishing" : "Publish as official school timetable"}
+              >
+                <Send className="h-3.5 w-3.5" /> Publish
+              </Button>
+            </>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setCloneName(version.status === "SUPERSEDED" ? `Restored from v${version.versionNumber}` : `${version.name} (Copy)`);
+              setCloneOpen(true);
+            }}
+          >
+            {version.status === "SUPERSEDED" ? <RotateCcw className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+            {version.status === "SUPERSEDED" ? "Restore as draft" : "Duplicate"}
+          </Button>
+        </div>
+      </div>
+
+      {version.stale && (
+        <div className="rounded-lg border border-[var(--ism-warning-border)] bg-[var(--ism-warning-bg)] px-4 py-2.5 text-[13px] text-[var(--ism-text)]">
+          <strong>Configuration updated since snapshot r{version.snapshotConfigRevision}:</strong> You can review this timetable safely with its original immutable metadata, but publishing requires generating a fresh timetable against current revision r{version.currentConfigRevision}.
+        </div>
+      )}
+
+      {apiError && (
+        <ErrorPanel
+          title={apiError.isStaleVersion ? "Version conflict (412)" : "Action failed"}
+          message={apiError.message}
+          correlationId={apiError.correlationId}
+          onRetry={() => {
+            setApiError(null);
+            void versionQuery.refetch();
+          }}
+        />
+      )}
+
+      {conflicts.length > 0 && (
+        <div role="alert" className="rounded-xl border border-[var(--ism-danger-border)] bg-[var(--ism-danger-bg)] p-4 space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13.5px] font-semibold text-[var(--ism-danger)]">
+              Edit rejected — hard constraint conflict
+            </span>
+            <button type="button" onClick={() => setConflicts([])} className="text-[var(--ism-text-muted)] hover:text-[var(--ism-text)] cursor-pointer">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <ul className="space-y-1 text-[13px] text-[var(--ism-text)]">
+            {conflicts.map((c, idx) => (
+              <li key={`${c.code}-${idx}`}>
+                <Badge tone="danger" className="mr-1.5 font-mono text-[10px]">{c.constraintId}</Badge>
+                {c.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Selected lesson active bar */}
+      {isDraft && selectedLessonObj && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--ism-primary)] bg-[var(--ism-primary-soft)]/50 px-4 py-2.5 text-[13px]">
+          <span>
+            Selected:{" "}
+            <strong>
+              {indexed.subjectById.get(selectedLessonObj.subjectId)?.name ?? "Subject"} (
+              {indexed.classById.get(selectedLessonObj.classSectionId)?.displayName ?? "Class"})
+            </strong>{" "}
+            {selectedLessonObj.durationPeriods === 2 ? "· Double block (2P)" : "· Single"} — click or drop on a highlighted slot to move, or click another lesson to swap.
+          </span>
+          <Button variant="outline" size="sm" onClick={() => setSelectedLessonKey(null)}>
+            <X className="h-3.5 w-3.5" /> Cancel edit
+          </Button>
+        </div>
+      )}
+
+      <div className={cn("grid gap-5", isDraft && selectedLessonKey ? "xl:grid-cols-[1fr_300px]" : "grid-cols-1")}>
+        <Card className="p-4 sm:p-5 space-y-4 min-w-0">
+          {/* Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-1 rounded-lg bg-[var(--ism-surface-muted)] p-1">
+              {[
+                { id: "class" as const, label: "Class view" },
+                { id: "teacher" as const, label: "Teacher view" },
+                { id: "all-classes" as const, label: "All classes" },
+                { id: "all-teachers" as const, label: "All teachers" },
+                { id: "analytics" as const, label: "Analytics" },
+                { id: "revisions" as const, label: "Edit history" },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setMode(t.id)}
+                  className={cn(
+                    "rounded-md px-2.5 py-1.5 text-[12.5px] font-medium cursor-pointer",
+                    mode === t.id
+                      ? "bg-[var(--ism-surface)] text-[var(--ism-primary-text)] shadow-[var(--ism-shadow-xs)]"
+                      : "text-[var(--ism-text-secondary)] hover:text-[var(--ism-text)]"
+                  )}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {mode === "class" && meta && (
+                <select
+                  aria-label="Select class"
+                  value={selectedClassId}
+                  onChange={(e) => setSelectedClassId(e.target.value)}
+                  className="h-8 rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface)] px-2.5 text-[12.5px]"
+                >
+                  {meta.classes.map((c) => (
+                    <option key={c.classSectionId} value={c.classSectionId}>{c.displayName}</option>
+                  ))}
+                </select>
+              )}
+              {mode === "teacher" && meta && (
+                <select
+                  aria-label="Select teacher"
+                  value={selectedTeacherId}
+                  onChange={(e) => setSelectedTeacherId(e.target.value)}
+                  className="h-8 rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface)] px-2.5 text-[12.5px]"
+                >
+                  {meta.teachers.map((t) => (
+                    <option key={t.teacherId} value={t.teacherId}>
+                      {t.displayName} ({t.teacherCode}){t.principalProfile ? " — Principal" : ""}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {(mode === "class" || mode === "teacher" || mode === "all-classes" || mode === "all-teachers") && (
+                <Button variant="outline" size="sm" onClick={() => setCompact((v) => !v)}>
+                  {compact ? "Comfortable" : "Compact"}
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {mode === "class" || mode === "teacher" ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[700px] table-fixed border-separate border-spacing-[5px]">
+                <thead>
+                  <tr>
+                    <th className="w-[74px] py-1.5 text-center text-[11px] font-semibold uppercase text-[var(--ism-text-muted)]">
+                      Period
+                    </th>
+                    {indexed.workingDays.map((d) => (
+                      <th key={d.dayId} className="py-1.5 text-center text-[12.5px] font-semibold text-[var(--ism-text-secondary)]">
+                        {DAY_NAMES[d.dayOfWeek] ?? `Day ${d.dayOfWeek}`}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {indexed.unifiedRows.map((row) => {
+                    if (row.kind === "separator") {
+                      return (
+                        <tr key={row.rowId}>
+                          <td colSpan={indexed.workingDays.length + 1} className="rounded-md bg-[var(--ism-surface-muted)] py-1 text-center text-[11.5px] font-medium text-[var(--ism-text-secondary)]">
+                            <Coffee className="mr-1 inline h-3 w-3" /> {row.label} · {row.timeRange}
+                          </td>
+                        </tr>
+                      );
+                    }
+                    const seq = Number(row.rowId.replace("seq-", ""));
+                    return (
+                      <tr key={row.rowId}>
+                        <th scope="row" className="text-center text-[11.5px] font-semibold text-[var(--ism-text-secondary)] tabular-nums">
+                          {row.label}
+                          {!compact && <span className="block text-[9.5px] font-normal text-[var(--ism-text-muted)]">{row.timeRange}</span>}
+                        </th>
+                        {indexed.workingDays.map((d) => {
+                          const slot = indexed.slotByDaySeq.get(`${d.dayId}:${seq}`);
+                          if (!slot || slot.slotType !== "TEACHING") {
+                            return (
+                              <td key={d.dayId}>
+                                <div className={cn("ism-closed-hatch flex items-center justify-center rounded-[7px] text-[11px] text-[var(--ism-text-muted)]", compact ? "h-[36px]" : "h-[56px]")}>
+                                  —
+                                </div>
+                              </td>
+                            );
+                          }
+                          const lesson =
+                            mode === "class"
+                              ? indexed.classSlotLesson.get(`${entityId}:${slot.slotId}`)
+                              : indexed.teacherSlotLesson.get(`${entityId}:${slot.slotId}`);
+                          if (lesson) {
+                            const key = buildLessonKey(lesson);
+                            const isSelected = selectedLessonKey === key;
+                            const swapSug = suggestedSwapKeys.get(key);
+                            const subj = indexed.subjectById.get(lesson.subjectId);
+                            const sec =
+                              mode === "class"
+                                ? indexed.teacherById.get(lesson.teacherId)?.displayName ?? ""
+                                : indexed.classById.get(lesson.classSectionId)?.displayName ?? "";
+                            return (
+                              <td key={d.dayId}>
+                                <button
+                                  type="button"
+                                  draggable={isDraft && !lesson.locked}
+                                  onDragStart={() => {
+                                    if (!isDraft || lesson.locked) return;
+                                    setDragKey(key);
+                                    setSelectedLessonKey(key);
+                                  }}
+                                  onDragOver={(e) => {
+                                    if (isDraft && dragKey && dragKey !== key && !lesson.locked) e.preventDefault();
+                                  }}
+                                  onDrop={() => {
+                                    if (isDraft && dragKey && dragKey !== key && !lesson.locked) {
+                                      swapMut.mutate({ lessonKeyA: dragKey, lessonKeyB: key });
+                                      setDragKey(null);
+                                    }
+                                  }}
+                                  onClick={() => handleLessonClick(lesson)}
+                                  style={{ "--lesson-color": subj?.colorHex ?? "#2563EB" } as React.CSSProperties}
+                                  className={cn(
+                                    "ism-lesson-card flex w-full flex-col items-start justify-center rounded-[7px] pl-3 pr-2 text-left transition-all",
+                                    isDraft && !lesson.locked ? "cursor-pointer" : "cursor-default",
+                                    compact ? "h-[36px]" : "h-[56px]",
+                                    isSelected && "ring-2 ring-[var(--ism-primary)] scale-[1.01]",
+                                    swapSug && "ring-2 ring-[var(--ism-success)]"
+                                  )}
+                                  title={`${subj?.name ?? ""} · ${sec}${lesson.locked ? " (Locked)" : ""}${swapSug && swapSug.qualityDelta != null ? ` · Swap Δ ${swapSug.qualityDelta}` : ""}`}
+                                >
+                                  <span className="w-full truncate text-[12.5px] font-semibold leading-tight pr-4">
+                                    {subj?.name ?? subj?.code}
+                                  </span>
+                                  {!compact && (
+                                    <span className="w-full truncate text-[11px] text-[var(--ism-text-secondary)] leading-tight">
+                                      {sec}{lesson.durationPeriods === 2 ? " · Double" : ""}
+                                    </span>
+                                  )}
+                                  {lesson.locked && (
+                                    <LockKeyhole className="absolute right-2 top-2 h-3 w-3 opacity-80" aria-label="Locked lesson" />
+                                  )}
+                                </button>
+                              </td>
+                            );
+                          }
+
+                          const unavail =
+                            mode === "class"
+                              ? indexed.classUnavail.get(entityId)?.has(slot.slotId)
+                              : indexed.teacherHardBlocked.get(entityId)?.has(slot.slotId) ||
+                                indexed.teacherAdminFree.get(entityId)?.has(slot.slotId);
+                          const moveSug = suggestedMoveSlots.get(slot.slotId);
+
+                          return (
+                            <td key={d.dayId}>
+                              <button
+                                type="button"
+                                disabled={!isDraft || !selectedLessonKey}
+                                onDragOver={(e) => {
+                                  if (isDraft && dragKey) e.preventDefault();
+                                }}
+                                onDrop={() => {
+                                  if (isDraft && dragKey) {
+                                    moveMut.mutate({ lessonKey: dragKey, targetDayId: d.dayId, targetStartSlotId: slot.slotId });
+                                    setDragKey(null);
+                                  }
+                                }}
+                                onClick={() => handleEmptySlotClick(d.dayId, slot.slotId)}
+                                className={cn(
+                                  "flex w-full items-center justify-center rounded-[7px] border border-dashed text-[11px] transition-colors",
+                                  compact ? "h-[36px]" : "h-[56px]",
+                                  moveSug
+                                    ? "border-[var(--ism-success)] bg-[var(--ism-success-bg)] text-[var(--ism-success)] font-medium cursor-pointer"
+                                    : unavail
+                                      ? "border-[var(--ism-warning-border)] bg-[var(--ism-warning-bg)] text-[var(--ism-warning)]"
+                                      : "border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/40 text-[var(--ism-text-muted)]",
+                                  isDraft && selectedLessonKey && !moveSug && "hover:border-[var(--ism-primary)] cursor-pointer"
+                                )}
+                              >
+                                {moveSug
+                                  ? `Move${moveSug.qualityDelta != null ? ` (${moveSug.qualityDelta >= 0 ? "+" : ""}${moveSug.qualityDelta})` : ""}`
+                                  : unavail
+                                    ? "Unavailable"
+                                    : mode === "teacher"
+                                      ? "Free"
+                                      : "Unused"}
+                              </button>
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : mode === "all-classes" ? (
+            <ConsolidatedTimetableMatrix
+              indexed={indexed}
+              mode="classes"
+              compact={compact}
+              onSelectEntity={(id) => { setSelectedClassId(id); setMode("class"); }}
+            />
+          ) : mode === "all-teachers" ? (
+            <ConsolidatedTimetableMatrix
+              indexed={indexed}
+              mode="teachers"
+              compact={compact}
+              onSelectEntity={(id) => { setSelectedTeacherId(id); setMode("teacher"); }}
+            />
+          ) : mode === "analytics" && analytics ? (
+            <ScheduleAnalyticsPanel
+              analytics={analytics}
+              workingDayNumbers={workingDayNumbers}
+              classClashCount={indexed.classClashCount}
+              teacherClashCount={indexed.teacherClashCount}
+            />
+          ) : mode === "revisions" ? (
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--ism-text)]">
+                <History className="h-4 w-4" /> Edit &amp; revision audit trail
+              </div>
+              <div className="divide-y divide-[var(--ism-border)]">
+                {(revisionsQuery.data?.items ?? []).map((r) => (
+                  <div key={r.id} className={cn("py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12.5px]", !r.activeBranch && "opacity-55")}>
+                    <div>
+                      <Badge tone={r.revisionNo === version.currentRevisionNo ? "brand" : "neutral"} className="mr-1.5">
+                        r{r.revisionNo} · {r.actionType}
+                      </Badge>
+                      {!r.activeBranch && <Badge tone="warning" className="mr-1.5">Superseded branch</Badge>}
+                      <span className="font-medium text-[var(--ism-text)]">{r.summaryMessage}</span>
+                      <span className="block text-[11px] text-[var(--ism-text-muted)]">
+                        {r.actorName} · {new Date(r.createdAt).toLocaleString()}
+                      </span>
+                    </div>
+                    <span className="tabular-nums text-[var(--ism-text-secondary)]">
+                      Penalty {r.qualityScore ?? "—"}
+                      {r.qualityDelta != null && r.qualityDelta !== 0 ? ` (${r.qualityDelta > 0 ? "+" : ""}${r.qualityDelta})` : ""}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </Card>
+
+        {/* Smart Move & Swap Suggestions Panel */}
+        {isDraft && selectedLessonKey && (
+          <Card className="p-4 h-fit max-h-[680px] overflow-y-auto space-y-3">
+            <div className="flex items-center gap-1.5">
+              <Sparkles className="h-4 w-4 text-[var(--ism-primary-text)]" />
+              <h2 className="text-[14.5px] font-semibold text-[var(--ism-text)]">Smart suggestions</h2>
+            </div>
+            <p className="text-[11.5px] text-[var(--ism-text-secondary)]">
+              Ranked by resulting soft penalty (negative Δ improves quality). Validated against all hard rules.
+            </p>
+            {suggestionsQuery.isLoading ? (
+              <div className="space-y-2">{[1, 2, 3].map((i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
+            ) : (suggestionsQuery.data ?? []).length === 0 ? (
+              <p className="text-[12.5px] text-[var(--ism-text-muted)]">No conflict-free moves or swaps found for this lesson.</p>
+            ) : (
+              <div className="space-y-2">
+                {(suggestionsQuery.data ?? []).map((sug, idx) => (
+                  <button
+                    key={`${sug.kind}-${sug.targetStartSlotId}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      if (sug.kind === "MOVE") {
+                        moveMut.mutate({ lessonKey: selectedLessonKey, targetDayId: sug.targetDayId, targetStartSlotId: sug.targetStartSlotId });
+                      } else if (sug.targetLessonKey) {
+                        swapMut.mutate({ lessonKeyA: selectedLessonKey, lessonKeyB: sug.targetLessonKey });
+                      }
+                    }}
+                    className="w-full rounded-lg border border-[var(--ism-border)] p-2.5 text-left hover:border-[var(--ism-primary)] cursor-pointer transition-colors"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[12px]">
+                      <Badge tone={sug.kind === "MOVE" ? "success" : "brand"}>{sug.kind}</Badge>
+                      <span className={cn("font-semibold tabular-nums", (sug.qualityDelta ?? 0) < 0 ? "text-[var(--ism-success)]" : (sug.qualityDelta ?? 0) > 0 ? "text-[var(--ism-warning)]" : "text-[var(--ism-text-secondary)]")}>
+                        Δ {sug.qualityDelta != null ? `${sug.qualityDelta > 0 ? "+" : ""}${sug.qualityDelta}` : "0"}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[12.5px] font-medium text-[var(--ism-text)]">
+                      {DAY_SHORT[sug.targetDayOfWeek] ?? sug.targetDayLabel} · {sug.targetStartSlotLabel}
+                    </p>
+                    {sug.swapPartnerSummary && (
+                      <p className="text-[11px] text-[var(--ism-text-secondary)] truncate">Swap w/ {sug.swapPartnerSummary}</p>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+          </Card>
+        )}
+      </div>
+
+      {/* Publish Confirmation Dialog */}
+      <Dialog
+        open={publishOpen}
+        onClose={() => setPublishOpen(false)}
+        title="Publish official school timetable?"
+        description="Creates an immutable published version and supersedes any prior published timetable for this academic year. Backend re-validates every hard constraint."
+      >
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            publishMut.mutate();
+          }}
+        >
+          <Field label="Release note (optional)" htmlFor="pub-note">
+            <Input
+              id="pub-note"
+              value={publishNote}
+              onChange={(e) => setPublishNote(e.target.value)}
+              maxLength={400}
+              placeholder="e.g. Term 1 final release"
+            />
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setPublishOpen(false)}>Cancel</Button>
+            <Button type="submit" disabled={publishMut.isPending}>
+              {publishMut.isPending ? "Publishing…" : "Confirm publish"}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      {/* Duplicate / Restore Dialog */}
+      <Dialog
+        open={cloneOpen}
+        onClose={() => setCloneOpen(false)}
+        title={version.status === "SUPERSEDED" ? "Restore as new draft" : "Duplicate as new draft"}
+      >
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            cloneMut.mutate();
+          }}
+        >
+          <Field label="New draft name" htmlFor="ed-clone-name" required>
+            <Input id="ed-clone-name" value={cloneName} onChange={(e) => setCloneName(e.target.value)} required minLength={2} maxLength={120} />
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setCloneOpen(false)}>Cancel</Button>
+            <Button type="submit" disabled={cloneMut.isPending}>Create draft</Button>
+          </div>
+        </form>
+      </Dialog>
+    </div>
+  );
+}

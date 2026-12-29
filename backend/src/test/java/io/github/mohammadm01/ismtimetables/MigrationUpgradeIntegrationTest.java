@@ -91,7 +91,7 @@ class MigrationUpgradeIntegrationTest {
         assertThat(v8Flyway.info().current().getVersion().getVersion()).isEqualTo("8");
         assertThat(v8Flyway.info().current().getChecksum()).isEqualTo(1452699375);
 
-        // Step 4: Upgrade from V8 to latest (V9 + V10 + V11)
+        // Step 4: Upgrade from V8 to latest (V9 + V10 + V11 + V12)
         Flyway latestFlyway = Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), MIGRATOR_USER, MIGRATOR_PASSWORD)
                 .schemas("ism_app")
@@ -101,8 +101,8 @@ class MigrationUpgradeIntegrationTest {
                 .cleanDisabled(true)
                 .load();
         MigrateResult r4 = latestFlyway.migrate();
-        assertThat(r4.migrationsExecuted).isEqualTo(3);
-        assertThat(latestFlyway.info().current().getVersion().getVersion()).isEqualTo("11");
+        assertThat(r4.migrationsExecuted).isEqualTo(4);
+        assertThat(latestFlyway.info().current().getVersion().getVersion()).isEqualTo("12");
         latestFlyway.validate();
 
         // Confirm V1, V7, V8 checksums preserved untouched

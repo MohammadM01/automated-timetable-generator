@@ -2560,6 +2560,150 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /timetables:
+    get:
+      tags: [Timetables & Publication]
+      operationId: listTimetablesF6
+      summary: List all drafts, published, and superseded timetable versions (Phase F6 implemented)
+      parameters:
+        - name: academicYearId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: status
+          in: query
+          schema: { type: string, enum: [DRAFT, PUBLISHED, SUPERSEDED] }
+      responses:
+        "200": { description: Timetable version summaries }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /timetables/published:
+    get:
+      tags: [Timetables & Publication]
+      operationId: getPublishedTimetableF6
+      summary: Retrieve the active published timetable for an academic year
+      parameters:
+        - name: academicYearId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Active published timetable detail }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /timetables/drafts:
+    post:
+      tags: [Timetables & Publication]
+      operationId: createTimetableDraftF6
+      summary: Create an editable draft from a validated generated alternative
+      responses:
+        "201": { description: Draft created with ETag }
+        "422": { description: Alternative failed independent validation }
+  /timetables/{versionId}/metadata:
+    get:
+      tags: [Timetables & Publication]
+      operationId: getTimetableDisplayMetadataF6
+      summary: Retrieve immutable historical display metadata captured with this timetable version
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+      responses:
+        "200": { description: Immutable display metadata }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /timetables/{versionId}/revisions:
+    get:
+      tags: [Timetables & Publication]
+      operationId: listTimetableRevisionsF6
+      summary: List compact delta edit revisions and undo/redo branch status
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+      responses:
+        "200": { description: Revision list }
+  /timetables/{versionId}/suggestions:
+    get:
+      tags: [Timetables & Publication]
+      operationId: getTimetableMoveSuggestionsF6
+      summary: Return bounded move and swap suggestions ranked by resulting soft penalty
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+        - name: lessonKey
+          in: query
+          required: true
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 12 }
+      responses:
+        "200": { description: Ranked valid move and swap suggestions }
+  /timetables/{versionId}/edits/move:
+    post:
+      tags: [Timetables & Publication]
+      operationId: moveTimetableLessonF6
+      summary: Atomically move a lesson or double-period block after authoritative backend validation (If-Match required)
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+      responses:
+        "200": { description: Move applied with new ETag }
+        "412": { description: Stale ETag precondition failed }
+        "422": { description: Hard constraint conflict details returned }
+        "428": { description: Missing If-Match header }
+  /timetables/{versionId}/edits/swap:
+    post:
+      tags: [Timetables & Publication]
+      operationId: swapTimetableLessonsF6
+      summary: Atomically swap two compatible same-duration lessons (If-Match required)
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+      responses:
+        "200": { description: Swap applied with new ETag }
+        "412": { description: Stale ETag }
+        "422": { description: Conflict details }
+        "428": { description: Missing If-Match }
+  /timetables/{versionId}/undo:
+    post:
+      tags: [Timetables & Publication]
+      operationId: undoTimetableEditF6
+      summary: Undo the latest active edit revision on a draft (If-Match required)
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+      responses:
+        "200": { description: Reverted validated timetable detail }
+  /timetables/{versionId}/redo:
+    post:
+      tags: [Timetables & Publication]
+      operationId: redoTimetableEditF6
+      summary: Redo the next active undone revision on a draft (If-Match required)
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+      responses:
+        "200": { description: Reapplied validated timetable detail }
+  /timetables/{versionId}/duplicate:
+    post:
+      tags: [Timetables & Publication]
+      operationId: duplicateTimetableF6
+      summary: Duplicate any timetable version into a new editable draft
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+      responses:
+        "201": { description: New draft created }
+  /timetables/{versionId}/restore:
+    post:
+      tags: [Timetables & Publication]
+      operationId: restoreTimetableF6
+      summary: Restore a superseded historical version into a new editable draft
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+      responses:
+        "201": { description: Restored draft created }
+  /timetables/{versionId}/publish:
+    post:
+      tags: [Timetables & Publication]
+      operationId: publishTimetableDraftF6
+      summary: Re-validate and atomically publish a draft, superseding any previous published timetable (If-Match required)
+      parameters:
+        - $ref: "#/components/parameters/VersionId"
+      responses:
+        "201": { description: Immutable published version created }
+        "409": { description: Stale config or inactive academic year }
+        "412": { description: Stale ETag }
+        "422": { description: Hard constraint violations or incomplete weekly demand }
+
   /academic-years/{yearId}/timetables:
     get:
       tags: [Timetables & Publication]

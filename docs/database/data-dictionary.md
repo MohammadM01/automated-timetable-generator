@@ -614,3 +614,12 @@
 | `version_lock` | `bigint` | No | `0` | `@Version` | Optimistic lock |
 
 *(Implementation note on `scheduled_lesson_slots.room_id`: omit this column in V1.0 SQL and add it via a clean `ALTER TABLE` migration when V1.2 Rooms launches — keeping V1.0 lean with zero dead columns!)*
+
+---
+
+## Implemented Phase F6 Addendum (`V12__timetable_drafts_revisions_and_publications.sql`)
+
+To deliver manual editing, persistent undo/redo, and immutable publication without duplicating full snapshots on every edit, `V12` implements two dedicated tables in module `timetable`:
+
+- **`timetable_versions`** (`PK id`, `UQ (school_id, id)`, `UQ (school_id, academic_year_id, version_number)`, `FK (school_id, academic_year_id) -> academic_years ON DELETE RESTRICT`): Stores one `input_snapshot_json`, one `display_metadata_json`, and one `current_placements_json` per draft/published/superseded version for `O(1)` active-state reads, along with `canonical_hash`, `quality_score`, `quality_breakdown_json`, `validation_valid = true` (`ck_tv_valid`), `hard_violation_count = 0` (`ck_tv_zero_violations`), `current_revision_no`/`max_revision_no`/`manual_edit_count`, and `@Version` `version_lock`. Partial unique index **`uq_tv_one_current_published`** enforces at most one `PUBLISHED` timetable per `(school_id, academic_year_id)`. Trigger **`trg_tv_immutable_published`** prevents deleting or mutating content/snapshot columns of `PUBLISHED`/`SUPERSEDED` rows and blocks invalid status reversals.
+- **`timetable_revisions`** (`PK id`, `UQ (timetable_version_id, revision_no)`, partial `UQ uq_tr_version_idem`, `FK (school_id, timetable_version_id) -> timetable_versions ON DELETE RESTRICT`): Append-oriented compact edit log holding only 1–2 lesson deltas (`before_lessons_json`, `after_lessons_json`), `action_type` (`INITIAL`, `MOVE`, `SWAP`, `DUPLICATE`, `RESTORE`, `PUBLISH`), `is_active_branch`, `canonical_hash`, `quality_score`, `quality_delta`, and actor metadata. New edits after undo mark superseded redo revisions `is_active_branch = false` without deleting audit history. Runtime role has `SELECT, INSERT, UPDATE` only (no `DELETE` grant on either table).
