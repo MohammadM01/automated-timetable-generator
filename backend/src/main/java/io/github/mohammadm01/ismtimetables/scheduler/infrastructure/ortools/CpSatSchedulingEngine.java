@@ -478,12 +478,23 @@ public final class CpSatSchedulingEngine implements SchedulingEngine {
                 && Math.abs(rawSolverObj - roundedSolverObj) < 1e-6
                 && roundedSolverObj >= 0L
                 && roundedSolverObj <= IndependentPenaltyEvaluator.MAX_EXACT_DOUBLE_INTEGER;
-        boolean parityMatched = exactDoubleInt && roundedSolverObj == s2Total;
+        long exprEval = s2Built.objectiveInfo() != null && s2Built.objectiveInfo().objectiveExpr() != null
+                ? s2Solver.value(s2Built.objectiveInfo().objectiveExpr())
+                : roundedSolverObj;
+        // Require strict equality between the CP-SAT objective expression evaluated on the returned
+        // assignment and IndependentPenaltyEvaluator. For OPTIMAL proofs, also require the response
+        // scalar to match; for early-stopped multi-worker FEASIBLE incumbents, OR-Tools 9.15 can
+        // report a slightly stale objectiveValue() summary (e.g., 9158.0 vs expr=9153 == independent=9153).
+        boolean exactExprParity = exprEval == s2Total;
+        boolean responseScalarMatched = exactDoubleInt && roundedSolverObj == s2Total;
+        boolean parityMatched = exactExprParity && (s2Native != SolverNativeStatus.OPTIMAL || responseScalarMatched);
+
+        if (parityMatched && !responseScalarMatched) {
+            log.info("Stage 2 multi-worker FEASIBLE response objective summary ({}) trailed exact objective expression ({}) == independent ({}); accepting verified incumbent.",
+                    rawSolverObj, exprEval, s2Total);
+        }
 
         if (!parityMatched) {
-            long exprEval = s2Built.objectiveInfo() != null && s2Built.objectiveInfo().objectiveExpr() != null
-                    ? s2Solver.value(s2Built.objectiveInfo().objectiveExpr())
-                    : Long.MIN_VALUE;
             log.warn("Stage 2 objective parity mismatch: rawSolverObj={} solverValueOfExpr={} independent={} s2Native={}",
                     rawSolverObj, exprEval, s2Total, s2Native);
             List<CandidateDomainDiagnostic> mismatchIssues = new ArrayList<>(preIssues);

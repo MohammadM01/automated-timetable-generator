@@ -104,10 +104,27 @@ public final class TimetableReportBuilder {
         // Build unified calendar rows including non-teaching separators (Assembly, Recess, Breaks)
         List<ReportRow> unifiedRows = buildUnifiedRows(workingDayMetas, maxTeachingSeq);
 
+        // Natural academic sorting: V, VI, VII, VIII, IX, X (Roman, numeric, or custom) then G1, G2... G10
+        List<ClassMetadata> sortedClasses = meta.classes().stream()
+                .sorted(Comparator
+                        .comparingInt((ClassMetadata c) -> ReportSanitizers.standardSortRank(c.standardName()))
+                        .thenComparing(ClassMetadata::standardName, ReportSanitizers::naturalCompare)
+                        .thenComparing(ClassMetadata::divisionLabel, ReportSanitizers::naturalCompare)
+                        .thenComparing(ClassMetadata::displayName, ReportSanitizers::naturalCompare))
+                .toList();
+
+        // Natural numeric-aware teacher ordering: principal first (if flagged), then T1, T2, ..., T10, T11...
+        List<TeacherMetadata> sortedTeachers = meta.teachers().stream()
+                .sorted(Comparator
+                        .comparing((TeacherMetadata t) -> !t.principalProfile())
+                        .thenComparing(TeacherMetadata::teacherCode, ReportSanitizers::naturalCompare)
+                        .thenComparing(TeacherMetadata::displayName, ReportSanitizers::naturalCompare))
+                .toList();
+
         Map<UUID, ClassMetadata> classById = new HashMap<>();
-        for (ClassMetadata c : meta.classes()) classById.put(c.classSectionId(), c);
+        for (ClassMetadata c : sortedClasses) classById.put(c.classSectionId(), c);
         Map<UUID, TeacherMetadata> teacherById = new HashMap<>();
-        for (TeacherMetadata t : meta.teachers()) teacherById.put(t.teacherId(), t);
+        for (TeacherMetadata t : sortedTeachers) teacherById.put(t.teacherId(), t);
         Map<UUID, SubjectMetadata> subjectById = new HashMap<>();
         for (SubjectMetadata s : meta.subjects()) subjectById.put(s.subjectId(), s);
 
@@ -160,11 +177,11 @@ public final class TimetableReportBuilder {
             }
         }
 
-        // Build per-class schedules
+        // Build per-class schedules in natural academic order
         List<ClassScheduleTable> classTables = new ArrayList<>();
         int totalClassCapacity = 0;
         int totalUnusedClass = 0;
-        for (ClassMetadata cm : meta.classes()) {
+        for (ClassMetadata cm : sortedClasses) {
             Set<UUID> unavailSet = new HashSet<>(cm.unavailableSlotIds());
             Map<Integer, Integer> dailyOcc = new LinkedHashMap<>();
             for (ReportDay d : workingDays) dailyOcc.put(d.dayOfWeek(), 0);
@@ -236,7 +253,7 @@ public final class TimetableReportBuilder {
         int principalWeekly = 0;
         int principalMaxWeekly = 0;
 
-        for (TeacherMetadata tm : meta.teachers()) {
+        for (TeacherMetadata tm : sortedTeachers) {
             Set<UUID> blocked = new HashSet<>(tm.hardBlockedSlotIds());
             blocked.addAll(tm.adminFreeSlotIds());
             Map<Integer, Integer> dailyOcc = new LinkedHashMap<>();
@@ -439,9 +456,23 @@ public final class TimetableReportBuilder {
     }
 
     private static QualityPenaltyRow toQualityRow(SoftPenaltyItem item) {
-        String code = item.constraintId() != null ? item.constraintId().name() : "SOFT";
-        return new QualityPenaltyRow(code, code, (int) Math.min(Integer.MAX_VALUE, item.rawPenalty()),
-                item.weight(), item.weightedPenalty());
+        if (item.constraintId() == null) {
+            return new QualityPenaltyRow("Soft rule", "Scheduling preference",
+                    (int) Math.min(Integer.MAX_VALUE, item.rawPenalty()), item.weight(), item.weightedPenalty());
+        }
+        String label = item.constraintId().label();
+        String explanation = switch (item.constraintId()) {
+            case CON_S01 -> "Difference between each teacher's busiest and lightest working day";
+            case CON_S02 -> "Idle teaching periods strictly between a teacher's first and last class of the day";
+            case CON_S03 -> "Extra blocks of the same subject placed on the same day for a class";
+            case CON_S04 -> "Subject periods placed outside their preferred morning/slot windows";
+            case CON_S05 -> "Subject periods placed inside discouraged or late slot windows";
+            case CON_S06 -> "Missed teacher preferred periods and deviation from target weekly load";
+            case CON_S07 -> "Uneven distribution of teacher free periods across working days";
+            case CON_S09 -> "Unrequested back-to-back single periods of the same subject in one class";
+        };
+        return new QualityPenaltyRow(label, explanation,
+                (int) Math.min(Integer.MAX_VALUE, item.rawPenalty()), item.weight(), item.weightedPenalty());
     }
 
     private record SlotOccupancy(ScheduledLesson lesson, boolean secondPart) {

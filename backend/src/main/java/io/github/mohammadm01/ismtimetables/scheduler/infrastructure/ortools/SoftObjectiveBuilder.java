@@ -319,11 +319,10 @@ final class SoftObjectiveBuilder {
                         BoolVar v1 = reg.var(c1);
                         BoolVar v2 = reg.var(c2);
                         BoolVar rep = reg.newAuxiliaryBool(model, "s09_a" + a + "_s" + s1);
-                        // Exact bidirectional AND channeling: rep == (v1 && v2)
-                        model.addLessOrEqual(rep, v1);
-                        model.addLessOrEqual(rep, v2);
-                        model.addGreaterOrEqual(rep, LinearExpr.newBuilder().add(v1).add(v2).add(-1).build());
-                        reg.recordConstraints(3);
+                        // Exact bidirectional Boolean AND channeling: rep == (v1 && v2)
+                        model.addBoolAnd(new com.google.ortools.sat.Literal[]{v1, v2}).onlyEnforceIf(rep);
+                        model.addBoolOr(new com.google.ortools.sat.Literal[]{v1.not(), v2.not(), rep});
+                        reg.recordConstraints(2);
                         objective.addTerm(rep, wS09);
                     }
                 }
@@ -461,15 +460,25 @@ final class SoftObjectiveBuilder {
                 objective.addTerm(busyVar[i], -weight);
             } else {
                 BoolVar g = reg.newAuxiliaryBool(model, "gap_t" + t + "_d" + d + "_i" + i);
-                LinearArgument pExpr = pc == 2 ? LinearExpr.constant(1) : prefVar[i];
-                LinearArgument qExpr = sc == 2 ? LinearExpr.constant(1) : suffVar[i];
-                LinearArgument bExpr = bc == 1 ? LinearExpr.constant(0) : busyVar[i];
-                // Exact bidirectional equivalence: g == (p && q && !b)
-                model.addLessOrEqual(g, pExpr);
-                model.addLessOrEqual(g, qExpr);
-                model.addLessOrEqual(g, LinearExpr.newBuilder().add(1).addTerm(bExpr, -1).build());
-                model.addGreaterOrEqual(g, LinearExpr.newBuilder().add(pExpr).add(qExpr).addTerm(bExpr, -1).add(-1).build());
-                reg.recordConstraints(4);
+                List<com.google.ortools.sat.Literal> mustHold = new ArrayList<>(3);
+                List<com.google.ortools.sat.Literal> fallbackOr = new ArrayList<>(4);
+                fallbackOr.add(g);
+                if (pc != 2) {
+                    mustHold.add(prefVar[i]);
+                    fallbackOr.add(prefVar[i].not());
+                }
+                if (sc != 2) {
+                    mustHold.add(suffVar[i]);
+                    fallbackOr.add(suffVar[i].not());
+                }
+                if (bc != 1) {
+                    mustHold.add(busyVar[i].not());
+                    fallbackOr.add(busyVar[i]);
+                }
+                // Exact bidirectional Boolean equivalence: g == (p && q && !b)
+                model.addBoolAnd(mustHold.toArray(new com.google.ortools.sat.Literal[0])).onlyEnforceIf(g);
+                model.addBoolOr(fallbackOr.toArray(new com.google.ortools.sat.Literal[0]));
+                reg.recordConstraints(2);
                 objective.addTerm(g, weight);
             }
         }

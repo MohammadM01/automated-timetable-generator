@@ -342,6 +342,27 @@ class PhaseF7ReportingAndF6CarryForwardIntegrationTest {
         exportXlsx(schoolA, Map.of("versionId", pubId.toString(), "scope", "CONSOLIDATED_CLASSES"));
         exportXlsx(schoolA, Map.of("versionId", pubId.toString(), "scope", "CONSOLIDATED_TEACHERS"));
 
+        // Check Excel natural order & principal-friendly Cover quality labels
+        byte[] masterTchA3 = exportPdf(schoolA, Map.of(
+                "versionId", pubId.toString(), "scope", "CONSOLIDATED_TEACHERS", "pageSize", "A3", "colorMode", "COLOR"));
+        Files.write(sampleDir.resolve("fixture-a-consolidated-teachers-a3-color.pdf"), masterTchA3);
+        try (PDDocument tdoc = Loader.loadPDF(masterTchA3)) {
+            assertThat(tdoc.getNumberOfPages()).isEqualTo(6); // 3 day-chunks x 2 teacher row-pages (22 per page)
+            PDFRenderer rt = new PDFRenderer(tdoc);
+            ImageIO.write(rt.renderImageWithDPI(0, 120), "png", sampleDir.resolve("fixture-a-teachers-a3-p1.png").toFile());
+        }
+        // Check styles.xml contains named Normal default style (fixes openpyxl warning!)
+        try (java.util.zip.ZipInputStream zis = new java.util.zip.ZipInputStream(new ByteArrayInputStream(fullXlsx))) {
+            boolean foundNormal = false;
+            java.util.zip.ZipEntry ze;
+            while ((ze = zis.getNextEntry()) != null) {
+                if ("xl/styles.xml".equals(ze.getName())) {
+                    String stylesXml = new String(zis.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                    foundNormal = stylesXml.contains("name=\"Normal\"") && stylesXml.contains("builtinId=\"0\"");
+                }
+            }
+            assertThat(foundNormal).as("xl/styles.xml defines built-in Normal default style").isTrue();
+        }
         // 3) PDFs: Complete Package (A4 color), Consolidated Classes (A3 landscape monochrome), Single Class
         long p0 = System.nanoTime();
         byte[] fullPdf = exportPdf(schoolA, Map.of(
@@ -370,8 +391,21 @@ class PhaseF7ReportingAndF6CarryForwardIntegrationTest {
         int a3Pages;
         try (PDDocument doc = Loader.loadPDF(masterA3Mono)) {
             a3Pages = doc.getNumberOfPages();
-            assertThat(a3Pages).isEqualTo(2); // 6 days / 3 days per A3 landscape page = 2 clean pages!
+            assertThat(a3Pages).isEqualTo(3); // 6 days / 2 days per A3 landscape page = 3 spacious readable pages!
+            PDFRenderer r3 = new PDFRenderer(doc);
+            ImageIO.write(r3.renderImageWithDPI(0, 120), "png", sampleDir.resolve("fixture-a-a3-mono-p1.png").toFile());
+            ImageIO.write(r3.renderImageWithDPI(2, 120), "png", sampleDir.resolve("fixture-a-a3-mono-p3-fri-sat.png").toFile());
         }
+        // Verify natural academic sorting: V G1 first, X G3 last; T1 before T2 before T10!
+        assertThat(previewJson.get("classes").get(0).get("displayName").asText()).isEqualTo("V G1");
+        assertThat(previewJson.get("classes").get(21).get("displayName").asText()).isEqualTo("X G3");
+        assertThat(previewJson.get("teachers").get(0).get("principalProfile").asBoolean()).isTrue();
+        assertThat(previewJson.get("teachers").get(1).get("teacherCode").asText()).isEqualTo("T1");
+        assertThat(previewJson.get("teachers").get(2).get("teacherCode").asText()).isEqualTo("T2");
+        assertThat(previewJson.get("teachers").get(10).get("teacherCode").asText()).isEqualTo("T10");
+        // Verify principal-friendly quality rule names (no raw CON_S01 codes!)
+        assertThat(previewJson.get("qualityBreakdown").get(0).get("constraintCode").asText())
+                .doesNotContain("CON_S0");
 
         // 4) Security: Cross-school isolation 404 + foreign entity selection 400
         mockMvc.perform(post("/api/v1/reports/preview")

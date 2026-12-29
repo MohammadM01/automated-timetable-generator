@@ -66,6 +66,7 @@ public class ExcelReportRenderer {
             boolean includeAllWhenEmpty
     ) throws IOException {
         try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream(65_536)) {
+            ensureDefaultWorkbookStyleAndMetadata(wb, model);
             StylePalette styles = new StylePalette(wb, colorMode);
             Set<String> usedNames = ReportSanitizers.newSheetNameRegistry();
 
@@ -100,7 +101,7 @@ public class ExcelReportRenderer {
             }
 
             wb.write(out);
-            return out.toByteArray();
+            return injectDefaultNormalCellStyle(out.toByteArray());
         }
     }
 
@@ -215,19 +216,26 @@ public class ExcelReportRenderer {
 
         if (!m.qualityBreakdown().isEmpty()) {
             r++;
-            r = writeMergedBanner(s, st, r, 0, 3, "Soft Constraint Quality Breakdown (lower penalty is better)", st.sectionHeader, 20);
+            r = writeMergedBanner(s, st, r, 0, 3, "Timetable Quality Breakdown (lower penalty is better)", st.sectionHeader, 20);
             Row h = s.createRow(r++);
-            writeCell(h, 0, "Constraint", st.tableHeader);
-            writeCell(h, 1, "Violations", st.tableHeader);
+            writeCell(h, 0, "Scheduling Rule", st.tableHeader);
+            writeCell(h, 1, "Penalty Units", st.tableHeader);
             writeCell(h, 2, "Weight", st.tableHeader);
-            writeCell(h, 3, "Penalty", st.tableHeader);
+            writeCell(h, 3, "Weighted Penalty", st.tableHeader);
+            long totalPen = 0;
             for (QualityPenaltyRow q : m.qualityBreakdown()) {
                 Row qr = s.createRow(r++);
                 writeCell(qr, 0, ReportSanitizers.safeExcelText(q.constraintCode()), st.cellLeft);
                 writeNum(qr, 1, q.violations(), st.cellCenter);
                 writeNum(qr, 2, q.weight(), st.cellCenter);
                 writeNum(qr, 3, q.penalty(), st.cellCenterBold);
+                totalPen += q.penalty();
             }
+            Row tot = s.createRow(r++);
+            writeCell(tot, 0, "Total Quality Penalty", st.metricLabel);
+            writeCell(tot, 1, "—", st.cellCenter);
+            writeCell(tot, 2, "—", st.cellCenter);
+            writeNum(tot, 3, totalPen, st.cellCenterBold);
         }
 
         r += 2;
@@ -830,6 +838,45 @@ public class ExcelReportRenderer {
         for (int i = 0; i < totalCols; i++) {
             int w = i < widths.length ? widths[i] : def;
             s.setColumnWidth(i, w * 256);
+        }
+    }
+
+    private static void ensureDefaultWorkbookStyleAndMetadata(XSSFWorkbook wb, TimetableReportModel m) {
+        var core = wb.getProperties().getCoreProperties();
+        core.setTitle(m.header().schoolName() + " — " + m.header().timetableName());
+        core.setCreator("iSM Timetables");
+        core.setSubjectProperty("Academic Year " + m.header().academicYearLabel() + " Timetable Export (" + m.header().status() + ")");
+        core.setDescription("Generated from immutable scheduling snapshot revision " + m.header().snapshotConfigRevision() + ".");
+    }
+
+    /**
+     * Inserts the OOXML built-in {@code Normal} cellStyle into {@code xl/styles.xml}
+     * without requiring the heavy {@code poi-ooxml-full} jar. Eliminates openpyxl's
+     * "Workbook contains no default style" warning and improves LibreOffice/Excel fidelity.
+     */
+    private static byte[] injectDefaultNormalCellStyle(byte[] xlsxBytes) throws IOException {
+        try (var zin = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(xlsxBytes));
+             var out = new ByteArrayOutputStream(xlsxBytes.length + 256);
+             var zout = new java.util.zip.ZipOutputStream(out)) {
+            java.util.zip.ZipEntry entry;
+            while ((entry = zin.getNextEntry()) != null) {
+                byte[] data = zin.readAllBytes();
+                if ("xl/styles.xml".equals(entry.getName())) {
+                    String xml = new String(data, java.nio.charset.StandardCharsets.UTF_8);
+                    if (!xml.contains("<cellStyles")) {
+                        String normal = "<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles>";
+                        xml = xml.replace("</cellXfs>", "</cellXfs>" + normal);
+                        data = xml.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    }
+                }
+                java.util.zip.ZipEntry copy = new java.util.zip.ZipEntry(entry.getName());
+                zout.putNextEntry(copy);
+                zout.write(data);
+                zout.closeEntry();
+                zin.closeEntry();
+            }
+            zout.finish();
+            return out.toByteArray();
         }
     }
 

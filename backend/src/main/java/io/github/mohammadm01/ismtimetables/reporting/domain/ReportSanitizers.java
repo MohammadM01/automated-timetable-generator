@@ -136,4 +136,75 @@ public final class ReportSanitizers {
         int light = Math.min(250, Math.max(226, (int) Math.round(lum * 0.12 + 225)));
         return String.format(Locale.ROOT, "#%02X%02X%02X", light, light, light);
     }
+
+    /**
+     * Computes a numeric academic sort rank for standard labels supporting Roman numerals
+     * (I..XX -> 1..20), numeric grades (1..20), pre-primary labels, and graceful fallback
+     * for custom school names (999 -> natural alphabetical tie-breaker).
+     */
+    public static int standardSortRank(String label) {
+        if (label == null || label.isBlank()) return 999;
+        String norm = label.trim().toUpperCase(Locale.ROOT)
+                .replaceAll("^(STANDARD|STD|GRADE|CLASS)\\s+", "")
+                .trim();
+        if (norm.equals("NURSERY") || norm.equals("NUR")) return -3;
+        if (norm.equals("LKG") || norm.equals("JR KG") || norm.equals("JKG")) return -2;
+        if (norm.equals("UKG") || norm.equals("SR KG") || norm.equals("SKG") || norm.equals("KG")) return -1;
+        if (norm.matches("^\\d+$")) {
+            try { return Integer.parseInt(norm); } catch (NumberFormatException ignored) { return 999; }
+        }
+        int roman = parseRoman(norm);
+        if (roman > 0) return roman;
+        return 999;
+    }
+
+    private static int parseRoman(String s) {
+        if (!s.matches("^[IVX]+$")) return -1;
+        int total = 0;
+        int prev = 0;
+        for (int i = s.length() - 1; i >= 0; i--) {
+            int val = switch (s.charAt(i)) {
+                case 'I' -> 1;
+                case 'V' -> 5;
+                case 'X' -> 10;
+                default -> 0;
+            };
+            if (val < prev) total -= val;
+            else {
+                total += val;
+                prev = val;
+            }
+        }
+        return total > 0 && total <= 30 ? total : -1;
+    }
+
+    /**
+     * Natural numeric-aware comparator (e.g., T1, T2, ..., T10, T11 and G1, G2, ..., G10).
+     */
+    public static int naturalCompare(String a, String b) {
+        String s1 = a == null ? "" : a;
+        String s2 = b == null ? "" : b;
+        int i = 0, j = 0;
+        int n1 = s1.length(), n2 = s2.length();
+        while (i < n1 && j < n2) {
+            char c1 = s1.charAt(i);
+            char c2 = s2.charAt(j);
+            if (Character.isDigit(c1) && Character.isDigit(c2)) {
+                int s1Start = i, s2Start = j;
+                while (i < n1 && Character.isDigit(s1.charAt(i))) i++;
+                while (j < n2 && Character.isDigit(s2.charAt(j))) j++;
+                String num1 = s1.substring(s1Start, i).replaceFirst("^0+(?!$)", "");
+                String num2 = s2.substring(s2Start, j).replaceFirst("^0+(?!$)", "");
+                if (num1.length() != num2.length()) return Integer.compare(num1.length(), num2.length());
+                int cmp = num1.compareTo(num2);
+                if (cmp != 0) return cmp;
+            } else {
+                int cmp = Character.compare(Character.toLowerCase(c1), Character.toLowerCase(c2));
+                if (cmp != 0) return cmp;
+                i++;
+                j++;
+            }
+        }
+        return Integer.compare(n1 - i, n2 - j);
+    }
 }
