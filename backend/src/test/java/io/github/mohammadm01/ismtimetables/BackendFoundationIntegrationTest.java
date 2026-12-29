@@ -154,13 +154,13 @@ class BackendFoundationIntegrationTest {
         }
     }
 
-    // Check #4: Flyway executes V1 through V13 on a newly created database
+    // Check #4: Flyway executes V1 through V14 on a newly created database
     @Test
     void flywayExecutedFoundationMigrationOnFreshDatabase() {
         MigrationInfo current = flyway.info().current();
         assertThat(current).isNotNull();
-        assertThat(current.getVersion().getVersion()).isEqualTo("13");
-        assertThat(current.getDescription()).isEqualTo("excel import batches");
+        assertThat(current.getVersion().getVersion()).isEqualTo("14");
+        assertThat(current.getDescription()).isEqualTo("teacher substitution management");
         assertThat(current.getState().isApplied()).isTrue();
         assertThat(current.getChecksum()).isNotNull();
     }
@@ -252,7 +252,11 @@ class BackendFoundationIntegrationTest {
                 "generation_job_alternatives",
                 "timetable_versions",
                 "timetable_revisions",
-                "import_batches"
+                "import_batches",
+                "substitution_policies",
+                "teacher_absences",
+                "substitution_plans",
+                "substitution_assignments"
         );
     }
 

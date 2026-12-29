@@ -211,3 +211,33 @@ At the end of every phase:
 13. Never weaken security to make tests pass.
 14. Never claim a proposed architecture is implemented.
 15. Never introduce unrelated changes during a focused phase.
+
+---
+
+## AA. Permanent Fast Execution & Verification Strategy
+
+Effective immediately for all future sessions on **iSM Timetables**:
+
+1. **Fast Development Workflow**
+   - Run targeted Maven tests (`-Dtest=...`) for affected modules.
+   - Run ArchUnit architecture tests when module boundaries change.
+   - Run relevant integration tests for database/migration changes.
+   - Run focused Playwright tests for affected workflows.
+   - Reuse existing seeded isolated review environments, compatible builds, and running services.
+   - Run independent tasks concurrently where safe; prefer incremental builds over clean rebuilds.
+   - Avoid repetitive repository analysis and redundant file reads.
+
+2. **Full Regression Strategy**
+   - Reserve complete `mvnw -B verify` executions for: major architecture changes, major release milestones, before public deployment, significant cross-module changes, or explicit user requests.
+   - Never remove, disable, or weaken existing tests. Keep expensive solver benchmarks separate from routine dev verification where practical.
+
+3. **Engineering Standards (Incremental Updates)**
+   - Continue updating HLD/LLD, ADRs, database design/migrations, OpenAPI docs, security/tenant isolation, concurrency/transaction correctness, performance measurements, private Obsidian notes, and interview Q&As incrementally alongside implementation.
+
+4. **Execution Rules**
+   - Avoid unnecessary retries and brittle selectors; reuse established environment config and avoid unnecessary dependency downloads.
+   - Do not repeat successful verification unnecessarily; keep progress messages concise; report genuine blockers immediately.
+   - Preserve existing user databases. No Git commands. No paid services.
+
+5. **Reporting**
+   - Keep completion reports **under 250 words**: implemented functionality, actual test counts, performance results, remaining limitations, deferred regression tests, and suggested GitHub Desktop commit summary.

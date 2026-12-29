@@ -20,6 +20,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Upload,
+  UserCheck,
   Users,
   X,
 } from "lucide-react";
@@ -63,6 +64,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
       { label: "Generate", to: "/app/generate", icon: Sparkles, keywords: "create build balance optimize alternatives" },
       { label: "My timetables", to: "/app/timetables", icon: CalendarDays, keywords: "drafts versions history compare" },
       { label: "Published", to: "/app/timetables/published", icon: CalendarRange, keywords: "official active school timetable" },
+      { label: "Substitutions", to: "/app/substitutions", icon: UserCheck, keywords: "absent teacher cover substitute leave" },
     ],
   },
   {

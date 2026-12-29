@@ -28,6 +28,7 @@ import { compareAcademicNatural } from "../../lib/utilities/naturalSort";
 import { useAuth } from "../auth/AuthProvider";
 import type { AppShellContext } from "../../app/layouts/AppShell";
 import { generationApi } from "../generation/generationApi";
+import { substitutionsApi } from "../substitutions/substitutionsApi";
 import { formatDurationMs } from "../generation/timetableTransform";
 import { timetableApi } from "../my-timetables/timetableApi";
 import { dashboardApi } from "./dashboardApi";
@@ -193,6 +194,12 @@ export default function DashboardPage() {
     enabled: Boolean(schoolId && selectedYearId),
   });
 
+  const subSummaryQuery = useQuery({
+    queryKey: ["school", schoolId, "substitutions-summary", selectedYearId],
+    queryFn: ({ signal }) => substitutionsApi.getSummary(selectedYearId!, signal),
+    enabled: Boolean(schoolId && selectedYearId),
+  });
+
   const primaryError = yearsQuery.error ?? configStatusQuery.error;
   const errObj = primaryError instanceof ApiClientError ? primaryError : null;
 
@@ -333,6 +340,31 @@ export default function DashboardPage() {
           );
         })}
       </section>
+
+      {/* Daily Substitution Summary */}
+      {selectedYear && subSummaryQuery.data && (
+        <Card className="p-4 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--ism-text-muted)]">
+              Daily substitutions · {subSummaryQuery.data.date} ({subSummaryQuery.data.timezone})
+            </p>
+            <div className="mt-1.5 flex flex-wrap items-center gap-4 text-[13px]">
+              <span><strong>{subSummaryQuery.data.teachersAbsentToday}</strong> absent</span>
+              <span><strong>{subSummaryQuery.data.lessonsRequiringCoverage}</strong> affected</span>
+              <span className="text-[var(--ism-success)]"><strong>{subSummaryQuery.data.confirmedSubstitutions}</strong> confirmed</span>
+              <span className={subSummaryQuery.data.uncoveredPeriods > 0 ? "text-[var(--ism-danger)] font-medium" : "text-[var(--ism-text-secondary)]"}>
+                <strong>{subSummaryQuery.data.uncoveredPeriods}</strong> uncovered
+              </span>
+              {subSummaryQuery.data.needsReview && <Badge tone="warning">Needs review</Badge>}
+            </div>
+          </div>
+          <Link to="/app/substitutions">
+            <Button variant="outline" size="sm">
+              Manage substitutions <ArrowRight className="h-3.5 w-3.5" />
+            </Button>
+          </Link>
+        </Card>
+      )}
 
       {/* Main 2-column operational grid */}
       <div className="grid gap-4 lg:grid-cols-[1.15fr_0.85fr]">

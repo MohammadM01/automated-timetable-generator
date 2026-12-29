@@ -27,8 +27,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
   const notify = useCallback((toast: Omit<ToastItem, "id">) => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
-    setItems((prev) => [...prev.slice(-2), { ...toast, id }]);
-    window.setTimeout(() => dismiss(id), 3500);
+    setItems((prev) => [...prev.slice(-1), { ...toast, id }]);
+    window.setTimeout(() => dismiss(id), 2800);
   }, [dismiss]);
 
   return (
@@ -36,7 +36,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       {children}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed top-16 left-1/2 z-[60] flex w-[min(360px,calc(100vw-1.5rem))] -translate-x-1/2 flex-col gap-2 sm:top-auto sm:left-auto sm:bottom-4 sm:right-4 sm:translate-x-0"
+        className="pointer-events-none fixed top-16 left-1/2 z-[60] flex w-[min(360px,calc(100vw-1.5rem))] -translate-x-1/2 flex-col gap-2 sm:top-auto sm:bottom-5 sm:left-1/2 sm:-translate-x-1/2"
       >
         <AnimatePresence>
           {items.map((t) => (

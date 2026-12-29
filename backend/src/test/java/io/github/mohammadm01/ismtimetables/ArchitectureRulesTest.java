@@ -105,4 +105,14 @@ class ArchitectureRulesTest {
                     "..identity.persistence..",
                     "..scheduler.infrastructure.ortools.."
             );
+
+    @ArchTest
+    static final ArchRule substitutionUsesPublicPortsNotOtherModulePersistence = noClasses()
+            .that().resideInAPackage("..substitution..")
+            .should().dependOnClassesThat().resideInAnyPackage(
+                    "..schoolconfig.persistence..",
+                    "..identity.persistence..",
+                    "..timetable.infrastructure..",
+                    "..generation.infrastructure.."
+            );
 }

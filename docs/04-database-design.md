@@ -119,6 +119,7 @@ Evaluated options for storing scheduling rules and soft-constraint weights:
 ## 7. Incremental Forward-Only Schema Additions (Post-Baseline)
 
 - **`V13__excel_import_batches.sql` (`import_batches`):** Tracks tenant-scoped Excel import previews, validated JSONB payloads, column mappings, conflict mode, optimistic `base_config_revision`, idempotency key (`uq_ib_school_idem`), expiration (`expires_at`), and commit summary results. Composite tenant FK `(school_id, academic_year_id)` references `academic_years`; runtime role receives `SELECT, INSERT, UPDATE` grants only (no `DELETE`).
+- **`V14__teacher_substitution_management.sql` (`substitution_policies`, `teacher_absences`, `substitution_plans`, `substitution_assignments`):** Date-specific substitution overlays bound to immutable published `timetable_versions`, strict composite tenant FKs, conflict-prevention partial unique indexes (`uq_sa_sub_slot_active`, `uq_sa_class_slot_active`), idempotent confirmation (`uq_spl_school_idem`), optimistic `version_lock`, and private absence notes strictly isolated from distributed reports. Runtime role receives `SELECT, INSERT, UPDATE` only (no `DELETE`).
 
 ---
 

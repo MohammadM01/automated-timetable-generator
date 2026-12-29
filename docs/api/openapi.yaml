@@ -38,6 +38,8 @@ tags:
     description: Read-only tenant audit event trail
   - name: Excel Import
     description: Guided Excel onboarding templates, hardened preview validation, error workbooks, and atomic import commit
+  - name: Substitutions
+    description: Date-specific teacher absence management, global CP-SAT substitution allocation, confirmation, and privacy-safe exports
 security:
   - sessionCookie: []
 paths:
@@ -3607,6 +3609,147 @@ paths:
           $ref: "#/components/responses/PreconditionFailed"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+
+  /substitutions/workspace:
+    get:
+      tags: [Substitutions]
+      operationId: getSubstitutionWorkspace
+      summary: Load date-specific substitution workspace overlay against published timetable
+      parameters:
+        - { name: academicYearId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: date, in: query, schema: { type: string, format: date } }
+      responses:
+        "200": { description: Substitution workspace state, content: { application/json: { schema: { type: object } } } }
+  /substitutions/summary:
+    get:
+      tags: [Substitutions]
+      operationId: getSubstitutionDashboardSummary
+      summary: Daily substitution summary metrics for Dashboard
+      parameters:
+        - { name: academicYearId, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Today's substitution counts, content: { application/json: { schema: { type: object } } } }
+  /substitutions/policy:
+    get:
+      tags: [Substitutions]
+      operationId: getSubstitutionPolicy
+      summary: Fetch substitution policy for academic year
+      parameters:
+        - { name: academicYearId, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Substitution policy, content: { application/json: { schema: { type: object } } } }
+    put:
+      tags: [Substitutions]
+      operationId: updateSubstitutionPolicy
+      summary: Update substitution eligibility, caps, and fairness weights
+      parameters:
+        - { name: academicYearId, in: query, required: true, schema: { type: string, format: uuid } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: Updated substitution policy, content: { application/json: { schema: { type: object } } } }
+  /substitutions/absences:
+    get:
+      tags: [Substitutions]
+      operationId: listTeacherAbsences
+      summary: List teacher absences in date range
+      parameters:
+        - { name: academicYearId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+      responses:
+        "200": { description: Absence records, content: { application/json: { schema: { type: array, items: { type: object } } } } }
+    post:
+      tags: [Substitutions]
+      operationId: recordTeacherAbsence
+      summary: Record full-day, selected-period, or date-range teacher absence
+      requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
+      responses:
+        "201": { description: Absence recorded, content: { application/json: { schema: { type: object } } } }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /substitutions/absences/{absenceId}/cancel:
+    post:
+      tags: [Substitutions]
+      operationId: cancelTeacherAbsence
+      summary: Cancel an active teacher absence
+      parameters:
+        - { name: absenceId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Cancelled absence, content: { application/json: { schema: { type: object } } } }
+  /substitutions/suggest:
+    post:
+      tags: [Substitutions]
+      operationId: suggestSubstitutions
+      summary: Globally optimize substitutions for all affected lessons on date via two-stage CP-SAT
+      parameters:
+        - { name: academicYearId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: date, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        "200": { description: Draft substitution plan, content: { application/json: { schema: { type: object } } } }
+  /substitutions/assignments/{assignmentId}/candidates:
+    get:
+      tags: [Substitutions]
+      operationId: listSubstitutionCandidates
+      summary: List ranked eligible candidates for manual substitution comparison
+      parameters:
+        - { name: assignmentId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: academicYearId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: date, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        "200": { description: Ranked candidate list, content: { application/json: { schema: { type: array, items: { type: object } } } } }
+  /substitutions/plans/{planId}/assignments/{assignmentId}:
+    put:
+      tags: [Substitutions]
+      operationId: overrideSubstitutionAssignment
+      summary: Manually assign, lock, unlock, or clear a substitution block
+      parameters:
+        - { name: planId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: assignmentId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: Updated substitution plan, content: { application/json: { schema: { type: object } } } }
+  /substitutions/plans/{planId}/confirm:
+    post:
+      tags: [Substitutions]
+      operationId: confirmSubstitutionPlan
+      summary: Revalidate and atomically confirm daily substitution plan (idempotent)
+      parameters:
+        - { name: planId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: Idempotency-Key, in: header, schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: Confirmed plan, content: { application/json: { schema: { type: object } } } }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+  /substitutions/workload:
+    get:
+      tags: [Substitutions]
+      operationId: getMonthlySubstitutionWorkload
+      summary: Monthly confirmed substitution workload per teacher
+      parameters:
+        - { name: year, in: query, required: true, schema: { type: integer } }
+        - { name: month, in: query, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: Workload rows, content: { application/json: { schema: { type: array, items: { type: object } } } } }
+  /substitutions/export/xlsx:
+    get:
+      tags: [Substitutions]
+      operationId: exportSubstitutionXlsx
+      summary: Download 5-sheet substitution Excel register (excludes private notes)
+      parameters:
+        - { name: academicYearId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: date, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        "200": { description: XLSX register, content: { application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: { schema: { type: string, format: binary } } } }
+  /substitutions/export/pdf:
+    get:
+      tags: [Substitutions]
+      operationId: exportSubstitutionPdf
+      summary: Download substitution register PDF (excludes private notes)
+      parameters:
+        - { name: academicYearId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: date, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        "200": { description: PDF register, content: { application/pdf: { schema: { type: string, format: binary } } } }
 
 components:
   securitySchemes:
