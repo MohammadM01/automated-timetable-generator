@@ -1,22 +1,87 @@
-# Hardened production profile overrides (zero secret defaults).
-# Supply DB_URL, DB_APP_USER, DB_APP_PASSWORD, DB_MIGRATOR_USER, DB_MIGRATOR_PASSWORD,
-# and DB_SCHEMA through the deployment secret manager / runtime environment.
+# =============================================================================
+# iSM Timetables — Hardened Production Profile (Zero Secret Defaults)
+# =============================================================================
+# Required environment variables (startup fails loudly if any are missing):
+#   DB_URL, DB_APP_USER, DB_APP_PASSWORD, DB_MIGRATOR_USER, DB_MIGRATOR_PASSWORD
+# Optional tuning variables carry conservative ₹0/low-RAM safe defaults.
+# Never commit real credentials or secrets to this repository.
+# =============================================================================
+
+spring:
+  datasource:
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:6}
+      minimum-idle: ${DB_POOL_MIN_IDLE:1}
+      connection-timeout: 10000
+      idle-timeout: 180000
+      max-lifetime: 900000
+  flyway:
+    validate-on-migrate: true
+    clean-disabled: true
+    baseline-on-migrate: false
+  session:
+    timeout: ${SESSION_IDLE_TIMEOUT:30m}
+
 server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
+  tomcat:
+    threads:
+      max: ${TOMCAT_MAX_THREADS:40}
+      min-spare: ${TOMCAT_MIN_SPARE_THREADS:4}
   servlet:
     session:
       cookie:
-        secure: true
+        name: JSESSIONID
+        secure: ${COOKIE_SECURE:true}
         http-only: true
         same-site: lax
+
+management:
+  endpoints:
+    web:
+      base-path: /actuator
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
+      probes:
+        enabled: true
 
 ism:
   app:
     environment: production
+    database-schema: ${DB_SCHEMA:ism_app}
+  generation:
+    enabled: ${GENERATION_WORKER_ENABLED:true}
+    worker-count: ${GENERATION_WORKER_COUNT:1}
+    solver-search-workers: ${GENERATION_SOLVER_WORKERS:2}
+    max-queued-global: ${GENERATION_MAX_QUEUED_GLOBAL:5}
+    max-attempts: ${GENERATION_MAX_ATTEMPTS:2}
+    default-time-budget-seconds: ${GENERATION_DEFAULT_BUDGET_SECONDS:30}
+    max-time-budget-seconds: ${GENERATION_MAX_BUDGET_SECONDS:60}
+    shutdown-grace-period: ${GENERATION_SHUTDOWN_GRACE_PERIOD:10s}
+  reporting:
+    max-concurrent-exports: ${EXPORT_MAX_CONCURRENCY:2}
   security:
-    cookie-secure: true
+    cookie-secure: ${COOKIE_SECURE:true}
+    trust-forwarded-headers: ${TRUST_FORWARDED_HEADERS:false}
+    allowed-origins: ${ALLOWED_FRONTEND_ORIGINS:}
+    session-idle-timeout: ${SESSION_IDLE_TIMEOUT:30m}
+    session-absolute-timeout: ${SESSION_ABSOLUTE_TIMEOUT:12h}
+    rate-limit:
+      login-per-email-ip-capacity: ${RATE_LIMIT_LOGIN_EMAIL_IP:5}
+      login-per-ip-capacity: ${RATE_LIMIT_LOGIN_IP:20}
+      register-per-ip-capacity: ${RATE_LIMIT_REGISTER_IP:5}
+      csrf-per-ip-capacity: ${RATE_LIMIT_CSRF_IP:60}
+      max-buckets: ${RATE_LIMIT_MAX_BUCKETS:5000}
 
 logging:
   level:
-    root: INFO
-    io.github.mohammadm01.ismtimetables: INFO
-    org.springframework.security: WARN
+    root: ${LOG_LEVEL_ROOT:INFO}
+    io.github.mohammadm01.ismtimetables: ${LOG_LEVEL_APP:INFO}
+    org.hibernate.SQL: WARN
+    org.springframework.security: ${LOG_LEVEL_SECURITY:WARN}

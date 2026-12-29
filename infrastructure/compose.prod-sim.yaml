@@ -1,0 +1,122 @@
+# =============================================================================
+# iSM Timetables — Isolated Production-Style Simulation (Docker Compose)
+# =============================================================================
+# Simulates full same-origin production topology locally with strict resource
+# limits, non-root containers, internal-only DB & API, and fresh V1-V12 volume.
+#
+# Run:
+#   docker compose -f infrastructure/compose.prod-sim.yaml --env-file infrastructure/.env.prod-sim up --build -d
+# Tear down (disposable volume):
+#   docker compose -f infrastructure/compose.prod-sim.yaml down -v
+# =============================================================================
+name: ism-timetables-prod-sim
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:17.12-bookworm}
+    container_name: ism-prod-sim-pg
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-ism_timetables_prod}
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:?POSTGRES_ADMIN_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?POSTGRES_ADMIN_PASSWORD is required}
+      DB_SCHEMA: ${DB_SCHEMA:-ism_app}
+      DB_MIGRATOR_USER: ${DB_MIGRATOR_USER:?DB_MIGRATOR_USER is required}
+      DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD:?DB_MIGRATOR_PASSWORD is required}
+      DB_APP_USER: ${DB_APP_USER:?DB_APP_USER is required}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?DB_APP_PASSWORD is required}
+    # NO host ports published — database stays strictly internal!
+    volumes:
+      - ism_prod_sim_pgdata:/var/lib/postgresql/data
+      - ./initdb/01-init-roles.sh:/docker-entrypoint-initdb.d/01-init-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    mem_limit: 256m
+    cpus: 0.5
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - ism_prod_sim_net
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    image: ism-timetables-backend:f10-local
+    container_name: ism-prod-sim-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SERVER_PORT: "8080"
+      DB_URL: ${DB_URL:-jdbc:postgresql://postgres:5432/ism_timetables_prod}
+      DB_SCHEMA: ${DB_SCHEMA:-ism_app}
+      DB_MIGRATOR_USER: ${DB_MIGRATOR_USER:?DB_MIGRATOR_USER is required}
+      DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD:?DB_MIGRATOR_PASSWORD is required}
+      DB_APP_USER: ${DB_APP_USER:?DB_APP_USER is required}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?DB_APP_PASSWORD is required}
+      DB_POOL_MAX_SIZE: ${DB_POOL_MAX_SIZE:-6}
+      DB_POOL_MIN_IDLE: ${DB_POOL_MIN_IDLE:-1}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      FORWARD_HEADERS_STRATEGY: ${FORWARD_HEADERS_STRATEGY:-none}
+      TRUST_FORWARDED_HEADERS: ${TRUST_FORWARDED_HEADERS:-false}
+      ALLOWED_FRONTEND_ORIGINS: ${ALLOWED_FRONTEND_ORIGINS:-}
+      GENERATION_WORKER_ENABLED: ${GENERATION_WORKER_ENABLED:-true}
+      GENERATION_WORKER_COUNT: ${GENERATION_WORKER_COUNT:-1}
+      GENERATION_SOLVER_WORKERS: ${GENERATION_SOLVER_WORKERS:-2}
+      GENERATION_MAX_QUEUED_GLOBAL: ${GENERATION_MAX_QUEUED_GLOBAL:-5}
+      GENERATION_MAX_ATTEMPTS: ${GENERATION_MAX_ATTEMPTS:-2}
+      GENERATION_DEFAULT_BUDGET_SECONDS: ${GENERATION_DEFAULT_BUDGET_SECONDS:-30}
+      GENERATION_MAX_BUDGET_SECONDS: ${GENERATION_MAX_BUDGET_SECONDS:-60}
+      EXPORT_MAX_CONCURRENCY: ${EXPORT_MAX_CONCURRENCY:-2}
+      RATE_LIMIT_LOGIN_EMAIL_IP: ${RATE_LIMIT_LOGIN_EMAIL_IP:-5}
+      RATE_LIMIT_LOGIN_IP: ${RATE_LIMIT_LOGIN_IP:-20}
+      RATE_LIMIT_REGISTER_IP: ${RATE_LIMIT_REGISTER_IP:-5}
+      RATE_LIMIT_CSRF_IP: ${RATE_LIMIT_CSRF_IP:-60}
+      RATE_LIMIT_MAX_BUCKETS: ${RATE_LIMIT_MAX_BUCKETS:-5000}
+      LOG_LEVEL_ROOT: ${LOG_LEVEL_ROOT:-INFO}
+      LOG_LEVEL_APP: ${LOG_LEVEL_APP:-INFO}
+      LOG_LEVEL_SECURITY: ${LOG_LEVEL_SECURITY:-WARN}
+    # NO host ports published — reachable solely through same-origin web reverse proxy!
+    mem_limit: ${BACKEND_MEM_LIMIT:-1024m}
+    cpus: ${BACKEND_CPUS:-1.0}
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - ism_prod_sim_net
+
+  web:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ""
+    image: ism-timetables-frontend:f10-local
+    container_name: ism-prod-sim-web
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8089}:8080"
+    mem_limit: 64m
+    cpus: 0.25
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - ism_prod_sim_net
+
+volumes:
+  ism_prod_sim_pgdata:
+    name: ism_prod_sim_pgdata
+
+networks:
+  ism_prod_sim_net:
+    name: ism_prod_sim_net
+    driver: bridge

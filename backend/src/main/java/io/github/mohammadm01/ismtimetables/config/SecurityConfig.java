@@ -9,8 +9,14 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.util.Arrays;
+import java.util.List;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -56,8 +62,16 @@ public class SecurityConfig {
             CsrfTokenRepository csrfTokenRepository,
             SecurityContextRepository securityContextRepository,
             AuthProperties authProperties,
-            Clock clock
+            Clock clock,
+            @Value("${ism.security.allowed-origins:}") String allowedOriginsCsv
     ) throws Exception {
+        List<String> allowedOrigins = Arrays.stream(allowedOriginsCsv.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .toList();
+        if (!allowedOrigins.isEmpty()) {
+            http.cors(cors -> cors.configurationSource(corsConfigurationSource(allowedOrigins)));
+        }
         http
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
@@ -123,6 +137,19 @@ public class SecurityConfig {
         return username -> {
             throw new UsernameNotFoundException("Use /api/v1/auth/login JSON authentication");
         };
+    }
+
+    private static CorsConfigurationSource corsConfigurationSource(List<String> allowedOrigins) {
+        CorsConfiguration cfg = new CorsConfiguration();
+        cfg.setAllowedOrigins(allowedOrigins);
+        cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        cfg.setAllowedHeaders(List.of("Content-Type", "X-XSRF-TOKEN", "If-Match", "Idempotency-Key"));
+        cfg.setExposedHeaders(List.of("ETag", "X-Correlation-Id", "Content-Disposition"));
+        cfg.setAllowCredentials(true);
+        cfg.setMaxAge(3600L);
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/api/**", cfg);
+        return source;
     }
 
     private static void writeProblemJson(

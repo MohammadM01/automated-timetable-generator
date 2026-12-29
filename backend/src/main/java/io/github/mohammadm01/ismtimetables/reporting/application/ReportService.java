@@ -31,6 +31,9 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -44,6 +47,7 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 public class ReportService {
 
+    private static final Logger log = LoggerFactory.getLogger(ReportService.class);
     public static final String XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     public static final String PDF_MIME = "application/pdf";
 
@@ -54,7 +58,7 @@ public class ReportService {
     private final ObjectMapper mapper;
     private final Clock clock;
     private final TransactionTemplate txTemplate;
-    private final Semaphore exportPermits = new Semaphore(4, true);
+    private final Semaphore exportPermits;
 
     public ReportService(
             TimetableReportReadPort readPort,
@@ -63,7 +67,8 @@ public class ReportService {
             AuditService auditService,
             ObjectMapper mapper,
             Clock clock,
-            PlatformTransactionManager txManager
+            PlatformTransactionManager txManager,
+            @Value("${ism.reporting.max-concurrent-exports:4}") int maxConcurrentExports
     ) {
         this.readPort = readPort;
         this.excelRenderer = excelRenderer;
@@ -72,6 +77,7 @@ public class ReportService {
         this.mapper = mapper;
         this.clock = clock;
         this.txTemplate = new TransactionTemplate(txManager);
+        this.exportPermits = new Semaphore(Math.max(1, maxConcurrentExports), true);
     }
 
     public record ExportBinary(byte[] bytes, String filename, String contentType) {
@@ -118,6 +124,7 @@ public class ReportService {
                 auditExport(auth, model, "PDF", req.scope(), bytes.length);
                 return new ExportBinary(bytes, name, PDF_MIME);
             } catch (IOException ex) {
+                log.error("PDF export failed: {}", ex.getMessage(), ex);
                 throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "EXPORT_FAILED",
                         "Failed to generate the requested PDF document.");
             }

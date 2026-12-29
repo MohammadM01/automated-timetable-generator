@@ -96,6 +96,7 @@ public class PdfReportRenderer {
                     <fop version="1.0">
                       <strict-configuration>false</strict-configuration>
                       <strict-validation>false</strict-validation>
+                      <use-cache>false</use-cache>
                       <complex-scripts disabled="false"/>
                       <renderers>
                         <renderer mime="application/pdf">

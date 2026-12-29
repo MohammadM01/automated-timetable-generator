@@ -22,3 +22,4 @@ This directory records significant architectural decisions, their context, trade
 | [0008](0008-relational-integrity-and-tenant-isolation.md) | Composite Tenant Keys & Relational Integrity | `PROPOSED` |
 | [0009](0009-timetable-versioning.md) | Timetable Versioning, Occupancy & Publication Exclusivity | `PROPOSED` |
 | [0010](0010-job-concurrency-and-persistence.md) | Job Concurrency, Leasing, Fencing & Attempt History | `PROPOSED` |
+| [0011](0011-same-origin-container-deployment.md) | Same-Origin Multi-Stage Container Deployment Topology | `PROPOSED` |

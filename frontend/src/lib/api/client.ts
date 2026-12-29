@@ -41,7 +41,7 @@ export function clearInMemoryCsrfToken() {
 }
 
 export const http = axios.create({
-  baseURL: "",
+  baseURL: (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "",
   withCredentials: true,
   timeout: 15_000,
   headers: {

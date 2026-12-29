@@ -1,0 +1,11 @@
+target/
+.env
+.env.*
+*.log
+*.hprof
+*.dump
+*.backup
+src/test/
+README.md
+Dockerfile
+.dockerignore
