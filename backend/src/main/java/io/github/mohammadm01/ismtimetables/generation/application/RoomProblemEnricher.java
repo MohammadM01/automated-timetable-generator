@@ -96,11 +96,41 @@ public final class RoomProblemEnricher {
         for (LockedLessonRoom lr : data.lockedLessonRooms()) {
             lockRooms.put(lr.lockId(), lr.roomId());
         }
+        Map<UUID, ClassSectionSpec> classById = new HashMap<>();
+        for (ClassSectionSpec c : classes) classById.put(c.classSectionId(), c);
+        Map<UUID, AssignmentSpec> assignById = new HashMap<>();
+        for (AssignmentSpec a : assignments) assignById.put(a.assignmentId(), a);
+        Map<String, Boolean> lockedRoomSlotUsed = new HashMap<>();
+        for (LockedPlacementSpec lp : base.lockedPlacements()) {
+            UUID explicit = lockRooms.get(lp.lockId());
+            if (explicit != null) {
+                for (UUID sid : lp.occupiedSlotIds()) {
+                    lockedRoomSlotUsed.put(explicit + ":" + sid, Boolean.TRUE);
+                }
+            }
+        }
+
         List<LockedPlacementSpec> locks = base.lockedPlacements().stream()
-                .map(lp -> new LockedPlacementSpec(
-                        lp.lockId(), lp.assignmentId(), lp.classSectionId(), lp.teacherId(),
-                        lp.durationPeriods(), lp.occupiedSlotIds(), lockRooms.get(lp.lockId())
-                ))
+                .map(lp -> {
+                    UUID roomId = lockRooms.get(lp.lockId());
+                    if (roomId == null) {
+                        AssignmentSpec as = assignById.get(lp.assignmentId());
+                        ClassSectionSpec cs = classById.get(lp.classSectionId());
+                        RoomRequirementSpec req = as != null ? as.roomRequirement() : null;
+                        if (req == null || !req.roomFree()) {
+                            roomId = pickFallbackRoomForLock(rooms, cs, req, lp.occupiedSlotIds(), lockedRoomSlotUsed);
+                            if (roomId != null) {
+                                for (UUID sid : lp.occupiedSlotIds()) {
+                                    lockedRoomSlotUsed.put(roomId + ":" + sid, Boolean.TRUE);
+                                }
+                            }
+                        }
+                    }
+                    return new LockedPlacementSpec(
+                            lp.lockId(), lp.assignmentId(), lp.classSectionId(), lp.teacherId(),
+                            lp.durationPeriods(), lp.occupiedSlotIds(), roomId
+                    );
+                })
                 .toList();
 
         RoomSoftWeights rsw = new RoomSoftWeights(
@@ -139,5 +169,44 @@ public final class RoomProblemEnricher {
             }
         }
         return best;
+    }
+
+    private static UUID pickFallbackRoomForLock(
+            List<RoomSpec> rooms,
+            ClassSectionSpec cs,
+            RoomRequirementSpec req,
+            List<UUID> occupiedSlotIds,
+            Map<String, Boolean> usedRoomSlots
+    ) {
+        // Order candidates: mandatory -> preferred -> home -> remaining active rooms
+        List<UUID> preferredOrder = new java.util.ArrayList<>();
+        if (req != null && req.mandatoryRoomId() != null) preferredOrder.add(req.mandatoryRoomId());
+        if (req != null && req.preferredRoomId() != null) preferredOrder.add(req.preferredRoomId());
+        if (cs != null && cs.homeRoomId() != null) preferredOrder.add(cs.homeRoomId());
+        for (RoomSpec r : rooms) {
+            if (!preferredOrder.contains(r.roomId())) preferredOrder.add(r.roomId());
+        }
+        Map<UUID, RoomSpec> byId = new HashMap<>();
+        for (RoomSpec r : rooms) byId.put(r.roomId(), r);
+
+        for (UUID candId : preferredOrder) {
+            RoomSpec r = byId.get(candId);
+            if (r == null || !r.active()) continue;
+            if (cs != null && cs.studentStrength() != null && r.capacity() < cs.studentStrength()) continue;
+            if (req != null) {
+                if (req.mandatoryRoomId() != null && !req.mandatoryRoomId().equals(r.roomId())) continue;
+                if (req.requiredCategory() != null && !req.requiredCategory().equals(r.category())) continue;
+                if (!req.requiredEquipment().isEmpty() && !r.equipmentTags().containsAll(req.requiredEquipment())) continue;
+            }
+            boolean free = true;
+            for (UUID sid : occupiedSlotIds) {
+                if (r.unavailableSlotIds().contains(sid) || usedRoomSlots.containsKey(r.roomId() + ":" + sid)) {
+                    free = false;
+                    break;
+                }
+            }
+            if (free) return r.roomId();
+        }
+        return null;
     }
 }
