@@ -594,6 +594,8 @@ export default function TimetableEditorPage({ publishedMode = false }: { publish
                               <td key={d.dayId}>
                                 <button
                                   type="button"
+                                  aria-pressed={isSelected}
+                                  aria-label={`${subj?.name ?? subj?.code} ${sec} on ${DAY_NAMES[d.dayOfWeek] ?? d.dayOfWeek} ${row.label}${lesson.locked ? " locked" : ""}`}
                                   draggable={isDraft && !lesson.locked}
                                   onDragStart={() => {
                                     if (!isDraft || lesson.locked) return;
@@ -647,6 +649,7 @@ export default function TimetableEditorPage({ publishedMode = false }: { publish
                             <td key={d.dayId}>
                               <button
                                 type="button"
+                                aria-label={`${moveSug ? "Legal destination: " : ""}${DAY_NAMES[d.dayOfWeek] ?? d.dayOfWeek} ${row.label} ${unavail ? "unavailable" : mode === "teacher" ? "free" : "unused"}`}
                                 disabled={!isDraft || !selectedLessonKey}
                                 onDragOver={(e) => {
                                   if (isDraft && dragKey) e.preventDefault();

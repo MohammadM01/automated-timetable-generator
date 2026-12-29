@@ -1,0 +1,449 @@
+package io.github.mohammadm01.ismtimetables.reporting.domain;
+
+import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.CellState;
+import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.ClassScheduleTable;
+import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.QualityPenaltyRow;
+import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.ReportCell;
+import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.ReportDay;
+import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.ReportHeader;
+import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.ReportRow;
+import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.ReportSummaryStats;
+import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.SubjectAllocationRow;
+import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.SubjectLegendItem;
+import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.TeacherLegendItem;
+import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.TeacherScheduleTable;
+import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.TimetableReportModel;
+import io.github.mohammadm01.ismtimetables.scheduler.domain.ScheduledLesson;
+import io.github.mohammadm01.ismtimetables.scheduler.domain.SoftPenaltyItem;
+import io.github.mohammadm01.ismtimetables.schoolconfig.domain.SchedulingDisplayMetadata;
+import io.github.mohammadm01.ismtimetables.schoolconfig.domain.SchedulingDisplayMetadata.AssignmentMetadata;
+import io.github.mohammadm01.ismtimetables.schoolconfig.domain.SchedulingDisplayMetadata.ClassMetadata;
+import io.github.mohammadm01.ismtimetables.schoolconfig.domain.SchedulingDisplayMetadata.DayMetadata;
+import io.github.mohammadm01.ismtimetables.schoolconfig.domain.SchedulingDisplayMetadata.SlotMetadata;
+import io.github.mohammadm01.ismtimetables.schoolconfig.domain.SchedulingDisplayMetadata.SubjectMetadata;
+import io.github.mohammadm01.ismtimetables.schoolconfig.domain.SchedulingDisplayMetadata.TeacherMetadata;
+import io.github.mohammadm01.ismtimetables.timetable.application.TimetableReportReadPort.ReportSourceData;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Single authoritative transformation engine converting an immutable historical timetable
+ * snapshot + metadata + lessons into a {@link TimetableReportModel} shared across Excel,
+ * PDF, and Print Preview. Counts double periods as exactly two occupied periods and
+ * strictly distinguishes FREE, UNAVAILABLE, BREAK, NON_EXISTENT, and UNUSED_CLASS_PERIOD.
+ */
+public final class TimetableReportBuilder {
+
+    private static final String[] DAY_NAMES = {"", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
+    private static final String[] DAY_SHORT = {"", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
+
+    private TimetableReportBuilder() {
+    }
+
+    public static TimetableReportModel build(
+            ReportSourceData source,
+            SchedulingDisplayMetadata meta,
+            Instant exportedAt
+    ) {
+        ReportHeader header = new ReportHeader(
+                source.schoolName(),
+                source.schoolAddress(),
+                source.academicYearLabel(),
+                source.academicYearId(),
+                source.versionId(),
+                source.jobId(),
+                source.alternativeId(),
+                source.versionNumber(),
+                source.name(),
+                source.status(),
+                source.snapshotConfigRevision(),
+                source.snapshotCalendarRevision(),
+                source.currentConfigRevision(),
+                source.stale(),
+                source.canonicalHash(),
+                source.qualityScore(),
+                meta.ruleProfileName(),
+                meta.ruleProfileVersion(),
+                source.createdByName(),
+                source.publishedByName(),
+                source.publishedAt(),
+                exportedAt
+        );
+
+        List<DayMetadata> workingDayMetas = meta.days().stream()
+                .filter(DayMetadata::workingDay)
+                .sorted(Comparator.comparingInt(DayMetadata::dayOfWeek))
+                .toList();
+
+        List<ReportDay> workingDays = new ArrayList<>();
+        Map<String, SlotMetadata> slotByDaySeq = new HashMap<>();
+        int maxTeachingSeq = 0;
+
+        for (DayMetadata d : workingDayMetas) {
+            int tCount = 0;
+            for (SlotMetadata s : d.slots()) {
+                if ("TEACHING".equals(s.slotType()) && s.teachingSequenceNo() != null) {
+                    tCount++;
+                    maxTeachingSeq = Math.max(maxTeachingSeq, s.teachingSequenceNo());
+                    slotByDaySeq.put(d.dayId() + ":" + s.teachingSequenceNo(), s);
+                }
+            }
+            String dName = d.dayOfWeek() >= 1 && d.dayOfWeek() <= 7 ? DAY_NAMES[d.dayOfWeek()] : "Day " + d.dayOfWeek();
+            String dShort = d.dayOfWeek() >= 1 && d.dayOfWeek() <= 7 ? DAY_SHORT[d.dayOfWeek()] : "D" + d.dayOfWeek();
+            workingDays.add(new ReportDay(d.dayId(), d.dayOfWeek(), dName, dShort, tCount));
+        }
+
+        // Build unified calendar rows including non-teaching separators (Assembly, Recess, Breaks)
+        List<ReportRow> unifiedRows = buildUnifiedRows(workingDayMetas, maxTeachingSeq);
+
+        Map<UUID, ClassMetadata> classById = new HashMap<>();
+        for (ClassMetadata c : meta.classes()) classById.put(c.classSectionId(), c);
+        Map<UUID, TeacherMetadata> teacherById = new HashMap<>();
+        for (TeacherMetadata t : meta.teachers()) teacherById.put(t.teacherId(), t);
+        Map<UUID, SubjectMetadata> subjectById = new HashMap<>();
+        for (SubjectMetadata s : meta.subjects()) subjectById.put(s.subjectId(), s);
+
+        // Index lesson placements per (class, slot) and (teacher, slot)
+        Map<String, SlotOccupancy> classOcc = new HashMap<>();
+        Map<String, SlotOccupancy> teacherOcc = new HashMap<>();
+        Map<UUID, Integer> reqByClass = new HashMap<>();
+        Map<UUID, Integer> reqBySubject = new HashMap<>();
+        Map<UUID, Integer> occBySubject = new HashMap<>();
+        Map<UUID, Integer> lockedBySubject = new HashMap<>();
+        Map<UUID, Integer> doubleBySubject = new HashMap<>();
+        Map<UUID, Set<UUID>> classesBySubject = new HashMap<>();
+        Map<UUID, Set<UUID>> teachersBySubject = new HashMap<>();
+
+        int totalRequired = 0;
+        for (AssignmentMetadata a : meta.assignments()) {
+            totalRequired += a.requiredPeriods();
+            reqByClass.merge(a.classSectionId(), a.requiredPeriods(), Integer::sum);
+            reqBySubject.merge(a.subjectId(), a.requiredPeriods(), Integer::sum);
+            classesBySubject.computeIfAbsent(a.subjectId(), k -> new HashSet<>()).add(a.classSectionId());
+            teachersBySubject.computeIfAbsent(a.subjectId(), k -> new HashSet<>()).add(a.teacherId());
+        }
+
+        int totalOccupied = 0;
+        int totalLockedPeriods = 0;
+        int totalDoubleBlocks = 0;
+        int hardCollisions = 0;
+
+        for (ScheduledLesson lesson : source.lessons()) {
+            totalOccupied += lesson.durationPeriods();
+            if (lesson.locked()) totalLockedPeriods += lesson.durationPeriods();
+            if (lesson.durationPeriods() == 2) {
+                totalDoubleBlocks++;
+                doubleBySubject.merge(lesson.subjectId(), 1, Integer::sum);
+            }
+            occBySubject.merge(lesson.subjectId(), lesson.durationPeriods(), Integer::sum);
+            if (lesson.locked()) {
+                lockedBySubject.merge(lesson.subjectId(), lesson.durationPeriods(), Integer::sum);
+            }
+            List<UUID> slots = lesson.occupiedSlotIds();
+            for (int i = 0; i < slots.size(); i++) {
+                UUID sid = slots.get(i);
+                SlotOccupancy occ = new SlotOccupancy(lesson, i > 0);
+                if (classOcc.putIfAbsent(lesson.classSectionId() + ":" + sid, occ) != null) {
+                    hardCollisions++;
+                }
+                if (teacherOcc.putIfAbsent(lesson.teacherId() + ":" + sid, occ) != null) {
+                    hardCollisions++;
+                }
+            }
+        }
+
+        // Build per-class schedules
+        List<ClassScheduleTable> classTables = new ArrayList<>();
+        int totalClassCapacity = 0;
+        int totalUnusedClass = 0;
+        for (ClassMetadata cm : meta.classes()) {
+            Set<UUID> unavailSet = new HashSet<>(cm.unavailableSlotIds());
+            Map<Integer, Integer> dailyOcc = new LinkedHashMap<>();
+            for (ReportDay d : workingDays) dailyOcc.put(d.dayOfWeek(), 0);
+            int occCount = 0;
+            int unusedCount = 0;
+            int unavailCount = 0;
+            int lockedCount = 0;
+            int doubleCount = 0;
+
+            List<List<ReportCell>> rows = new ArrayList<>();
+            for (ReportRow rr : unifiedRows) {
+                List<ReportCell> cells = new ArrayList<>();
+                for (ReportDay rd : workingDays) {
+                    if (rr.separator()) {
+                        cells.add(new ReportCell(CellState.BREAK, rd.dayId(), null, rr.label(), rr.timeRange(),
+                                rr.label(), rr.timeRange(), null, null, cm.displayName(), null, false, false, 0, false, null));
+                        continue;
+                    }
+                    SlotMetadata sm = slotByDaySeq.get(rd.dayId() + ":" + rr.teachingSequenceNo());
+                    if (sm == null) {
+                        cells.add(emptyCell(CellState.NON_EXISTENT, rd.dayId(), null, "—", cm.displayName()));
+                        continue;
+                    }
+                    SlotOccupancy occ = classOcc.get(cm.classSectionId() + ":" + sm.slotId());
+                    if (occ != null) {
+                        ScheduledLesson l = occ.lesson();
+                        SubjectMetadata sub = subjectById.get(l.subjectId());
+                        TeacherMetadata tch = teacherById.get(l.teacherId());
+                        String subName = sub != null ? sub.name() : "Subject";
+                        String subCode = sub != null ? sub.code() : "SUB";
+                        String tchName = tch != null ? tch.displayName() : "Teacher";
+                        String tchCode = tch != null ? tch.teacherCode() : "T";
+                        String color = ReportSanitizers.safeHexColor(sub != null ? sub.colorHex() : null, "#2563EB");
+                        occCount++;
+                        dailyOcc.merge(rd.dayOfWeek(), 1, Integer::sum);
+                        if (l.locked()) lockedCount++;
+                        if (l.durationPeriods() == 2 && !occ.secondPart()) doubleCount++;
+                        String note = buildLessonNote(l.locked(), l.durationPeriods(), occ.secondPart());
+                        cells.add(new ReportCell(CellState.OCCUPIED, rd.dayId(), sm.slotId(),
+                                subName, tchName,
+                                subCode, tchCode,
+                                subCode, tchCode, cm.displayName(), color,
+                                l.locked(), l.durationPeriods() == 2, l.durationPeriods(), occ.secondPart(), note));
+                    } else if (unavailSet.contains(sm.slotId())) {
+                        unavailCount++;
+                        cells.add(emptyCell(CellState.UNAVAILABLE, rd.dayId(), sm.slotId(), "Unavailable", cm.displayName()));
+                    } else {
+                        unusedCount++;
+                        cells.add(emptyCell(CellState.UNUSED_CLASS_PERIOD, rd.dayId(), sm.slotId(), "Unused", cm.displayName()));
+                    }
+                }
+                rows.add(cells);
+            }
+            totalClassCapacity += cm.effectiveAvailablePeriods();
+            totalUnusedClass += unusedCount;
+            classTables.add(new ClassScheduleTable(
+                    cm.classSectionId(), cm.standardId(), cm.standardName(), cm.divisionLabel(), cm.displayName(),
+                    cm.effectiveAvailablePeriods(), reqByClass.getOrDefault(cm.classSectionId(), 0),
+                    occCount, unusedCount, unavailCount, lockedCount, doubleCount, dailyOcc, rows
+            ));
+        }
+
+        // Build per-teacher schedules
+        List<TeacherScheduleTable> teacherTables = new ArrayList<>();
+        int activeTeachers = 0;
+        int totalFreeTeacher = 0;
+        int totalUnavailTeacher = 0;
+        boolean principalTeachingEnabled = false;
+        int principalWeekly = 0;
+        int principalMaxWeekly = 0;
+
+        for (TeacherMetadata tm : meta.teachers()) {
+            Set<UUID> blocked = new HashSet<>(tm.hardBlockedSlotIds());
+            blocked.addAll(tm.adminFreeSlotIds());
+            Map<Integer, Integer> dailyOcc = new LinkedHashMap<>();
+            Map<Integer, Integer> dailyFree = new LinkedHashMap<>();
+            Map<Integer, Integer> dailyUnavail = new LinkedHashMap<>();
+            for (ReportDay d : workingDays) {
+                dailyOcc.put(d.dayOfWeek(), 0);
+                dailyFree.put(d.dayOfWeek(), 0);
+                dailyUnavail.put(d.dayOfWeek(), 0);
+            }
+            int occCount = 0;
+            int freeCount = 0;
+            int unavailCount = 0;
+            int availCount = 0;
+            int lockedCount = 0;
+            int doubleCount = 0;
+
+            List<List<ReportCell>> rows = new ArrayList<>();
+            for (ReportRow rr : unifiedRows) {
+                List<ReportCell> cells = new ArrayList<>();
+                for (ReportDay rd : workingDays) {
+                    if (rr.separator()) {
+                        cells.add(new ReportCell(CellState.BREAK, rd.dayId(), null, rr.label(), rr.timeRange(),
+                                rr.label(), rr.timeRange(), null, tm.teacherCode(), null, null, false, false, 0, false, null));
+                        continue;
+                    }
+                    SlotMetadata sm = slotByDaySeq.get(rd.dayId() + ":" + rr.teachingSequenceNo());
+                    if (sm == null) {
+                        cells.add(emptyCell(CellState.NON_EXISTENT, rd.dayId(), null, "—", null));
+                        continue;
+                    }
+                    SlotOccupancy occ = teacherOcc.get(tm.teacherId() + ":" + sm.slotId());
+                    if (occ != null) {
+                        ScheduledLesson l = occ.lesson();
+                        SubjectMetadata sub = subjectById.get(l.subjectId());
+                        ClassMetadata cls = classById.get(l.classSectionId());
+                        String subName = sub != null ? sub.name() : "Subject";
+                        String subCode = sub != null ? sub.code() : "SUB";
+                        String clsName = cls != null ? cls.displayName() : "Class";
+                        String color = ReportSanitizers.safeHexColor(sub != null ? sub.colorHex() : null, "#2563EB");
+                        occCount++;
+                        availCount++;
+                        dailyOcc.merge(rd.dayOfWeek(), 1, Integer::sum);
+                        if (l.locked()) lockedCount++;
+                        if (l.durationPeriods() == 2 && !occ.secondPart()) doubleCount++;
+                        String note = buildLessonNote(l.locked(), l.durationPeriods(), occ.secondPart());
+                        cells.add(new ReportCell(CellState.OCCUPIED, rd.dayId(), sm.slotId(),
+                                clsName, subName,
+                                clsName, subCode,
+                                subCode, tm.teacherCode(), clsName, color,
+                                l.locked(), l.durationPeriods() == 2, l.durationPeriods(), occ.secondPart(), note));
+                    } else if (blocked.contains(sm.slotId())) {
+                        unavailCount++;
+                        dailyUnavail.merge(rd.dayOfWeek(), 1, Integer::sum);
+                        cells.add(emptyCell(CellState.UNAVAILABLE, rd.dayId(), sm.slotId(), "Unavailable", null));
+                    } else {
+                        availCount++;
+                        freeCount++;
+                        dailyFree.merge(rd.dayOfWeek(), 1, Integer::sum);
+                        cells.add(emptyCell(CellState.FREE, rd.dayId(), sm.slotId(), "Free", null));
+                    }
+                }
+                rows.add(cells);
+            }
+            if (occCount > 0) activeTeachers++;
+            totalFreeTeacher += freeCount;
+            totalUnavailTeacher += unavailCount;
+            if (tm.principalProfile()) {
+                principalTeachingEnabled = tm.maxWeeklyPeriods() > 0 || occCount > 0;
+                principalWeekly = occCount;
+                principalMaxWeekly = tm.maxWeeklyPeriods();
+            }
+            teacherTables.add(new TeacherScheduleTable(
+                    tm.teacherId(), tm.teacherCode(), tm.displayName(), tm.principalProfile(),
+                    tm.maxDailyPeriods(), tm.maxWeeklyPeriods(), availCount,
+                    occCount, freeCount, unavailCount, lockedCount, doubleCount,
+                    dailyOcc, dailyFree, dailyUnavail, rows
+            ));
+        }
+
+        // Subject allocation summary
+        List<SubjectAllocationRow> subjectRows = meta.subjects().stream()
+                .map(s -> new SubjectAllocationRow(
+                        s.subjectId(), s.code(), s.name(), s.category(),
+                        ReportSanitizers.safeHexColor(s.colorHex(), "#2563EB"),
+                        classesBySubject.getOrDefault(s.subjectId(), Set.of()).size(),
+                        teachersBySubject.getOrDefault(s.subjectId(), Set.of()).size(),
+                        reqBySubject.getOrDefault(s.subjectId(), 0),
+                        occBySubject.getOrDefault(s.subjectId(), 0),
+                        lockedBySubject.getOrDefault(s.subjectId(), 0),
+                        doubleBySubject.getOrDefault(s.subjectId(), 0)
+                ))
+                .sorted(Comparator.comparingInt(SubjectAllocationRow::scheduledPeriods).reversed()
+                        .thenComparing(SubjectAllocationRow::code))
+                .toList();
+
+        List<QualityPenaltyRow> qRows = source.qualityBreakdown() == null ? List.of()
+                : source.qualityBreakdown().stream()
+                        .map(TimetableReportBuilder::toQualityRow)
+                        .toList();
+
+        List<SubjectLegendItem> subLegend = meta.subjects().stream()
+                .sorted(Comparator.comparing(SubjectMetadata::code))
+                .map(s -> new SubjectLegendItem(s.code(), s.name(), s.category(),
+                        ReportSanitizers.safeHexColor(s.colorHex(), "#2563EB")))
+                .toList();
+
+        List<TeacherLegendItem> tchLegend = teacherTables.stream()
+                .map(t -> new TeacherLegendItem(t.teacherCode(), t.displayName(), t.principalProfile(),
+                        t.occupiedPeriods(), t.maxWeeklyPeriods()))
+                .toList();
+
+        ReportSummaryStats stats = new ReportSummaryStats(
+                classTables.size(),
+                teacherTables.size(),
+                activeTeachers,
+                meta.subjects().size(),
+                meta.assignments().size(),
+                totalClassCapacity,
+                totalRequired,
+                totalOccupied,
+                totalUnusedClass,
+                totalFreeTeacher,
+                totalUnavailTeacher,
+                totalLockedPeriods,
+                totalDoubleBlocks,
+                totalDoubleBlocks * 2,
+                principalTeachingEnabled,
+                principalWeekly,
+                principalMaxWeekly,
+                hardCollisions
+        );
+
+        return new TimetableReportModel(
+                header, stats, workingDays, unifiedRows,
+                classTables, teacherTables, subjectRows, qRows, subLegend, tchLegend
+        );
+    }
+
+    private static List<ReportRow> buildUnifiedRows(List<DayMetadata> workingDays, int maxTeachingSeq) {
+        List<ReportRow> rows = new ArrayList<>();
+        // Pre-teaching separators (e.g., Assembly)
+        DayMetadata sampleDay = workingDays.stream()
+                .max(Comparator.comparingInt(d -> d.slots().size()))
+                .orElse(null);
+
+        if (sampleDay != null) {
+            boolean seenTeaching = false;
+            for (SlotMetadata s : sampleDay.slots()) {
+                if ("TEACHING".equals(s.slotType())) {
+                    seenTeaching = true;
+                    break;
+                }
+                rows.add(new ReportRow("sep-pre-" + s.sequenceNo(), true, s.sequenceNo(), null,
+                        s.label(), s.startTime() + "–" + s.endTime()));
+            }
+            if (!seenTeaching) {
+                return rows;
+            }
+        }
+
+        // Map each teaching sequence to the broadest time label and any separator immediately after it
+        for (int tSeq = 1; tSeq <= maxTeachingSeq; tSeq++) {
+            String timeRange = "";
+            String label = "P" + tSeq;
+            SlotMetadata afterBreak = null;
+            for (DayMetadata d : workingDays) {
+                List<SlotMetadata> slots = d.slots();
+                for (int i = 0; i < slots.size(); i++) {
+                    SlotMetadata s = slots.get(i);
+                    if ("TEACHING".equals(s.slotType()) && s.teachingSequenceNo() != null && s.teachingSequenceNo() == tSeq) {
+                        if (timeRange.isEmpty()) {
+                            timeRange = s.startTime() + "–" + s.endTime();
+                            if (s.label() != null && !s.label().isBlank()) label = s.label();
+                        }
+                        if (i + 1 < slots.size() && !"TEACHING".equals(slots.get(i + 1).slotType()) && afterBreak == null) {
+                            afterBreak = slots.get(i + 1);
+                        }
+                    }
+                }
+            }
+            rows.add(new ReportRow("seq-" + tSeq, false, tSeq, tSeq, label, timeRange));
+            if (afterBreak != null) {
+                rows.add(new ReportRow("sep-after-" + tSeq, true, tSeq, null,
+                        afterBreak.label(), afterBreak.startTime() + "–" + afterBreak.endTime()));
+            }
+        }
+        return rows;
+    }
+
+    private static ReportCell emptyCell(CellState state, UUID dayId, UUID slotId, String label, String classLabel) {
+        return new ReportCell(state, dayId, slotId, label, "", label, "", null, null, classLabel, null, false, false, 0, false, null);
+    }
+
+    private static String buildLessonNote(boolean locked, int duration, boolean secondPart) {
+        List<String> parts = new ArrayList<>();
+        if (locked) parts.add("Locked");
+        if (duration == 2) parts.add(secondPart ? "2P (cont.)" : "Double (2P)");
+        return parts.isEmpty() ? null : String.join(" · ", parts);
+    }
+
+    private static QualityPenaltyRow toQualityRow(SoftPenaltyItem item) {
+        String code = item.constraintId() != null ? item.constraintId().name() : "SOFT";
+        return new QualityPenaltyRow(code, code, (int) Math.min(Integer.MAX_VALUE, item.rawPenalty()),
+                item.weight(), item.weightedPenalty());
+    }
+
+    private record SlotOccupancy(ScheduledLesson lesson, boolean secondPart) {
+    }
+}

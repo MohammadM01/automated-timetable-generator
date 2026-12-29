@@ -65,7 +65,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
   {
     title: "Management",
     items: [
-      { label: "Reports", icon: FileSpreadsheet, upcoming: true },
+      { label: "Reports", to: "/app/reports", icon: FileSpreadsheet },
       { label: "Settings", icon: Settings, upcoming: true },
     ],
   },

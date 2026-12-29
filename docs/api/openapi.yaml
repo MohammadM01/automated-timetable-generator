@@ -3315,6 +3315,104 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /reports/sources:
+    get:
+      tags: ["Views, Reports & Exports"]
+      operationId: listReportSources
+      summary: List reportable timetable versions and generated alternatives for an academic year (Phase F7, implemented)
+      parameters:
+        - name: academicYearId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Reportable immutable sources (never raw internal snapshot JSON)
+          content:
+            application/json:
+              schema: { type: object }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /reports/preview:
+    post:
+      tags: ["Views, Reports & Exports"]
+      operationId: previewTimetableReport
+      summary: Build authoritative immutable report model for print preview and analytics (Phase F7, implemented)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: Structured TimetableReportModel JSON
+          content:
+            application/json:
+              schema: { type: object }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /reports/export/xlsx:
+    post:
+      tags: ["Views, Reports & Exports"]
+      operationId: exportReportXlsx
+      summary: Download styled Apache POI Excel (.xlsx) workbook with formula-injection neutralization (Phase F7, implemented)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: Streamed XLSX workbook
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/InternalError"
+  /reports/export/pdf:
+    post:
+      tags: ["Views, Reports & Exports"]
+      operationId: exportReportPdf
+      summary: Download Apache FOP 2.11 PDF with embedded NotoSans and Devanagari complex-script shaping (Phase F7, implemented)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: Streamed PDF document
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/InternalError"
+
 components:
   securitySchemes:
     sessionCookie:

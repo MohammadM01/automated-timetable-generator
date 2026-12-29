@@ -29,6 +29,9 @@
         <bouncycastle.version>1.87</bouncycastle.version>
         <archunit.version>1.5.1</archunit.version>
         <ortools.version>9.15.6755</ortools.version>
+        <poi.version>5.4.1</poi.version>
+        <fop.version>2.11</fop.version>
+        <pdfbox.version>3.0.4</pdfbox.version>
     </properties>
 
     <dependencies>
@@ -83,6 +86,36 @@
             <groupId>com.google.ortools</groupId>
             <artifactId>ortools-java</artifactId>
             <version>${ortools.version}</version>
+        </dependency>
+
+        <!-- Phase F7 Reporting: Apache POI (Apache 2.0) for XLSX, Apache FOP (Apache 2.0) for shaped Unicode/Indic PDF -->
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+            <version>${poi.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.xmlgraphics</groupId>
+            <artifactId>fop</artifactId>
+            <version>${fop.version}</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>commons-logging</groupId>
+                    <artifactId>commons-logging</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>xml-apis</groupId>
+                    <artifactId>xml-apis</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+
+        <!-- Independent PDF reader and page renderer for automated test verification (Apache 2.0, test-only) -->
+        <dependency>
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>pdfbox</artifactId>
+            <version>${pdfbox.version}</version>
+            <scope>test</scope>
         </dependency>
 
         <!-- Testing (Spring Boot 4 modular test starters + Testcontainers 2.x + ArchUnit) -->

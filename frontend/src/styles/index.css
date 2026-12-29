@@ -214,13 +214,32 @@
     size: A4 landscape;
     margin: 8mm;
   }
-  .no-print {
+  .no-print,
+  aside,
+  header,
+  nav {
     display: none !important;
+  }
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
   }
   body {
     background: #ffffff !important;
     color: #19233c !important;
     print-color-adjust: exact;
+  }
+  .ism-print-page {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    break-before: page;
+    page-break-before: always;
+    box-shadow: none !important;
+    border-color: #cbd5e1 !important;
+  }
+  .ism-print-mono * {
+    filter: grayscale(100%);
   }
   .ism-lesson-card {
     opacity: 1 !important;
