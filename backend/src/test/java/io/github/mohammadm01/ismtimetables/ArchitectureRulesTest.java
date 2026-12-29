@@ -96,4 +96,13 @@ class ArchitectureRulesTest {
                     "..schoolconfig.persistence..",
                     "..scheduler.infrastructure.ortools.."
             );
+
+    @ArchTest
+    static final ArchRule schoolImportUsesPublicFacadesNotSchoolConfigPersistence = noClasses()
+            .that().resideInAPackage("..schoolimport..")
+            .should().dependOnClassesThat().resideInAnyPackage(
+                    "..schoolconfig.persistence..",
+                    "..identity.persistence..",
+                    "..scheduler.infrastructure.ortools.."
+            );
 }

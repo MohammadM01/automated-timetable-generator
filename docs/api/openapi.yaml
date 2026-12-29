@@ -36,6 +36,8 @@ tags:
     description: Grid projections, workload/free-period views, Excel/print exports, and conditional PDF export
   - name: Audit
     description: Read-only tenant audit event trail
+  - name: Excel Import
+    description: Guided Excel onboarding templates, hardened preview validation, error workbooks, and atomic import commit
 security:
   - sessionCookie: []
 paths:
@@ -3412,6 +3414,199 @@ paths:
           $ref: "#/components/responses/NotFound"
         "503":
           $ref: "#/components/responses/InternalError"
+  /imports/templates/blank:
+    get:
+      tags: [Excel Import]
+      operationId: downloadBlankImportTemplate
+      summary: Download blank 12-sheet master XLSX onboarding template
+      responses:
+        "200":
+          description: Blank XLSX workbook with instructions, column descriptions, and dropdown validations
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /imports/templates/sample:
+    get:
+      tags: [Excel Import]
+      operationId: downloadSampleImportTemplate
+      summary: Download synthetic Canonical Fixture A sample XLSX workbook
+      responses:
+        "200":
+          description: Populated synthetic XLSX workbook (44 teachers, 22 classes, 13 subjects, 264 assignments, 1,096 periods)
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /imports:
+    get:
+      tags: [Excel Import]
+      operationId: listImportBatches
+      summary: List recent tenant-scoped import batches
+      parameters:
+        - name: academicYearId
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Recent import batch summaries
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: object }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /imports/preview:
+    post:
+      tags: [Excel Import]
+      operationId: previewExcelImport
+      summary: Upload, security-scan, map, and validate an XLSX workbook without modifying school data
+      security:
+        - sessionCookie: []
+        - csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, academicYearId]
+              properties:
+                file: { type: string, format: binary }
+                academicYearId: { type: string, format: uuid }
+                scope: { type: string, default: FULL_SCHOOL }
+                conflictMode: { type: string, enum: [CREATE_ONLY, CREATE_AND_UPDATE], default: CREATE_ONLY }
+      responses:
+        "200":
+          description: Persisted preview batch summary, validation issues, and column mapping proposals
+          content:
+            application/json:
+              schema: { type: object }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /imports/{batchId}:
+    get:
+      tags: [Excel Import]
+      operationId: getImportBatch
+      summary: Retrieve a tenant-scoped import batch preview or committed result
+      parameters:
+        - name: batchId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Import batch summary
+          content:
+            application/json:
+              schema: { type: object }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /imports/{batchId}/errors.xlsx:
+    get:
+      tags: [Excel Import]
+      operationId: downloadImportErrorsWorkbook
+      summary: Download CWE-1236-sanitized XLSX report of validation errors and warnings
+      parameters:
+        - name: batchId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Validation error workbook
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /imports/{batchId}/remap:
+    post:
+      tags: [Excel Import]
+      operationId: remapImportBatchColumns
+      summary: Update column mappings (including ignoring optional columns), reject duplicate mappings, and revalidate batch
+      security:
+        - sessionCookie: []
+        - csrfHeader: []
+      parameters:
+        - name: batchId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                conflictMode: { type: string, enum: [CREATE_ONLY, CREATE_AND_UPDATE] }
+                mappingOverrides:
+                  type: object
+                  additionalProperties:
+                    type: object
+                    additionalProperties: { type: string }
+      responses:
+        "200":
+          description: Updated preview batch summary and mapping proposals with sample values
+          content:
+            application/json:
+              schema: { type: object }
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          description: Import preview batch expired
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /imports/{batchId}/commit:
+    post:
+      tags: [Excel Import]
+      operationId: commitImportBatch
+      summary: Atomically commit a validated import preview batch through domain facades
+      security:
+        - sessionCookie: []
+        - csrfHeader: []
+      parameters:
+        - name: batchId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: Idempotency-Key
+          in: header
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                conflictMode: { type: string, enum: [CREATE_ONLY, CREATE_AND_UPDATE] }
+                expectedConfigRevision: { type: integer, format: int64 }
+      responses:
+        "200":
+          description: Atomic commit summary with created/updated/skipped counts and new config revision
+          content:
+            application/json:
+              schema: { type: object }
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          description: Import preview batch expired
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
 
 components:
   securitySchemes:

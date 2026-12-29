@@ -116,7 +116,13 @@ Evaluated options for storing scheduling rules and soft-constraint weights:
 
 ---
 
-## 7. Navigation to Phase 3 Database Specifications
+## 7. Incremental Forward-Only Schema Additions (Post-Baseline)
+
+- **`V13__excel_import_batches.sql` (`import_batches`):** Tracks tenant-scoped Excel import previews, validated JSONB payloads, column mappings, conflict mode, optimistic `base_config_revision`, idempotency key (`uq_ib_school_idem`), expiration (`expires_at`), and commit summary results. Composite tenant FK `(school_id, academic_year_id)` references `academic_years`; runtime role receives `SELECT, INSERT, UPDATE` grants only (no `DELETE`).
+
+---
+
+## 8. Navigation to Phase 3 Database Specifications
 
 - [Data Dictionary (all 33 tables & columns)](database/data-dictionary.md)
 - [Relationships & Delete Actions](database/relationships.md)

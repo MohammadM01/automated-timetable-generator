@@ -2,6 +2,11 @@ spring:
   application:
     name: ism-timetables-backend
 
+  servlet:
+    multipart:
+      max-file-size: ${IMPORT_MAX_FILE_SIZE:6MB}
+      max-request-size: ${IMPORT_MAX_REQUEST_SIZE:7MB}
+
   datasource:
     url: ${DB_URL}
     username: ${DB_APP_USER}
@@ -25,6 +30,9 @@ spring:
         default_schema: ${DB_SCHEMA:ism_app}
         jdbc:
           time_zone: UTC
+          batch_size: 50
+        order_inserts: true
+        order_updates: true
         format_sql: false
 
   flyway:
@@ -64,6 +72,7 @@ server:
     include-stacktrace: never
     include-exception: false
   servlet:
+    servlet:
     session:
       cookie:
         name: JSESSIONID

@@ -28,6 +28,7 @@ const TeacherDetailPage = lazy(() => import("./features/teachers/TeacherDetailPa
 const ClassesPage = lazy(() => import("./features/classes/ClassesPage"));
 const SubjectsPage = lazy(() => import("./features/subjects/SubjectsPage"));
 const CurriculumPage = lazy(() => import("./features/curriculum/CurriculumPage"));
+const ImportPage = lazy(() => import("./features/import/ImportPage"));
 const AssignmentsPage = lazy(() => import("./features/assignments/AssignmentsPage"));
 const RulesPage = lazy(() => import("./features/rules/RulesPage"));
 const LockedLessonsPage = lazy(() => import("./features/locked-lessons/LockedLessonsPage"));
@@ -93,6 +94,7 @@ export function App() {
                       <Route path="classes" element={<ClassesPage />} />
                       <Route path="subjects" element={<SubjectsPage />} />
                       <Route path="curriculum" element={<CurriculumPage />} />
+                      <Route path="import" element={<ImportPage />} />
                       <Route path="assignments" element={<AssignmentsPage />} />
                       <Route path="rules" element={<RulesPage />} />
                       <Route path="locked-lessons" element={<LockedLessonsPage />} />

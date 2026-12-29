@@ -19,6 +19,7 @@ import {
   Search,
   SlidersHorizontal,
   Sparkles,
+  Upload,
   Users,
   X,
 } from "lucide-react";
@@ -50,6 +51,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
       { label: "Classes", to: "/app/classes", icon: GraduationCap, keywords: "standards divisions sections" },
       { label: "Subjects", to: "/app/subjects", icon: BookOpen, keywords: "catalogue colors codes" },
       { label: "Curriculum", to: "/app/curriculum", icon: CalendarDays, keywords: "weekly periods doubles requirements" },
+      { label: "Import data", to: "/app/import", icon: Upload, keywords: "excel xlsx upload onboard template" },
     ],
   },
   {
