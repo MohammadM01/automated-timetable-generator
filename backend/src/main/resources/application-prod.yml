@@ -12,9 +12,9 @@ spring:
     hikari:
       maximum-pool-size: ${DB_POOL_MAX_SIZE:6}
       minimum-idle: ${DB_POOL_MIN_IDLE:1}
-      connection-timeout: 10000
+      connection-timeout: ${DB_CONNECTION_TIMEOUT_MS:20000}
       idle-timeout: 180000
-      max-lifetime: 900000
+      max-lifetime: 600000
   flyway:
     validate-on-migrate: true
     clean-disabled: true
@@ -23,7 +23,7 @@ spring:
     timeout: ${SESSION_IDLE_TIMEOUT:30m}
 
 server:
-  port: ${SERVER_PORT:8080}
+  port: ${PORT:${SERVER_PORT:8080}}
   shutdown: graceful
   forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
   tomcat:

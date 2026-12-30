@@ -45,6 +45,6 @@ EXPOSE 8080
 
 # Native bash /dev/tcp health probe (zero extra curl/wget package attack surface)
 HEALTHCHECK --interval=15s --timeout=5s --start-period=45s --retries=5 \
-    CMD bash -c 'exec 3<>/dev/tcp/127.0.0.1/${SERVER_PORT:-8080} && printf "GET /actuator/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3 && grep -q "\"status\":\"UP\"" <&3'
+    CMD bash -c 'P="${PORT:-${SERVER_PORT:-8080}}"; exec 3<>/dev/tcp/127.0.0.1/"$P" && printf "GET /actuator/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3 && grep -q "\"status\":\"UP\"" <&3'
 
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

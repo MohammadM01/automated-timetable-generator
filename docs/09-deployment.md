@@ -135,3 +135,58 @@ Measured locally on Linux containers (`1.0 vCPU` / `1 GiB` backend, `0.5 vCPU` /
 - Rate limits, `worker-count=1`, `max-queued-global=5`, `max-time-budget-seconds=60`, and `export-max-concurrency=2` guard constrained ₹0 hosts against anonymous abuse.
 - No internal diagnostics, Swagger UI, Flyway endpoints, stack traces, or database ports are exposed publicly.
 - External hosting limitations on ₹0 free tiers (sleep/cold starts, memory ceilings, ephemeral disks without managed Postgres backups) must be clearly documented when selecting a provider.
+
+---
+
+## 7. Full-Stack Cloud Deployment Blueprint (Phase F10.3)
+
+**Status:** `PROPOSED` (Cloud configs prepared; live Vercel demo remains untouched until the backend URL is deployed.)
+
+### 7.1 Honest Provider Assessment (₹0 / No Credit Card Constraint)
+
+Our measured backend container footprint is **~365 MiB idle RSS** and **~584 MiB post-workload RSS** (solve + XLSX + FOP PDF).
+
+| Layer | Provider | Tier / Cost | Limits & Fit | Verdict |
+| --- | --- | --- | --- | --- |
+| **Frontend** | Vercel | Hobby / **₹0** (no CC) | HTTPS, SPA rewrites, `/api/**` proxy, keeps `/demo` | **Approved** (already live) |
+| **Database** | Neon PostgreSQL | Free / **₹0** (no CC) | 1 GB storage, 100 CU-hrs/mo, scales to 0 after 5 min idle, SSL, persistent | **Approved** |
+| **Backend** | Render Free Docker | Free / **₹0** (no CC) | **512 MB RAM / 0.1 CPU**, sleeps after 15 min idle | **Tight / OOM risk** vs. 584 MiB peak; test with capped heap (`-XX:MaxRAMPercentage=45.0`) only for light demos |
+| **Backend** | Koyeb Free | Free / **CC required** | 512 MB RAM / 0.1 vCPU, $29 pre-auth hold | Rejected (requires CC) |
+| **Backend** | HF Spaces (Docker) | CPU Basic (16 GB) | Custom Docker SDK may require $9/mo PRO | Unreliable for ₹0 |
+| **Backend (Paid Alt.)** | **Fly.io** | Pay-as-you-go / **~$6.70/mo** | `shared-cpu-1x`, **1 GiB RAM**, no base fee, glibc Docker | **Cheapest reliable >=1 GiB option** |
+| **Backend (Paid Alt.)** | Render Standard | **$25/mo** | 2 GiB RAM / 1 CPU, always-on | Safe but higher cost |
+| **Backend (Paid Alt.)** | Railway Hobby | $5 base + usage (**~$25–30/mo** for 1 vCPU/1 GiB 24/7) | Free tier caps at 0.5 GB RAM | Higher cost than Fly.io |
+
+### 7.2 Neon PostgreSQL Compatibility (`V1`–`V15`)
+
+Verified across all Flyway migrations (`V1`–`V15`):
+- **Zero `CREATE EXTENSION` / `SUPERUSER` statements** — works cleanly with Neon's non-superuser owner role.
+- **Every migration runs `GRANT ... TO "${appRuntimeRole}"`**, so the runtime role **must exist before first backend startup**. Run once in the Neon SQL Editor (replace password with a strong random secret stored only in your host's secret manager):
+  ```sql
+  CREATE ROLE ism_runtime WITH LOGIN PASSWORD 'REPLACE_WITH_STRONG_RANDOM_PASSWORD'
+    NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+  ```
+- **Use the DIRECT (non-pooler) Neon host** in `DB_URL` (`?sslmode=require&channel_binding=require`) so Flyway session-level DDL advisory locks behave deterministically.
+- Hikari defaults in `application-prod.yml` (`connection-timeout: 20000`, `max-lifetime: 600000`, `maximum-pool-size: 6`, `minimum-idle: 1`) accommodate Neon's 5-minute scale-to-zero wakeup.
+
+### 7.3 Backend Deployment Settings (Docker)
+
+- **Dockerfile:** `backend/Dockerfile` (context: `backend/`), non-root UID `10001`, glibc JRE 21.
+- **Port:** Automatically binds `${PORT:${SERVER_PORT:8080}}` (Render/Fly.io/Koyeb compatible); `HEALTHCHECK` probes the same port on `/actuator/health`.
+- **Required env vars:** `SPRING_PROFILES_ACTIVE=prod`, `DB_URL`, `DB_MIGRATOR_USER`, `DB_MIGRATOR_PASSWORD`, `DB_APP_USER`, `DB_APP_PASSWORD`, `COOKIE_SECURE=true`, `FORWARD_HEADERS_STRATEGY=framework`, `TRUST_FORWARDED_HEADERS=true`. Leave `ALLOWED_FRONTEND_ORIGINS` blank when using Vercel same-origin `/api/**` rewrites.
+
+### 7.4 Vercel Same-Origin Production Cutover
+
+Do **not** replace `frontend/vercel.json` until the backend URL returns `{"status":"UP"}` on `/actuator/health`.
+
+1. Copy [`frontend/vercel.prod.example.json`](../frontend/vercel.prod.example.json) over `frontend/vercel.json`, replacing `REPLACE_WITH_BACKEND_URL` with the live backend HTTPS origin.
+2. In Vercel Project Settings, switch **Build Command** from `npm run build:demo` to `npm run build` and **Output Directory** from `dist-demo` to `dist`.
+3. Same-origin `/api/**` proxying preserves `HttpOnly`, `Secure`, `SameSite=Lax` session cookies and `XSRF-TOKEN` double-submit CSRF with zero CORS changes. `/demo` remains accessible as a separate client-side sample experience.
+
+### 7.5 Dual-Edition Architecture Note (Future Roadmap — Not Implemented)
+
+The existing modular monolith supports two future distribution models from a single codebase without architectural rewrites:
+- **Cloud SaaS Edition:** Vercel + Spring Boot Docker + managed PostgreSQL (optional future UPI subscription billing).
+- **Offline Windows Desktop Edition:** Bundled Spring Boot JAR + embedded/local PostgreSQL + local browser UI (optional future perpetual license key).
+
+Neither payments, licensing, nor desktop installers are implemented in this phase.
