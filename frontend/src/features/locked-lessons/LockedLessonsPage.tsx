@@ -206,8 +206,8 @@ export default function LockedLessonsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-[var(--ism-text)]">
-            Locked lessons
+          <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-[var(--ism-text)]">
+            Fixed periods
           </h1>
           <p className="mt-1 text-[13.5px] text-[var(--ism-text-secondary)]">
             Pin single or back-to-back double lessons to fixed periods. Clashes, break-crossing doubles, and excess locks are prevented automatically.

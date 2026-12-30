@@ -319,11 +319,11 @@ export default function RulesPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-[var(--ism-text)]">
-            Scheduling rules &amp; preferences
+          <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-[var(--ism-text)]">
+            Rules &amp; preferences
           </h1>
           <p className="mt-1 text-[13.5px] text-[var(--ism-text-secondary)]">
-            Tune soft optimization priorities (0–1000) and subject time-slot rules. Manage teacher limits and availability from <Link to="/app/teachers" className="text-[var(--ism-primary-text)] hover:underline">Teachers</Link>.
+            Tune schedule quality preferences (0–1000) and preferred subject periods. Manage teacher limits and availability from <Link to="/app/teachers" className="text-[var(--ism-primary-text)] hover:underline">Teachers</Link>.
           </p>
         </div>
         <div className="flex gap-1 rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface)] p-1">

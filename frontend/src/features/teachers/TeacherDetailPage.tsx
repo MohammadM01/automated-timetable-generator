@@ -173,7 +173,10 @@ export default function TeacherDetailPage({ principalMode = false }: { principal
       setGeneralError(null);
       queryClient.setQueryData(["school", schoolId, "teacher", effectiveTeacherId], res);
       void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "teachers"] });
+      void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "teachers-count"] });
       void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "year", selectedYearId, "coverage"] });
+      void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "config-status"] });
+      void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "substitutions-workload"] });
       notify({ tone: "success", title: "Teacher profile updated" });
     },
     onError: (err) => setGeneralError(err instanceof ApiClientError ? err : null),

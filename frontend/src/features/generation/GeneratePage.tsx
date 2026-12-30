@@ -268,7 +268,7 @@ export default function GeneratePage() {
         <div>
           <p className="text-[12.5px] font-medium text-[var(--ism-text-secondary)]">
             {profileQuery.data?.data ? `Schedule profile: ${profileQuery.data.data.name}` : "Automatic timetable builder"}
-            {status ? ` · Settings v${status.schedulingConfigRevision}` : ""}
+            {status ? "" : ""}
           </p>
           <h1 className="mt-1 text-[22px] font-semibold tracking-[-0.025em] text-[var(--ism-text)]">
             Generate timetables

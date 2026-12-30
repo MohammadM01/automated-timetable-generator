@@ -105,7 +105,7 @@ describe("Authentication forms & validation", () => {
   it("validates login fields and toggles password visibility", async () => {
     const user = userEvent.setup();
     renderWithProviders(<LoginPage />, ["/login"]);
-    await user.click(screen.getByRole("button", { name: /Sign in/i }));
+    await user.click(await screen.findByRole("button", { name: /Sign in/i }));
     await waitFor(() => {
       expect(screen.getByText(/Enter a valid email address/i)).toBeInTheDocument();
     });
@@ -118,7 +118,7 @@ describe("Authentication forms & validation", () => {
   it("validates 12-character minimum password on registration", async () => {
     const user = userEvent.setup();
     renderWithProviders(<RegisterPage />, ["/register"]);
-    await user.type(screen.getByLabelText(/School name/i), "Test School");
+    await user.type(await screen.findByLabelText(/School name/i), "Test School");
     await user.type(screen.getByLabelText(/Principal full name/i), "Principal One");
     await user.type(screen.getByLabelText(/Work email/i), "principal@test.edu");
     await user.type(screen.getByLabelText(/^Password/i), "short");

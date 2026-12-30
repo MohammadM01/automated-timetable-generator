@@ -104,7 +104,7 @@ export default function RoomsPage() {
     enabled: Boolean(schoolId),
   });
   const classesQuery = useQuery({
-    queryKey: ["school", schoolId, "classes", selectedYearId],
+    queryKey: ["school", schoolId, "year", selectedYearId, "class-sections"],
     queryFn: ({ signal }) => classesApi.listClassSections(selectedYearId!, {}, signal),
     enabled: Boolean(schoolId && selectedYearId && tab === "classes"),
   });
@@ -114,7 +114,7 @@ export default function RoomsPage() {
     enabled: Boolean(schoolId && selectedYearId && tab === "classes"),
   });
   const subjectsQuery = useQuery({
-    queryKey: ["school", schoolId, "subjects"],
+    queryKey: ["school", schoolId, "subjects-all"],
     queryFn: ({ signal }) => subjectsApi.listSubjects({ size: 200 }, signal),
     enabled: Boolean(schoolId && tab === "subjects"),
   });

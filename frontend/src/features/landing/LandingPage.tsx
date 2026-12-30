@@ -27,6 +27,7 @@ import { cn } from "../../lib/utilities/cn";
 import { TimetableGrid, type SelectedLessonDetail } from "../timetables/TimetableGrid";
 import { LessonDetailsDialog } from "../timetables/TimetableExtras";
 import { buildDemoTimetable, DEMO_QUALITY_METRICS } from "../demo/demoAdapter";
+import { useOptionalAuth } from "../auth/AuthProvider";
 
 const TRUST_POINTS = [
   "Clash checks",
@@ -120,6 +121,8 @@ const FAQS = [
 ];
 
 export default function LandingPage() {
+  const auth = useOptionalAuth();
+  const isAuthenticated = Boolean(auth?.authStatus === "authenticated" && auth.user);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [previewEntity, setPreviewEntity] = useState<0 | 1 | 2>(0);
   const [previewStage, setPreviewStage] = useState<0 | 1>(1);
@@ -170,16 +173,26 @@ export default function LandingPage() {
 
           <div className="hidden lg:flex items-center gap-2.5">
             <ThemeToggle />
-            <Link to="/login">
-              <Button variant="ghost" size="sm">
-                Sign in
-              </Button>
-            </Link>
-            <Link to="/register">
-              <Button variant="primary" size="sm">
-                Create your timetable
-              </Button>
-            </Link>
+            {isAuthenticated ? (
+              <Link to="/app/dashboard">
+                <Button variant="primary" size="sm">
+                  Open dashboard <ArrowRight className="h-3.5 w-3.5" />
+                </Button>
+              </Link>
+            ) : (
+              <>
+                <Link to="/login">
+                  <Button variant="ghost" size="sm">
+                    Sign in
+                  </Button>
+                </Link>
+                <Link to="/register">
+                  <Button variant="primary" size="sm">
+                    Create your timetable
+                  </Button>
+                </Link>
+              </>
+            )}
           </div>
 
           <div className="flex items-center gap-2 lg:hidden">
@@ -234,16 +247,26 @@ export default function LandingPage() {
                   FAQ
                 </a>
                 <div className="mt-2 grid grid-cols-1 gap-2 border-t border-[var(--ism-border)] pt-3">
-                  <Link to="/register" onClick={() => setMobileMenu(false)}>
-                    <Button variant="primary" className="w-full">
-                      Create your timetable
-                    </Button>
-                  </Link>
-                  <Link to="/login" onClick={() => setMobileMenu(false)}>
-                    <Button variant="outline" className="w-full">
-                      Sign in
-                    </Button>
-                  </Link>
+                  {isAuthenticated ? (
+                    <Link to="/app/dashboard" onClick={() => setMobileMenu(false)}>
+                      <Button variant="primary" className="w-full">
+                        Open dashboard
+                      </Button>
+                    </Link>
+                  ) : (
+                    <>
+                      <Link to="/register" onClick={() => setMobileMenu(false)}>
+                        <Button variant="primary" className="w-full">
+                          Create your timetable
+                        </Button>
+                      </Link>
+                      <Link to="/login" onClick={() => setMobileMenu(false)}>
+                        <Button variant="outline" className="w-full">
+                          Sign in
+                        </Button>
+                      </Link>
+                    </>
+                  )}
                 </div>
               </div>
             </motion.div>
@@ -259,7 +282,9 @@ export default function LandingPage() {
               <h1>One school. <span>One clear schedule.</span></h1>
               <p>Plan lessons, match teachers to classes and check for clashes. Share the finished timetable with your whole school.</p>
               <div className="mt-6 flex flex-wrap justify-center gap-3 min-[801px]:justify-start">
-                <Link className="ism-action primary" to="/register">Create your timetable <ArrowRight size={17} /></Link>
+                <Link className="ism-action primary" to={isAuthenticated ? "/app/dashboard" : "/register"}>
+                  {isAuthenticated ? "Open dashboard" : "Create your timetable"} <ArrowRight size={17} />
+                </Link>
                 <Link className="ism-action" to="/demo"><Play size={16} /> Try interactive demo</Link>
               </div>
             </div>
@@ -622,7 +647,7 @@ export default function LandingPage() {
       </section>
 
       {/* Deep Midnight-Navy Closing CTA */}
-      <section className="relative overflow-hidden bg-[#102E49] py-16 text-white lg:py-20">
+      <section className="relative overflow-hidden bg-[#172554] py-16 text-white lg:py-20">
         <div
           aria-hidden="true"
           className="ism-grid-bg-dark pointer-events-none absolute inset-0 [mask-image:radial-gradient(ellipse_70%_70%_at_50%_50%,black_20%,transparent_100%)]"

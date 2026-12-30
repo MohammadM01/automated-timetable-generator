@@ -53,7 +53,9 @@ export default function SubjectsPage() {
   function invalidate() {
     void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "subjects-all"] });
     void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "subjects-count"] });
+    void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "subjects"] });
     void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "config-status"] });
+    void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "year"] });
   }
 
   const saveMut = useMutation({

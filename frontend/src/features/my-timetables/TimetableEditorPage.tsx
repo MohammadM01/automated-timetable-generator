@@ -312,8 +312,15 @@ export default function TimetableEditorPage({ publishedMode = false }: { publish
     onSuccess: (res) => {
       setPublishOpen(false);
       setApiError(null);
+      queryClient.setQueryData(["school", schoolId, "timetable", res.data.version.id], res);
+      if (metaQuery.data) {
+        queryClient.setQueryData(["school", schoolId, "timetable-meta", res.data.version.id], metaQuery.data);
+      }
       void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "timetables"] });
       void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "timetable-published"] });
+      void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "substitutions-summary"] });
+      void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "substitutions-workload"] });
+      void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "config-status"] });
       toast.notify({ title: `Published v${res.data.version.versionNumber}`, tone: "success" });
       navigate(`/app/timetables/${res.data.version.id}`);
     },
@@ -406,7 +413,10 @@ export default function TimetableEditorPage({ publishedMode = false }: { publish
   }
 
   const workingDayNumbers = indexed.workingDays.map((d) => d.dayOfWeek);
-  const entityId = mode === "class" ? selectedClassId : selectedTeacherId;
+  const entityId =
+    mode === "class"
+      ? (selectedClassId || sortedClasses[0]?.classSectionId || "")
+      : (selectedTeacherId || sortedTeachers[0]?.teacherId || "");
 
   return (
     <div className={cn("space-y-4", fullscreen && "fixed inset-0 z-40 overflow-auto bg-[var(--ism-bg)] p-4 sm:p-5")}>

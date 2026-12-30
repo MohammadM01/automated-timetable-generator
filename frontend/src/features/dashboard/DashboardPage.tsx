@@ -254,6 +254,7 @@ export default function DashboardPage() {
       void coverageQuery.refetch();
       void publishedQuery.refetch();
       void jobsQuery.refetch();
+      void subSummaryQuery.refetch();
     }
     void teachersCountQuery.refetch();
     void subjectsCountQuery.refetch();
@@ -322,12 +323,12 @@ export default function DashboardPage() {
       {/* KPI Strip (real backend counts only) */}
       <section aria-label="School metrics" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         {[
-          { label: "Active teachers", value: teachersCountQuery.data, icon: Users, to: "/app/teachers", loading: teachersCountQuery.isLoading },
-          { label: "Active classes", value: selectedYear ? classesCountQuery.data : 0, icon: GraduationCap, to: "/app/classes", loading: Boolean(selectedYear && classesCountQuery.isLoading) },
+          { label: "Teachers", value: teachersCountQuery.data, icon: Users, to: "/app/teachers", loading: teachersCountQuery.isLoading },
+          { label: "Classes", value: selectedYear ? classesCountQuery.data : 0, icon: GraduationCap, to: "/app/classes", loading: Boolean(selectedYear && classesCountQuery.isLoading) },
           { label: "Subjects", value: subjectsCountQuery.data, icon: BookOpen, to: "/app/subjects", loading: subjectsCountQuery.isLoading },
-          { label: "Required periods", value: selectedYear ? coverage?.totalRequiredPeriods : 0, icon: CalendarClock, to: "/app/curriculum", loading: Boolean(selectedYear && coverageQuery.isLoading) },
-          { label: "Assigned periods", value: selectedYear ? coverage?.totalValidAssignedPeriods : 0, icon: CheckCircle2, to: "/app/assignments", loading: Boolean(selectedYear && coverageQuery.isLoading) },
+          { label: "Weekly periods", value: selectedYear ? coverage?.totalRequiredPeriods : 0, icon: CalendarClock, to: "/app/curriculum", loading: Boolean(selectedYear && coverageQuery.isLoading) },
           { label: "Unassigned", value: selectedYear ? coverage?.totalUnassignedPeriods : 0, icon: AlertTriangle, to: "/app/assignments", loading: Boolean(selectedYear && coverageQuery.isLoading), warn: Boolean(coverage && coverage.totalUnassignedPeriods > 0) },
+          { label: "Today's absences", value: selectedYear ? subSummaryQuery.data?.teachersAbsentToday ?? 0 : 0, icon: Users, to: "/app/substitutions", loading: Boolean(selectedYear && subSummaryQuery.isLoading), warn: Boolean(subSummaryQuery.data && subSummaryQuery.data.uncoveredPeriods > 0) },
         ].map((m, idx) => {
           const Icon = m.icon;
           return (
@@ -556,7 +557,7 @@ export default function DashboardPage() {
                         {j.returnedAlternatives}/{j.requestedAlternatives} options
                       </span>
                       <span className="block text-[11px] text-[var(--ism-text-muted)] tabular-nums">
-                        {j.totalDurationMs != null ? formatDurationMs(j.totalDurationMs) : "In progress"} · v{j.snapshotConfigRevision}
+                        {j.totalDurationMs != null ? formatDurationMs(j.totalDurationMs) : "In progress"}
                       </span>
                     </Link>
                     <Badge tone={statusTone(j.status)}>{j.status}</Badge>

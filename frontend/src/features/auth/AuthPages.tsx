@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -114,7 +114,7 @@ function AuthLayout({
 }
 
 export function LoginPage() {
-  const { login, sessionExpiredNotice, clearSessionExpiredNotice } = useAuth();
+  const { user, authStatus, login, sessionExpiredNotice, clearSessionExpiredNotice } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [serverError, setServerError] = useState<{
@@ -123,6 +123,7 @@ export function LoginPage() {
   } | null>(null);
 
   const from = (location.state as { from?: string } | null)?.from || "/app/dashboard";
+  const safeTarget = from.startsWith("/app") ? from : "/app/dashboard";
 
   const {
     register,
@@ -134,12 +135,25 @@ export function LoginPage() {
     defaultValues: { email: "", password: "" },
   });
 
+  if (authStatus === "loading") {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[var(--ism-bg)] px-4">
+        <BrandLogo />
+        <p className="text-[14px] text-[var(--ism-text-secondary)]">Checking your session…</p>
+      </div>
+    );
+  }
+
+  if (authStatus === "authenticated" && user) {
+    return <Navigate to={safeTarget} replace />;
+  }
+
   async function onSubmit(values: LoginValues) {
     setServerError(null);
     clearSessionExpiredNotice();
     try {
       await login(values);
-      navigate(from.startsWith("/app") ? from : "/app/dashboard", { replace: true });
+      navigate(safeTarget, { replace: true });
     } catch (err) {
       if (err instanceof ApiClientError) {
         err.fieldErrors.forEach((fe) => {
@@ -224,7 +238,7 @@ export function LoginPage() {
 }
 
 export function RegisterPage() {
-  const { register: registerSchool } = useAuth();
+  const { user, authStatus, register: registerSchool } = useAuth();
   const navigate = useNavigate();
   const [serverError, setServerError] = useState<{
     message: string;
@@ -255,6 +269,19 @@ export function RegisterPage() {
       password: "",
     },
   });
+
+  if (authStatus === "loading") {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[var(--ism-bg)] px-4">
+        <BrandLogo />
+        <p className="text-[14px] text-[var(--ism-text-secondary)]">Checking your session…</p>
+      </div>
+    );
+  }
+
+  if (authStatus === "authenticated" && user) {
+    return <Navigate to="/app/dashboard" replace />;
+  }
 
   async function onSubmit(values: RegisterValues) {
     setServerError(null);

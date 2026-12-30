@@ -30,6 +30,8 @@ import { CommandPalette, type CommandItem } from "../../components/shared/Comman
 import { ThemeToggle } from "../../components/shared/ThemeToggle";
 import { cn, safeInitials } from "../../lib/utilities/cn";
 import { useAuth } from "../../features/auth/AuthProvider";
+import { useToast } from "../../components/ui/Feedback";
+import { ApiClientError } from "../../lib/api/client";
 import type { AcademicYearResponse } from "../../types/api";
 
 interface NavItem {
@@ -47,31 +49,36 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
   {
     title: "School setup",
     items: [
-      { label: "School settings", to: "/app/school-settings", icon: School, keywords: "profile academic year" },
-      { label: "School calendar", to: "/app/calendar", icon: CalendarRange, keywords: "periods days recess breaks friday" },
+      { label: "School details", to: "/app/school-settings", icon: School, keywords: "profile academic year settings" },
+      { label: "Academic calendar", to: "/app/calendar", icon: CalendarRange, keywords: "periods days recess breaks friday" },
       { label: "Teachers", to: "/app/teachers", icon: Users, keywords: "faculty principal workload availability" },
       { label: "Classes", to: "/app/classes", icon: GraduationCap, keywords: "standards divisions sections" },
       { label: "Subjects", to: "/app/subjects", icon: BookOpen, keywords: "catalogue colors codes" },
-      { label: "Weekly periods", to: "/app/curriculum", icon: CalendarDays, keywords: "curriculum weekly periods doubles requirements" },
-      { label: "Rooms & facilities", to: "/app/rooms", icon: Building2, keywords: "classroom lab auditorium sports library capacity" },
-      { label: "Import from Excel", to: "/app/import", icon: Upload, keywords: "excel xlsx upload onboard template" },
+      { label: "Curriculum", to: "/app/curriculum", icon: CalendarDays, keywords: "weekly periods doubles requirements" },
+      { label: "Rooms", to: "/app/rooms", icon: Building2, keywords: "classroom lab auditorium sports library capacity" },
+      { label: "Import Excel", to: "/app/import", icon: Upload, keywords: "excel xlsx upload onboard template" },
     ],
   },
   {
-    title: "Scheduling",
+    title: "Timetable",
     items: [
       { label: "Teaching assignments", to: "/app/assignments", icon: Link2, keywords: "teacher subject class allocation" },
-      { label: "Scheduling rules", to: "/app/rules", icon: SlidersHorizontal, keywords: "weights soft constraints" },
-      { label: "Locked lessons", to: "/app/locked-lessons", icon: LockKeyhole, keywords: "pinned fixed slots" },
-      { label: "Generate timetable", to: "/app/generate", icon: Sparkles, keywords: "create build balance optimize alternatives" },
+      { label: "Rules & preferences", to: "/app/rules", icon: SlidersHorizontal, keywords: "weights preferences" },
+      { label: "Fixed periods", to: "/app/locked-lessons", icon: LockKeyhole, keywords: "pinned locked slots" },
+      { label: "Generate timetable", to: "/app/generate", icon: Sparkles, keywords: "create build balance optimize options" },
+      { label: "My timetables", to: "/app/timetables", icon: CalendarDays, keywords: "drafts versions history compare" },
+      { label: "Published timetable", to: "/app/timetables/published", icon: CalendarRange, keywords: "official active school timetable" },
     ],
   },
   {
-    title: "Daily tools",
+    title: "Daily management",
     items: [
-      { label: "My timetables", to: "/app/timetables", icon: CalendarDays, keywords: "drafts versions history compare" },
-      { label: "Published", to: "/app/timetables/published", icon: CalendarRange, keywords: "official active school timetable" },
       { label: "Substitutions", to: "/app/substitutions", icon: UserCheck, keywords: "absent teacher cover substitute leave" },
+    ],
+  },
+  {
+    title: "Reports",
+    items: [
       { label: "Reports & exports", to: "/app/reports", icon: FileSpreadsheet, keywords: "excel xlsx pdf print workload" },
     ],
   },
@@ -107,9 +114,21 @@ export interface AppShellContext {
 }
 
 const SIDEBAR_KEY = "ism-sidebar-collapsed";
+const YEAR_KEY_PREFIX = "ism-selected-year:";
+
+function readStoredYear(schoolId: string): string | null {
+  if (!schoolId) return null;
+  try {
+    return localStorage.getItem(YEAR_KEY_PREFIX + schoolId);
+  } catch {
+    return null;
+  }
+}
 
 export function AppShell() {
   const { user, logout } = useAuth();
+  const { notify } = useToast();
+  const schoolId = user?.membership.schoolId ?? "";
   const location = useLocation();
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
@@ -122,8 +141,52 @@ export function AppShell() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const accountRef = useRef<HTMLDivElement>(null);
-  const [years, setYears] = useState<AcademicYearResponse[]>([]);
-  const [selectedYearId, setSelectedYearId] = useState<string | null>(null);
+  const [years, setYearsState] = useState<AcademicYearResponse[]>([]);
+  const [selectedYearId, setSelectedYearIdState] = useState<string | null>(() => readStoredYear(schoolId));
+
+  const setSelectedYearId = React.useCallback((id: string | null) => {
+    setSelectedYearIdState(id);
+    if (!schoolId) return;
+    try {
+      if (id) localStorage.setItem(YEAR_KEY_PREFIX + schoolId, id);
+      else localStorage.removeItem(YEAR_KEY_PREFIX + schoolId);
+    } catch {
+      // ignore storage errors
+    }
+  }, [schoolId]);
+
+  const setYears = React.useCallback((nextYears: AcademicYearResponse[]) => {
+    setYearsState(nextYears);
+    if (nextYears.length === 0) return;
+    setSelectedYearIdState((prev) => {
+      const candidate = prev ?? readStoredYear(schoolId);
+      if (candidate && nextYears.some((y) => y.id === candidate)) {
+        return candidate;
+      }
+      const fallback = nextYears.find((y) => y.status === "ACTIVE") ?? nextYears[0];
+      try {
+        if (schoolId) localStorage.setItem(YEAR_KEY_PREFIX + schoolId, fallback.id);
+      } catch {
+        // ignore storage errors
+      }
+      return fallback.id;
+    });
+  }, [schoolId]);
+
+  async function handleLogout() {
+    try {
+      await logout();
+    } catch (err) {
+      notify({
+        tone: "danger",
+        title: "Could not sign out",
+        description:
+          err instanceof ApiClientError
+            ? err.message
+            : "Please check your connection and try signing out again.",
+      });
+    }
+  }
 
   // Global Ctrl+K / Cmd+K Command Palette shortcut
   useEffect(() => {
@@ -312,14 +375,14 @@ export function AppShell() {
             "flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[12.5px] font-medium text-[var(--ism-text-secondary)] hover:bg-[var(--ism-surface-muted)] hover:text-[var(--ism-text)] transition-colors",
             collapsed && !isMobile && "justify-center px-0"
           )}
-          title="Open interactive demo"
+          title="Help & interactive demo"
         >
           <CalendarDays className="h-4 w-4 shrink-0 opacity-75" />
-          {(!collapsed || isMobile) && <span className="truncate">Interactive demo</span>}
+          {(!collapsed || isMobile) && <span className="truncate">Help &amp; demo</span>}
         </Link>
         <button
           type="button"
-          onClick={() => void logout()}
+          onClick={() => void handleLogout()}
           className={cn(
             "flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-[12.5px] font-medium text-[var(--ism-text-secondary)] hover:bg-[var(--ism-danger-bg)] hover:text-[var(--ism-danger)] transition-colors cursor-pointer",
             collapsed && !isMobile && "justify-center px-0"
@@ -355,7 +418,7 @@ export function AppShell() {
               exit={{ opacity: 0 }}
               transition={{ duration: 0.16 }}
               onClick={() => setMobileOpen(false)}
-              className="absolute inset-0 bg-[#102e49]/55"
+              className="absolute inset-0 bg-[#172554]/55"
             />
             <motion.aside
               initial={{ x: "-100%" }}
@@ -434,7 +497,7 @@ export function AppShell() {
                 onClick={() => setAccountOpen((v) => !v)}
                 className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--ism-border)] bg-[var(--ism-surface)] pl-1 pr-2 text-[12px] font-medium text-[var(--ism-text)] hover:border-[var(--ism-border-strong)] transition-colors cursor-pointer"
               >
-                <span className="inline-flex h-6 w-6 items-center justify-center rounded bg-[#102e49] dark:bg-[var(--ism-primary)] text-[10.5px] font-semibold text-white select-none">
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded bg-[#172554] dark:bg-[var(--ism-primary)] text-[10.5px] font-semibold text-white select-none">
                   {safeInitials(user?.fullName)}
                 </span>
                 <span className="hidden max-w-[110px] truncate md:inline">{user?.fullName ?? "Principal"}</span>
@@ -472,7 +535,7 @@ export function AppShell() {
                       type="button"
                       onClick={() => {
                         setAccountOpen(false);
-                        void logout();
+                        void handleLogout();
                       }}
                       className="mt-1 flex w-full items-center gap-2 rounded-md border-t border-[var(--ism-border)] px-2.5 py-1.5 pt-2 text-[12.5px] font-medium text-[var(--ism-danger)] hover:bg-[var(--ism-danger-bg)] cursor-pointer"
                     >
@@ -502,7 +565,7 @@ export function AppShell() {
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         items={commandItems}
-        onLogout={() => void logout()}
+        onLogout={() => void handleLogout()}
       />
     </div>
   );

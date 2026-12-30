@@ -1,1 +1,0 @@
-import{J as c,K as n}from"./index-DZFqTpv2.js";const i={getCalendar(a,e){return n(`/api/v1/academic-years/${a}/calendar`,e)},replaceCalendar(a,e,r){return c(`/api/v1/academic-years/${a}/calendar`,e,r)}};export{i as c};
