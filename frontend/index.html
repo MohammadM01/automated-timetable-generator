@@ -12,13 +12,13 @@
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary" />
     <meta name="twitter:title" content="iSM Timetables" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/svg+xml" href="/ism-mark.svg" />
     <title>iSM Timetables — School Timetable Scheduling</title>
     <script>
       (function () {
         try {
           var t = localStorage.getItem("ism-theme");
-          if (t === "dark" || (!t && window.matchMedia("(prefers-color-scheme: dark)").matches)) {
+          if (t === "dark") {
             document.documentElement.classList.add("dark");
           }
         } catch (e) {}

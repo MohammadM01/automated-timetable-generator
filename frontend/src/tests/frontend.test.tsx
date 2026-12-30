@@ -77,7 +77,7 @@ describe("LandingPage", () => {
   it("renders hero headline, CTAs, interactive preview, and sample school stats", async () => {
     renderWithProviders(<LandingPage />);
     expect(
-      await screen.findByRole("heading", { name: /Your school's entire timetable\. Ready in minutes\./i })
+      await screen.findByRole("heading", { name: /One school\.\s*One clear schedule\./i })
     ).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: /Create your timetable/i }).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByRole("link", { name: /Try interactive demo/i }).length).toBeGreaterThanOrEqual(1);

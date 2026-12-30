@@ -16,7 +16,7 @@ test("Phase F10.2 standalone public demo works 100% offline with API requests bl
   // 1. Landing page renders cleanly
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${BASE}/`);
-  await expect(page.getByText(/Your school's entire timetable/i)).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText(/One school\.\s*One clear schedule\./i)).toBeVisible({ timeout: 10_000 });
 
   // 2. /login redirects safely to /demo (no broken auth in demo mode)
   await page.goto(`${BASE}/login`);

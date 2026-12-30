@@ -10,13 +10,11 @@ import {
   CheckCircle2,
   ChevronRight,
   Circle,
-  FileSpreadsheet,
+  Upload,
   GraduationCap,
   Lock,
   RefreshCw,
   ShieldAlert,
-  Sparkles,
-  UserPlus,
   Users,
 } from "lucide-react";
 import { Badge, Card, Skeleton } from "../../components/ui/Card";
@@ -82,6 +80,7 @@ function humanCategory(category: string): string {
 function categoryRoute(category: string): string | null {
   switch (category.toUpperCase()) {
     case "ACADEMIC_YEAR":
+    case "SCHOOL_PROFILE":
     case "SCHOOL_SETTINGS":
       return "/app/school-settings";
     case "CALENDAR":
@@ -115,6 +114,9 @@ function categoryRoute(category: string): string | null {
       return "/app/rules";
     case "LOCKED_LESSONS":
       return "/app/locked-lessons";
+    case "ROOMS":
+    case "ROOM_AVAILABILITY":
+      return "/app/rooms";
     case "SCHEDULING_ENGINE":
     case "GENERATION":
       return "/app/generate";
@@ -229,9 +231,19 @@ export default function DashboardPage() {
       ? Math.round((coverage.totalValidAssignedPeriods / coverage.totalRequiredPeriods) * 100)
       : 0;
   const visibleChecks = useMemo(() => {
-    if (!status?.readyForGeneration || showAllChecks) return items;
+    if (showAllChecks) return items;
     return items.filter((i) => i.status !== "COMPLETE");
-  }, [items, status?.readyForGeneration, showAllChecks]);
+  }, [items, showAllChecks]);
+
+  const nextCheck = items.find((item) =>
+    ["MISSING", "PARTIAL", "BLOCKED", "INVALID"].includes(item.status) &&
+    !["LOCKED_LESSONS", "SUBJECT_SLOT_PREFERENCES", "TEACHER_PREFERENCES"].includes(item.category) &&
+    categoryRoute(item.category) && categoryRoute(item.category) !== "/app/generate"
+  );
+  const ready = status?.readyForGeneration;
+  const nextRoute = ready
+    ? (published ? "/app/timetables/published" : "/app/generate")
+    : nextCheck && categoryRoute(nextCheck.category);
 
   function refetchAll() {
     void yearsQuery.refetch();
@@ -253,34 +265,40 @@ export default function DashboardPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-[var(--ism-text)]">
-            Operations overview
+            School dashboard
           </h1>
           <p className="mt-0.5 text-[12.5px] text-[var(--ism-text-secondary)]">
             {selectedYear ? `Academic year ${selectedYear.label} (${selectedYear.status})` : "No academic year created yet"}
-            {status && ` · Settings v${status.schedulingConfigRevision}`}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={refetchAll}>
             <RefreshCw className="h-3.5 w-3.5" /> Refresh
           </Button>
-          <Link to="/app/teachers/new">
-            <Button variant="outline" size="sm">
-              <UserPlus className="h-3.5 w-3.5" /> Add teacher
-            </Button>
-          </Link>
-          <Link to="/app/reports">
-            <Button variant="outline" size="sm">
-              <FileSpreadsheet className="h-3.5 w-3.5" /> Exports
-            </Button>
-          </Link>
-          <Link to="/app/generate">
-            <Button size="sm">
-              <Sparkles className="h-3.5 w-3.5" /> Generate
-            </Button>
+          <Link to="/app/import" className="ism-action">
+            <Upload size={16} /> Import from Excel
           </Link>
         </div>
       </div>
+
+      {!primaryError && !showOnboarding && status && (
+        <section className="ism-next" aria-label="Next step">
+          <div>
+            <div className="ism-kicker">{ready ? "Timetables" : "Next step"}</div>
+            <h2>{ready ? (published ? published.name : "Ready to create your timetable")
+              : nextCheck ? humanCategory(nextCheck.category) : "Review your school setup"}</h2>
+            <p>{ready ? (published ? "View the current schedule or download a copy for staff." :
+              "Generate a schedule, review the lessons and publish when you’re ready.")
+              : nextCheck?.message || "Check the remaining items below before generating a timetable."}</p>
+          </div>
+          {nextRoute && (
+            <Link className="ism-action primary" to={nextRoute}>
+              {ready ? (published ? "View published timetable" : "Generate timetable") : "Continue setup"}
+              <ArrowRight size={17} />
+            </Link>
+          )}
+        </section>
+      )}
 
       {primaryError && (
         <ErrorPanel
@@ -322,7 +340,7 @@ export default function DashboardPage() {
               <Link to={m.to} className="block">
                 <Card className={cn("p-3.5 hover:border-[var(--ism-border-strong)] transition-colors", m.warn && "border-[var(--ism-warning-border)]")}>
                   <div className="flex items-center justify-between text-[var(--ism-text-muted)]">
-                    <span className="text-[11.5px] font-medium">{m.label}</span>
+                    <span className="text-[12.5px] font-medium">{m.label}</span>
                     <Icon className="h-3.5 w-3.5" />
                   </div>
                   <div className="mt-1.5">
@@ -373,7 +391,7 @@ export default function DashboardPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-[var(--ism-text)]">
-                Setup &amp; readiness
+                School setup
               </h2>
               <p className="mt-0.5 text-[12px] text-[var(--ism-text-secondary)]">
                 {completeCount} of {items.length} checks complete · Required assignments {coveragePct}%
@@ -398,11 +416,11 @@ export default function DashboardPage() {
             </div>
           ) : (
             <div className="mt-3 space-y-2">
-              {status?.readyForGeneration && completeCount > 0 && (
+              {completeCount > 0 && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--ism-success-border)] bg-[var(--ism-success-bg)]/60 px-3 py-2 text-[12.5px]">
                   <span className="inline-flex items-center gap-1.5 font-medium text-[var(--ism-success)]">
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    {completeCount} completed setup checks hidden
+                    {completeCount} completed checks{showAllChecks ? "" : " hidden"}
                   </span>
                   <button
                     type="button"

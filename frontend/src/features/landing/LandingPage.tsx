@@ -29,10 +29,10 @@ import { LessonDetailsDialog } from "../timetables/TimetableExtras";
 import { buildDemoTimetable, DEMO_QUALITY_METRICS } from "../demo/demoAdapter";
 
 const TRUST_POINTS = [
-  "Zero teacher or class clashes",
-  "5- or 6-day flexible bell schedules",
-  "Principal teaching limits built in",
-  "Print-ready PDF & Excel packs",
+  "Clash checks",
+  "Flexible school hours",
+  "Teacher workload limits",
+  "PDF and Excel exports",
 ];
 
 const FEATURES = [
@@ -152,7 +152,7 @@ export default function LandingPage() {
 
           <nav
             aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-7 text-[14px] font-medium text-[var(--ism-text-secondary)]"
+            className="hidden lg:flex items-center gap-7 text-[14px] font-medium text-[var(--ism-text-secondary)]"
           >
             <a href="#features" className="hover:text-[var(--ism-text)] transition-colors">
               Features
@@ -168,7 +168,7 @@ export default function LandingPage() {
             </a>
           </nav>
 
-          <div className="hidden md:flex items-center gap-2.5">
+          <div className="hidden lg:flex items-center gap-2.5">
             <ThemeToggle />
             <Link to="/login">
               <Button variant="ghost" size="sm">
@@ -182,7 +182,7 @@ export default function LandingPage() {
             </Link>
           </div>
 
-          <div className="flex items-center gap-2 md:hidden">
+          <div className="flex items-center gap-2 lg:hidden">
             <ThemeToggle />
             <button
               type="button"
@@ -202,7 +202,7 @@ export default function LandingPage() {
               animate={{ opacity: 1, height: "auto" }}
               exit={{ opacity: 0, height: 0 }}
               transition={{ duration: 0.18 }}
-              className="overflow-hidden border-t border-[var(--ism-border)] bg-[var(--ism-surface)] md:hidden"
+              className="overflow-hidden border-t border-[var(--ism-border)] bg-[var(--ism-surface)] lg:hidden"
             >
               <div className="flex flex-col gap-1 px-4 py-3 text-[14.5px] font-medium">
                 <a
@@ -251,57 +251,29 @@ export default function LandingPage() {
         </AnimatePresence>
       </header>
 
-      {/* Architectural Hero Section */}
-      <section className="relative overflow-hidden border-b border-[var(--ism-border)]">
-        {/* Crisp architectural background grid masked softly at edges */}
-        <div
-          aria-hidden="true"
-          className="ism-grid-bg pointer-events-none absolute inset-0 opacity-65 [mask-image:radial-gradient(ellipse_75%_60%_at_50%_20%,black_25%,transparent_100%)]"
-        />
-
-        <div className="relative mx-auto max-w-[1280px] px-4 pb-14 pt-12 sm:px-6 sm:pt-16 lg:pb-20 lg:pt-20">
-          <div className="mx-auto max-w-[820px] text-center">
-            <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-[var(--ism-border-strong)]/70 bg-[var(--ism-surface)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--ism-text-secondary)] shadow-[var(--ism-shadow-xs)]">
-              <span className="h-2 w-2 rounded-full bg-[var(--ism-accent-mint)]" aria-hidden="true" />
-              Designed for school principals &amp; academic coordinators
+      <section className="border-b border-[var(--ism-border)]">
+        <div className="mx-auto max-w-[1280px] px-4 pb-14 sm:px-6">
+          <div className="ism-hero">
+            <div>
+              <div className="ism-kicker">School timetable planner</div>
+              <h1>One school. <span>One clear schedule.</span></h1>
+              <p>Plan lessons, match teachers to classes and check for clashes. Share the finished timetable with your whole school.</p>
+              <div className="mt-6 flex flex-wrap justify-center gap-3 min-[801px]:justify-start">
+                <Link className="ism-action primary" to="/register">Create your timetable <ArrowRight size={17} /></Link>
+                <Link className="ism-action" to="/demo"><Play size={16} /> Try interactive demo</Link>
+              </div>
             </div>
-
-            <h1 className="text-[36px] sm:text-[52px] lg:text-[62px] font-semibold leading-[1.06] tracking-[-0.038em] text-[var(--ism-text)]">
-              Your school&apos;s entire timetable.{" "}
-              <span className="text-[var(--ism-primary)]">Ready in minutes.</span>
-            </h1>
-
-            <p className="mx-auto mt-5 max-w-[640px] text-[16px] sm:text-[18px] leading-[1.6] text-[var(--ism-text-secondary)]">
-              Plan teachers, classes, subjects, breaks, and daily limits in one calm workspace —
-              then generate conflict-free, balanced schedules everyone can trust.
-            </p>
-
-            <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
-              <Link to="/register" className="w-full sm:w-auto">
-                <Button variant="primary" size="lg" className="w-full sm:w-auto px-6">
-                  Create your timetable <ArrowRight className="h-4 w-4" />
-                </Button>
-              </Link>
-              <Link to="/demo" className="w-full sm:w-auto">
-                <Button variant="outline" size="lg" className="w-full sm:w-auto px-6">
-                  <Play className="h-4 w-4" /> Try interactive demo
-                </Button>
-              </Link>
-            </div>
-
-            {/* Clean capability bar */}
-            <div className="mt-7 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[13px] text-[var(--ism-text-secondary)]">
-              {TRUST_POINTS.map((point) => (
-                <span key={point} className="inline-flex items-center gap-1.5">
-                  <Check className="h-3.5 w-3.5 text-[var(--ism-accent-mint)]" aria-hidden="true" />
-                  {point}
-                </span>
-              ))}
-            </div>
+            <img src="/campus.svg" width="570" height="354" alt="" />
           </div>
-
+          <div className="mb-5 flex flex-wrap items-center justify-center gap-x-7 gap-y-2 text-sm text-[var(--ism-text-secondary)]">
+            {TRUST_POINTS.map((point) => (
+              <span key={point} className="inline-flex items-center gap-1.5">
+                <Check size={16} className="text-[var(--ism-primary-text)]" />{point}
+              </span>
+            ))}
+          </div>
           {/* Interactive Product Storytelling Frame */}
-          <div className="mt-12 overflow-hidden rounded-2xl border border-[var(--ism-border-strong)]/80 bg-[var(--ism-surface)] shadow-[var(--ism-shadow-lg)]">
+          <div className="overflow-hidden rounded-2xl border border-[var(--ism-border-strong)]/80 bg-[var(--ism-surface)] shadow-[var(--ism-shadow-lg)]">
             {/* App Frame Header */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/60 px-4 py-3">
               <div className="flex flex-wrap items-center gap-3">
@@ -387,9 +359,9 @@ export default function LandingPage() {
               {previewTab === "schedule" ? (
                 <motion.div
                   key={`sched-${previewEntity}-${previewStage}`}
-                  initial={{ opacity: 0.7 }}
+                  initial={false}
                   animate={{ opacity: 1 }}
-                  exit={{ opacity: 0.7 }}
+                  exit={{ opacity: 0.9 }}
                   transition={{ duration: 0.14 }}
                   className="p-3 sm:p-5"
                 >
@@ -401,9 +373,9 @@ export default function LandingPage() {
               ) : (
                 <motion.div
                   key="balance"
-                  initial={{ opacity: 0, y: 6 }}
+                  initial={false}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0 }}
+                  exit={{ opacity: 0.9 }}
                   transition={{ duration: 0.18 }}
                   className="grid gap-6 p-5 sm:p-8 lg:grid-cols-[0.85fr_1.15fr] lg:items-center"
                 >
@@ -482,15 +454,12 @@ export default function LandingPage() {
           </div>
 
           <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {FEATURES.map((f, idx) => {
+            {FEATURES.map((f) => {
               const Icon = f.icon;
               return (
                 <motion.div
                   key={f.title}
-                  initial={{ opacity: 0, y: 12 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, amount: 0.15 }}
-                  transition={{ duration: 0.28, delay: (idx % 4) * 0.04 }}
+                  initial={false}
                   className="group rounded-xl border border-[var(--ism-border)] bg-[var(--ism-bg)]/55 p-5 transition-all duration-150 hover:-translate-y-0.5 hover:border-[var(--ism-border-strong)] hover:shadow-[var(--ism-shadow-sm)]"
                 >
                   <div className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--ism-primary)]/15 bg-[var(--ism-primary-soft)] text-[var(--ism-primary-text)] transition-transform duration-150 group-hover:scale-105">
@@ -653,7 +622,7 @@ export default function LandingPage() {
       </section>
 
       {/* Deep Midnight-Navy Closing CTA */}
-      <section className="relative overflow-hidden bg-[#0B1220] py-16 text-white lg:py-20">
+      <section className="relative overflow-hidden bg-[#102E49] py-16 text-white lg:py-20">
         <div
           aria-hidden="true"
           className="ism-grid-bg-dark pointer-events-none absolute inset-0 [mask-image:radial-gradient(ellipse_70%_70%_at_50%_50%,black_20%,transparent_100%)]"

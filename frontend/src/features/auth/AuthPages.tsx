@@ -7,11 +7,6 @@ import { motion } from "motion/react";
 import {
   AlertCircle,
   ArrowLeft,
-  CalendarClock,
-  CheckCircle2,
-  LockKeyhole,
-  ShieldCheck,
-  Sparkles,
 } from "lucide-react";
 import { BrandLogo } from "../../components/shared/BrandLogo";
 import { ThemeToggle } from "../../components/shared/ThemeToggle";
@@ -19,7 +14,6 @@ import { Button } from "../../components/ui/Button";
 import { Field, Input, PasswordInput } from "../../components/ui/Input";
 import { ApiClientError } from "../../lib/api/client";
 import { useAuth } from "./AuthProvider";
-import { buildDemoTimetable } from "../demo/demoAdapter";
 
 const loginSchema = z.object({
   email: z.string().trim().email("Enter a valid email address.").max(254),
@@ -64,142 +58,20 @@ function AuthLayout({
   children: React.ReactNode;
   footer: React.ReactNode;
 }) {
-  const miniPreview = useMemo(() => buildDemoTimetable(0, 1), []);
-  const sampleDays = miniPreview.days.slice(0, 5);
-  const sampleRows = miniPreview.rows.filter((r) => r.kind === "period").slice(0, 4);
-
   return (
-    <div className="grid min-h-screen bg-[var(--ism-bg)] lg:grid-cols-[1.08fr_0.92fr]">
-      {/* Distinctive Deep Midnight-Navy Product Showcase Panel */}
-      <div className="relative hidden flex-col justify-between overflow-hidden bg-[#0B1220] p-10 text-white lg:flex">
-        <div
-          aria-hidden="true"
-          className="ism-grid-bg-dark pointer-events-none absolute inset-0 [mask-image:radial-gradient(ellipse_90%_80%_at_30%_30%,black_30%,transparent_100%)]"
-        />
-
-        <div className="relative z-10 flex items-center justify-between">
-          <Link to="/">
-            <BrandLogo inverted />
-          </Link>
-          <span className="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[12px] font-medium text-slate-300">
-            School Workspace
-          </span>
+    <div className="grid min-h-screen bg-[var(--ism-bg)] lg:grid-cols-2">
+      <div className="hidden flex-col justify-between bg-[var(--ism-surface-muted)] p-10 lg:flex">
+        <Link className="self-start" to="/"><BrandLogo /></Link>
+        <div className="mx-auto max-w-[520px] py-10">
+          <img src="/campus.svg" width="570" height="354" alt="" />
+          <h2 className="mt-6 text-center text-3xl font-semibold tracking-tight">Your school week, in one place.</h2>
+          <p className="mx-auto mt-3 max-w-sm text-center text-[var(--ism-text-secondary)]">Plan classes, check teacher availability and share timetables with your team.</p>
         </div>
-
-        <div className="relative z-10 mx-auto w-full max-w-[500px] space-y-7">
-          <div>
-            <h2 className="text-[32px] font-semibold tracking-[-0.035em] text-white leading-[1.15]">
-              Calm, conflict-free scheduling for every term.
-            </h2>
-            <p className="mt-3 text-[15px] leading-relaxed text-slate-300">
-              Bring your bell schedule, teachers, classes, and weekly subject hours together in one
-              private workspace built for principals.
-            </p>
-          </div>
-
-          {/* Elevated Schedule Visualization Card */}
-          <div className="rounded-2xl border border-white/12 bg-[#111927]/95 p-4 shadow-[0_24px_60px_rgba(0,0,0,0.45)] backdrop-blur-sm">
-            <div className="mb-3 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="text-[12.5px] font-semibold text-white">Class V G1</span>
-                <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10.5px] font-medium text-slate-300">
-                  Mon–Fri
-                </span>
-              </div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
-                <CheckCircle2 className="h-3 w-3" /> 0 conflicts
-              </span>
-            </div>
-
-            <div className="grid grid-cols-5 gap-2">
-              {sampleDays.map((d) => (
-                <div key={d.dayId} className="space-y-1.5">
-                  <div className="pb-0.5 text-center text-[10.5px] font-semibold uppercase tracking-wide text-slate-400">
-                    {d.shortLabel}
-                  </div>
-                  {sampleRows.map((r) => {
-                    const cell = miniPreview.cells[`${d.dayId}:${r.rowId}`];
-                    if (!cell || cell.kind !== "lesson") {
-                      return (
-                        <div
-                          key={r.rowId}
-                          className="h-10 rounded-md border border-dashed border-white/10 bg-white/[0.03]"
-                        />
-                      );
-                    }
-                    return (
-                      <div
-                        key={r.rowId}
-                        style={{
-                          background: `color-mix(in srgb, ${cell.color} 22%, #111927)`,
-                          borderColor: `color-mix(in srgb, ${cell.color} 45%, #1e293b)`,
-                        }}
-                        className="relative flex h-10 flex-col justify-center rounded-md border px-2 py-1"
-                      >
-                        <span
-                          className="absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-full"
-                          style={{ backgroundColor: cell.color }}
-                          aria-hidden="true"
-                        />
-                        <span className="pl-1.5 text-[10.5px] font-semibold leading-tight text-slate-100 truncate">
-                          {cell.subjectCode}
-                        </span>
-                        <span className="pl-1.5 text-[9.5px] leading-tight text-slate-300/80 truncate">
-                          {cell.locked ? "Locked" : cell.secondaryLabel.replace("Teacher ", "")}
-                        </span>
-                        {cell.locked && (
-                          <LockKeyhole className="absolute right-1.5 top-1.5 h-2.5 w-2.5 text-slate-300/80" />
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
-
-            {/* Compact Workload Indicator Strip */}
-            <div className="mt-4 flex items-center justify-between gap-4 border-t border-white/10 pt-3">
-              <div className="flex-1">
-                <div className="mb-1 flex items-center justify-between text-[11px] text-slate-300">
-                  <span>Weekly balance</span>
-                  <span className="font-semibold text-emerald-300 tabular-nums">1,096 / 1,096</span>
-                </div>
-                <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
-                  <div className="h-full w-full rounded-full bg-gradient-to-r from-indigo-400 to-emerald-400" />
-                </div>
-              </div>
-              <div className="text-right">
-                <p className="text-[11px] text-slate-400">Staff</p>
-                <p className="text-[13px] font-semibold text-white tabular-nums">44 ready</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Three Crisp Principal Benefits */}
-          <div className="grid grid-cols-3 gap-3 text-[12px] text-slate-300">
-            <div className="flex items-start gap-2 rounded-lg border border-white/8 bg-white/[0.03] p-2.5">
-              <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-indigo-300" />
-              <span>Automatic clash checks</span>
-            </div>
-            <div className="flex items-start gap-2 rounded-lg border border-white/8 bg-white/[0.03] p-2.5">
-              <CalendarClock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-300" />
-              <span>Custom bell timings</span>
-            </div>
-            <div className="flex items-start gap-2 rounded-lg border border-white/8 bg-white/[0.03] p-2.5">
-              <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-300" />
-              <span>Private school space</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="relative z-10 flex items-center gap-2 text-[12.5px] text-slate-400">
-          <ShieldCheck className="h-4 w-4 text-emerald-400" />
-          Your school&apos;s schedules and teacher records remain private to your team.
-        </div>
+        <div />
       </div>
 
       {/* Focused Form Panel */}
-      <div className="flex flex-col px-4 py-6 sm:px-8 lg:justify-center lg:px-14">
+      <div className="flex flex-col px-4 py-6 sm:px-8 lg:justify-center lg:px-14 lg:py-20">
         <div className="mb-8 flex items-center justify-between lg:hidden">
           <Link to="/">
             <BrandLogo />

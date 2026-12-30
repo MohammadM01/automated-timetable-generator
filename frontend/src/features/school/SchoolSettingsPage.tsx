@@ -232,7 +232,7 @@ export default function SchoolSettingsPage() {
           <div>
             <h2 className="text-[17px] font-semibold tracking-[-0.02em]">School profile</h2>
             <p className="text-[13px] text-[var(--ism-text-secondary)]">
-              Visible in your workspace header and future timetable headers. School logo upload is deferred.
+              Visible in your workspace header and exported timetable headers.
             </p>
           </div>
           {profileEtag && <Badge tone="neutral">{profileEtag.replace(/"/g, "")}</Badge>}

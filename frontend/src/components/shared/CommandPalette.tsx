@@ -96,7 +96,7 @@ export function CommandPalette({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.14 }}
             onClick={onClose}
-            className="fixed inset-0 bg-[#0b1220]/55 backdrop-blur-[1px]"
+            className="fixed inset-0 bg-[#102e49]/55 backdrop-blur-[1px]"
           />
           <motion.div
             initial={{ opacity: 0, y: -8, scale: 0.985 }}

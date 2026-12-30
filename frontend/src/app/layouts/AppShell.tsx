@@ -48,32 +48,56 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
     title: "School setup",
     items: [
       { label: "School settings", to: "/app/school-settings", icon: School, keywords: "profile academic year" },
-      { label: "Calendar", to: "/app/calendar", icon: CalendarRange, keywords: "periods days recess breaks friday" },
+      { label: "School calendar", to: "/app/calendar", icon: CalendarRange, keywords: "periods days recess breaks friday" },
       { label: "Teachers", to: "/app/teachers", icon: Users, keywords: "faculty principal workload availability" },
       { label: "Classes", to: "/app/classes", icon: GraduationCap, keywords: "standards divisions sections" },
       { label: "Subjects", to: "/app/subjects", icon: BookOpen, keywords: "catalogue colors codes" },
-      { label: "Curriculum", to: "/app/curriculum", icon: CalendarDays, keywords: "weekly periods doubles requirements" },
+      { label: "Weekly periods", to: "/app/curriculum", icon: CalendarDays, keywords: "curriculum weekly periods doubles requirements" },
       { label: "Rooms & facilities", to: "/app/rooms", icon: Building2, keywords: "classroom lab auditorium sports library capacity" },
-      { label: "Import data", to: "/app/import", icon: Upload, keywords: "excel xlsx upload onboard template" },
+      { label: "Import from Excel", to: "/app/import", icon: Upload, keywords: "excel xlsx upload onboard template" },
     ],
   },
   {
     title: "Scheduling",
     items: [
-      { label: "Assignments", to: "/app/assignments", icon: Link2, keywords: "teacher subject class allocation" },
-      { label: "Rules & prefs", to: "/app/rules", icon: SlidersHorizontal, keywords: "weights soft constraints" },
+      { label: "Teaching assignments", to: "/app/assignments", icon: Link2, keywords: "teacher subject class allocation" },
+      { label: "Scheduling rules", to: "/app/rules", icon: SlidersHorizontal, keywords: "weights soft constraints" },
       { label: "Locked lessons", to: "/app/locked-lessons", icon: LockKeyhole, keywords: "pinned fixed slots" },
-      { label: "Generate", to: "/app/generate", icon: Sparkles, keywords: "create build balance optimize alternatives" },
-      { label: "My timetables", to: "/app/timetables", icon: CalendarDays, keywords: "drafts versions history compare" },
-      { label: "Published", to: "/app/timetables/published", icon: CalendarRange, keywords: "official active school timetable" },
-      { label: "Substitutions", to: "/app/substitutions", icon: UserCheck, keywords: "absent teacher cover substitute leave" },
+      { label: "Generate timetable", to: "/app/generate", icon: Sparkles, keywords: "create build balance optimize alternatives" },
     ],
   },
   {
-    title: "Reporting",
-    items: [{ label: "Reports & exports", to: "/app/reports", icon: FileSpreadsheet, keywords: "excel xlsx pdf print workload" }],
+    title: "Daily tools",
+    items: [
+      { label: "My timetables", to: "/app/timetables", icon: CalendarDays, keywords: "drafts versions history compare" },
+      { label: "Published", to: "/app/timetables/published", icon: CalendarRange, keywords: "official active school timetable" },
+      { label: "Substitutions", to: "/app/substitutions", icon: UserCheck, keywords: "absent teacher cover substitute leave" },
+      { label: "Reports & exports", to: "/app/reports", icon: FileSpreadsheet, keywords: "excel xlsx pdf print workload" },
+    ],
   },
 ];
+
+const setupOrder = [
+  "/app/school-settings", "/app/calendar", "/app/teachers", "/app/classes",
+  "/app/subjects", "/app/curriculum", "/app/assignments", "/app/generate",
+].map((route) => NAV_GROUPS.flatMap((group) => group.items).find((item) => item.to === route)!);
+
+function SetupNavigation({ path }: { path: string }) {
+  const step = setupOrder.findIndex((item) => item.to === path);
+  if (step < 0 || step === setupOrder.length - 1) return null;
+  const next = setupOrder[step + 1];
+  const previous = setupOrder[step - 1];
+  return (
+    <nav aria-label="School setup steps" className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--ism-border)] pt-5 text-sm">
+      <Link to={previous?.to ?? "/app/dashboard"} className="inline-flex items-center gap-1 py-3 text-[var(--ism-text-secondary)] hover:underline">
+        <ChevronLeft size={16} /> {previous?.label ?? "Dashboard"}
+      </Link>
+      <Link to={next.to} className="ism-action">
+        Next · {next.label} <ChevronRight size={16} />
+      </Link>
+    </nav>
+  );
+}
 
 export interface AppShellContext {
   selectedYearId: string | null;
@@ -168,6 +192,7 @@ export function AppShell() {
     return { group: "Workspace", label: "Overview" };
   }, [location.pathname]);
 
+  const [folds, setFolds] = useState<Record<string, boolean>>({});
   const sidebarContent = (isMobile = false) => (
     <div className="flex h-full flex-col bg-[var(--ism-sidebar)]">
       <div className={cn("flex h-14 items-center border-b border-[var(--ism-border)] px-3.5", collapsed && !isMobile ? "justify-center px-2" : "justify-between")}>
@@ -211,7 +236,7 @@ export function AppShell() {
           >
             <span className="inline-flex items-center gap-2">
               <Search className="h-3.5 w-3.5" />
-              Jump to…
+              Find a page…
             </span>
             <kbd className="rounded border border-[var(--ism-border)] bg-[var(--ism-surface-muted)] px-1.5 py-0.5 text-[10px] font-medium">
               Ctrl K
@@ -221,14 +246,22 @@ export function AppShell() {
       )}
 
       <nav aria-label="Workspace navigation" className="flex-1 overflow-y-auto px-2.5 py-3 space-y-4">
-        {NAV_GROUPS.map((group) => (
+        {NAV_GROUPS.map((group) => {
+          const canFold = group.title !== "Overview" && (!collapsed || isMobile);
+          const active = breadcrumb.group === group.title;
+          const foldKey = group.title + (active ? ":active" : "");
+          const folded = canFold && (folds[foldKey] ?? (!active && group.title === "School setup"));
+          return (
           <div key={group.title}>
-            {(!collapsed || isMobile) && (
-              <p className="mb-1 px-2.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--ism-text-muted)]">
+            {canFold && (
+              <button type="button" aria-expanded={!folded}
+                onClick={() => setFolds((all) => ({ ...all, [foldKey]: !folded }))}
+                className="mb-1 flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-semibold text-[var(--ism-text-secondary)] hover:bg-[var(--ism-surface-muted)] cursor-pointer">
                 {group.title}
-              </p>
+                {folded ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
+              </button>
             )}
-            <ul className="space-y-0.5">
+            <ul hidden={folded} className="space-y-0.5">
               {group.items.map((item) => {
                 const Icon = item.icon;
                 return (
@@ -237,10 +270,11 @@ export function AppShell() {
                       to={item.to}
                       end={item.to === "/app/timetables"}
                       onClick={() => setMobileOpen(false)}
+                      aria-label={item.label}
                       title={collapsed && !isMobile ? item.label : undefined}
                       className={({ isActive }) =>
                         cn(
-                          "relative flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors duration-150",
+                          "relative flex items-center gap-2.5 rounded-md px-2.5 py-2.5 text-[13.5px] font-medium transition-colors duration-150",
                           collapsed && !isMobile && "justify-center px-2",
                           isActive
                             ? "bg-[var(--ism-primary-soft)] text-[var(--ism-primary-text)] before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[2.5px] before:rounded-full before:bg-[var(--ism-primary)]"
@@ -256,7 +290,8 @@ export function AppShell() {
               })}
             </ul>
           </div>
-        ))}
+          );
+        })}
       </nav>
 
       <div className="border-t border-[var(--ism-border)] p-2.5 space-y-1.5">
@@ -304,7 +339,7 @@ export function AppShell() {
       <aside
         className={cn(
           "hidden shrink-0 border-r border-[var(--ism-border)] lg:block transition-[width] duration-200 ease-out print:hidden",
-          collapsed ? "w-[64px]" : "w-[236px]"
+          collapsed ? "w-[64px]" : "w-[248px]"
         )}
       >
         <div className="sticky top-0 h-screen">{sidebarContent(false)}</div>
@@ -320,7 +355,7 @@ export function AppShell() {
               exit={{ opacity: 0 }}
               transition={{ duration: 0.16 }}
               onClick={() => setMobileOpen(false)}
-              className="absolute inset-0 bg-[#0b1220]/55"
+              className="absolute inset-0 bg-[#102e49]/55"
             />
             <motion.aside
               initial={{ x: "-100%" }}
@@ -399,7 +434,7 @@ export function AppShell() {
                 onClick={() => setAccountOpen((v) => !v)}
                 className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--ism-border)] bg-[var(--ism-surface)] pl-1 pr-2 text-[12px] font-medium text-[var(--ism-text)] hover:border-[var(--ism-border-strong)] transition-colors cursor-pointer"
               >
-                <span className="inline-flex h-6 w-6 items-center justify-center rounded bg-[#0b1220] dark:bg-[var(--ism-primary)] text-[10.5px] font-semibold text-white select-none">
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded bg-[#102e49] dark:bg-[var(--ism-primary)] text-[10.5px] font-semibold text-white select-none">
                   {safeInitials(user?.fullName)}
                 </span>
                 <span className="hidden max-w-[110px] truncate md:inline">{user?.fullName ?? "Principal"}</span>
@@ -458,6 +493,7 @@ export function AppShell() {
             transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
           >
             <Outlet context={{ selectedYearId, setSelectedYearId, years, setYears } satisfies AppShellContext} />
+            <SetupNavigation path={location.pathname} />
           </motion.div>
         </main>
       </div>

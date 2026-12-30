@@ -210,7 +210,7 @@ export default function LockedLessonsPage() {
             Locked lessons
           </h1>
           <p className="mt-1 text-[13.5px] text-[var(--ism-text-secondary)]">
-            Pin single or consecutive double lessons to fixed slots (CON-H17). Backend rejects clashes, break-crossing doubles, and excess locks.
+            Pin single or back-to-back double lessons to fixed periods. Clashes, break-crossing doubles, and excess locks are prevented automatically.
           </p>
         </div>
         <div className="flex gap-2">

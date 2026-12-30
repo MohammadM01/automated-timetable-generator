@@ -488,7 +488,7 @@ export default function SubstitutionsPage() {
                         Plan status: <Badge tone={plan.status === "CONFIRMED" ? "success" : plan.status === "NEEDS_REVIEW" ? "warning" : "brand"}>{plan.status}</Badge>
                         {plan.publishedVersionNumber && <span className="ml-2">Baseline v{plan.publishedVersionNumber}</span>}
                       </span>
-                      <span>Optimized in {plan.solverDurationMs} ms</span>
+                      <span>Prepared in {plan.solverDurationMs} ms</span>
                     </div>
                     <div className="overflow-x-auto rounded-lg border border-[var(--ism-border)]">
                       <table className="w-full text-left text-[12.5px]">

@@ -1,10 +1,6 @@
 @import "tailwindcss";
 
-/*
- * iSM Timetables — Enterprise Design System (Tailwind CSS 4.1)
- * Deep midnight navy, refined indigo actions, restrained emerald success states,
- * neutral off-white workspace, crisp hairline borders, and balanced dark mode.
- */
+/* White, navy and teal. Status and subject colors carry meaning separately. */
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
@@ -25,40 +21,40 @@
 
 :root {
   color-scheme: light;
-  --ism-navy: #0b1220;
-  --ism-primary: #4f46e5;
-  --ism-primary-hover: #4338ca;
-  --ism-primary-text: #4338ca;
-  --ism-primary-soft: #eef2ff;
+  --ism-navy: #102e49;
+  --ism-primary: #007364;
+  --ism-primary-hover: #005b50;
+  --ism-primary-text: #00695d;
+  --ism-primary-soft: #e3f6f1;
   --ism-primary-ink: #ffffff;
-  --ism-accent-mint: #059669;
-  --ism-accent-mint-soft: #ecfdf5;
+  --ism-accent-mint: #007364;
+  --ism-accent-mint-soft: #eefaf7;
 
-  --ism-bg: #f7f8fa;
+  --ism-bg: #ffffff;
   --ism-surface: #ffffff;
   --ism-surface-raised: #ffffff;
-  --ism-surface-muted: #f1f3f6;
-  --ism-sidebar: #fbfcfd;
+  --ism-surface-muted: #f1f6f8;
+  --ism-sidebar: #f6fafb;
 
-  --ism-text: #0b1220;
-  --ism-text-secondary: #475467;
-  --ism-text-muted: #667085;
+  --ism-text: #102e49;
+  --ism-text-secondary: #405b70;
+  --ism-text-muted: #526c7b;
 
-  --ism-border: #e5e7eb;
-  --ism-border-strong: #d0d5dd;
+  --ism-border: #dce6eb;
+  --ism-border-strong: #b6cad4;
 
-  --ism-success: #047857;
-  --ism-success-bg: #ecfdf5;
-  --ism-success-border: #a7f3d0;
+  --ism-success: #00695d;
+  --ism-success-bg: #e8faf5;
+  --ism-success-border: #9fdaca;
   --ism-warning: #92400e;
   --ism-warning-bg: #fffbeb;
   --ism-warning-border: #fcd34d;
   --ism-danger: #b42318;
   --ism-danger-bg: #fef3f2;
   --ism-danger-border: #fecdca;
-  --ism-info: #1d4ed8;
-  --ism-info-bg: #eff6ff;
-  --ism-info-border: #bfdbfe;
+  --ism-info: #204e67;
+  --ism-info-bg: #eff6fa;
+  --ism-info-border: #c6dae7;
 
   --ism-shadow-xs: 0 1px 2px rgba(11, 18, 32, 0.04);
   --ism-shadow-sm: 0 1px 3px rgba(11, 18, 32, 0.06), 0 1px 2px rgba(11, 18, 32, 0.04);
@@ -72,26 +68,26 @@
 .dark {
   color-scheme: dark;
   --ism-navy: #f8fafc;
-  --ism-primary: #6366f1;
-  --ism-primary-hover: #4f46e5;
-  --ism-primary-text: #a5b4fc;
-  --ism-primary-soft: rgba(99, 102, 241, 0.16);
+  --ism-primary: #00796a;
+  --ism-primary-hover: #006c5e;
+  --ism-primary-text: #72e4d0;
+  --ism-primary-soft: #153f44;
   --ism-primary-ink: #ffffff;
-  --ism-accent-mint: #10b981;
+  --ism-accent-mint: #54d8bd;
   --ism-accent-mint-soft: rgba(16, 185, 129, 0.14);
 
-  --ism-bg: #0b1220;
-  --ism-surface: #111927;
-  --ism-surface-raised: #162032;
-  --ism-surface-muted: #182235;
-  --ism-sidebar: #0e1524;
+  --ism-bg: #091c2b;
+  --ism-surface: #102a40;
+  --ism-surface-raised: #183950;
+  --ism-surface-muted: #17354c;
+  --ism-sidebar: #0b2235;
 
-  --ism-text: #f3f6fa;
-  --ism-text-secondary: #a8b3c5;
-  --ism-text-muted: #8492a6;
+  --ism-text: #f4fbff;
+  --ism-text-secondary: #bfd3df;
+  --ism-text-muted: #a0b9c9;
 
-  --ism-border: #1e293b;
-  --ism-border-strong: #334155;
+  --ism-border: #29495e;
+  --ism-border-strong: #466981;
 
   --ism-success: #34d399;
   --ism-success-bg: rgba(16, 185, 129, 0.12);
@@ -111,8 +107,8 @@
   --ism-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
   --ism-shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.56);
 
-  --ism-hatch-a: #0f172a;
-  --ism-hatch-b: #162032;
+  --ism-hatch-a: #0b2235;
+  --ism-hatch-b: #153247;
 }
 
 @layer base {
@@ -133,6 +129,12 @@
   :focus-visible {
     outline: 2px solid var(--ism-primary);
     outline-offset: 2px;
+  }
+
+  input[type="range"],
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--ism-primary);
   }
 
   /* Subtle precision scrollbars */
@@ -200,7 +202,7 @@
 .ism-lesson-card {
   position: relative;
   background: color-mix(in srgb, var(--lesson-color) 10%, var(--ism-surface));
-  color: color-mix(in srgb, var(--lesson-color) 46%, #0b1220);
+  color: color-mix(in srgb, var(--lesson-color) 46%, #102e49);
   border: 1px solid color-mix(in srgb, var(--lesson-color) 24%, var(--ism-border));
   transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
     background-color 140ms ease,
@@ -286,7 +288,7 @@
   }
   body {
     background: #ffffff !important;
-    color: #0b1220 !important;
+    color: #102e49 !important;
     print-color-adjust: exact;
   }
   .ism-print-page {
@@ -304,4 +306,37 @@
     opacity: 1 !important;
     transform: none !important;
   }
+}
+
+.ism-action {
+  display:inline-flex; align-items:center; justify-content:center; gap:.55rem;
+  border:1px solid var(--ism-border-strong); border-radius:10px; padding:.68rem 1.1rem;
+  background:var(--ism-surface); color:var(--ism-text); font-size:.92rem; font-weight:600;
+  min-height:44px; transition:background-color .16s;
+}
+.ism-action:hover {background:var(--ism-surface-muted)}
+.ism-action.primary {background:var(--ism-primary);color:white;border-color:transparent}
+.ism-action.primary:hover {background:var(--ism-primary-hover)}
+.ism-kicker {font-size:.75rem;letter-spacing:.1em;text-transform:uppercase;font-weight:700;color:var(--ism-primary-text)}
+.ism-hero {display:grid;grid-template-columns:1.1fr 1fr;gap:3%;align-items:center;padding-block:clamp(3rem,5vw,5rem)}
+.ism-hero h1 {font-size:clamp(2.6rem,4.55vw,4rem);line-height:1.08;letter-spacing:-.05em;font-weight:700;margin:1rem 0}
+.ism-hero h1 span {display:block;color:var(--ism-primary-text)}
+.ism-hero p {max-width:32rem;line-height:1.65;color:var(--ism-text-secondary);font-size:1.06rem}
+.ism-hero img {width:100%;max-width:560px;margin:auto}
+.ism-next {background:var(--ism-primary-soft);border-radius:16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:1rem;padding:clamp(1rem,2vw,1.6rem)}
+.ism-next h2 {font-weight:650;letter-spacing:-.025em;font-size:1.3rem;margin:.3rem 0}
+.ism-next p {font-size:.9rem;max-width:58ch;color:var(--ism-text-secondary)}
+@media(max-width:800px){
+  .ism-hero {grid-template-columns:1fr;text-align:center;gap:1.5rem;padding-block:2.5rem 1rem}
+  .ism-hero p {margin:auto;font-size:1rem}
+  .ism-hero img {max-width:340px}
+  .ism-hero h1 {font-size:clamp(2rem,8vw,2.8rem)}
+}
+@media(max-width:520px){
+  .ism-next .ism-action,.ism-hero .ism-action {width:100%}
+  form input,form select,form textarea {font-size:16px}
+}
+@media(prefers-reduced-motion:reduce){
+  html {scroll-behavior:auto}
+  .ism-action {transition:none}
 }

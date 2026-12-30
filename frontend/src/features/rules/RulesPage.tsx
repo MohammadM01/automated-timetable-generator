@@ -444,7 +444,7 @@ export default function RulesPage() {
                           onChange={(e) =>
                             setWeights((prev) => ({ ...prev, [meta.key]: Number(e.target.value) }))
                           }
-                          className="w-full"
+                          className="w-full accent-[var(--ism-primary)]"
                         />
                         <Input
                           type="number"

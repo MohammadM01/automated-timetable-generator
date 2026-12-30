@@ -392,7 +392,7 @@ export default function GeneratePage() {
         <Card className="p-5 sm:p-6 space-y-5 h-fit">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="text-[16.5px] font-semibold text-[var(--ism-text)]">New timetable run</h2>
+              <h2 className="text-[16.5px] font-semibold text-[var(--ism-text)]">Create a timetable</h2>
               <p className="mt-0.5 text-[12.5px] text-[var(--ism-text-secondary)]">
                 Choose how many conflict-free options to create and compare.
               </p>
@@ -418,7 +418,7 @@ export default function GeneratePage() {
                 ))}
               </select>
             </Field>
-            <Field label="Generation mode" htmlFor="gen-mode">
+            <Field label="Scheduling approach" htmlFor="gen-mode">
               <select
                 id="gen-mode"
                 value={executionMode}
@@ -436,8 +436,8 @@ export default function GeneratePage() {
 
           <div className="rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/35 px-3.5 py-2.5 text-[12.5px] text-[var(--ism-text-secondary)]">
             {executionMode === "FEASIBILITY_ONLY"
-              ? "Quick generation creates valid, conflict-free timetables rapidly so you can inspect or edit right away."
-              : "Optimized generation finds valid schedules first, then reduces teacher idle periods and balances daily workloads."}
+              ? "Choose Quick for a first draft. You can review and edit lessons before publishing."
+              : "Choose Optimized to spend more time balancing daily workloads and reducing gaps between lessons."}
           </div>
 
           <div className="rounded-lg border border-[var(--ism-border)]">
@@ -649,4 +649,3 @@ export default function GeneratePage() {
     </div>
   );
 }
-

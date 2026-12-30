@@ -22,10 +22,10 @@ const variantClasses: Record<NonNullable<ButtonProps["variant"]>, string> = {
 };
 
 const sizeClasses: Record<NonNullable<ButtonProps["size"]>, string> = {
-  sm: "h-8 px-2.5 text-[12.5px] rounded-md gap-1.5",
-  md: "h-9 px-3.5 text-[13px] rounded-lg gap-2",
-  lg: "h-10 px-4.5 text-[14px] rounded-lg gap-2",
-  icon: "h-8.5 w-8.5 p-0 rounded-lg",
+  sm: "min-h-9 px-3 text-[13px] rounded-md gap-1.5",
+  md: "min-h-10 px-3.5 text-[14px] rounded-lg gap-2",
+  lg: "min-h-11 px-4.5 text-[14px] rounded-lg gap-2",
+  icon: "h-9 w-9 p-0 rounded-lg",
 };
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
