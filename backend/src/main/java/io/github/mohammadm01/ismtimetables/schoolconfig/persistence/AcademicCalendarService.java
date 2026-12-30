@@ -33,6 +33,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -60,6 +61,8 @@ class AcademicCalendarService implements AcademicCalendarOperations {
     private final AuditService auditService;
     private final EntityManager entityManager;
     private final Clock clock;
+    private final String deferCalendarConstraintsSql;
+    private final String immediateCalendarConstraintsSql;
 
     AcademicCalendarService(
             SchoolRepository schoolRepository,
@@ -73,8 +76,12 @@ class AcademicCalendarService implements AcademicCalendarOperations {
             LockedLessonSlotRepository lockedLessonSlotRepository,
             AuditService auditService,
             EntityManager entityManager,
-            Clock clock
+            Clock clock,
+            @Value("${ism.app.database-schema:ism_app}") String schema
     ) {
+        if (schema == null || !schema.matches("^[a-z_][a-z0-9_]{0,62}$")) {
+            throw new IllegalArgumentException("Invalid database schema identifier");
+        }
         this.schoolRepository = schoolRepository;
         this.yearRepository = yearRepository;
         this.termRepository = termRepository;
@@ -87,6 +94,12 @@ class AcademicCalendarService implements AcademicCalendarOperations {
         this.auditService = auditService;
         this.entityManager = entityManager;
         this.clock = clock;
+        // Always schema-qualify constraint names so SET CONSTRAINTS never depends on
+        // PostgreSQL search_path (e.g., Neon PostgreSQL or pooled connections).
+        this.deferCalendarConstraintsSql = "SET CONSTRAINTS \"" + schema + "\".\"uq_ts_day_sequence\", \""
+                + schema + "\".\"ex_time_slots_no_overlap\" DEFERRED";
+        this.immediateCalendarConstraintsSql = "SET CONSTRAINTS \"" + schema + "\".\"uq_ts_day_sequence\", \""
+                + schema + "\".\"ex_time_slots_no_overlap\" IMMEDIATE";
     }
 
     @Override
@@ -550,9 +563,7 @@ class AcademicCalendarService implements AcademicCalendarOperations {
 
         // Defer sequence unique + overlap exclusion strictly inside THIS transaction
         // so valid slot swaps preserve stable UUIDs without disabling constraints!
-        entityManager.createNativeQuery(
-                "SET CONSTRAINTS uq_ts_day_sequence, ex_time_slots_no_overlap DEFERRED"
-        ).executeUpdate();
+        entityManager.createNativeQuery(deferCalendarConstraintsSql).executeUpdate();
 
         // 1. Delete removed slots
         List<TimeSlotEntity> slotsToRemove = existingSlots.stream()
@@ -607,9 +618,7 @@ class AcademicCalendarService implements AcademicCalendarOperations {
         entityManager.flush();
 
         // Force deferred constraint check immediately inside the transaction before audit/commit
-        entityManager.createNativeQuery(
-                "SET CONSTRAINTS uq_ts_day_sequence, ex_time_slots_no_overlap IMMEDIATE"
-        ).executeUpdate();
+        entityManager.createNativeQuery(immediateCalendarConstraintsSql).executeUpdate();
 
         // Single logical increment for BOTH calendar_revision (ETag) and scheduling_config_revision
         year.bumpCalendarRevision(now);
