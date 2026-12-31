@@ -105,9 +105,14 @@ export function ErrorPanel({
           <h3 className="text-[14.5px] font-semibold text-[var(--ism-text)]">{title}</h3>
           <p className="mt-1 text-[13.5px] text-[var(--ism-text-secondary)] leading-relaxed">{message}</p>
           {correlationId && (
-            <p className="mt-2 text-[12px] text-[var(--ism-text-muted)] font-mono">
-              Reference ID: {correlationId}
-            </p>
+            <details className="mt-2">
+              <summary className="cursor-pointer text-[12px] text-[var(--ism-text-muted)] hover:text-[var(--ism-text-secondary)]">
+                Technical details
+              </summary>
+              <p className="mt-1 text-[12px] text-[var(--ism-text-muted)] font-mono">
+                Reference ID: {correlationId}
+              </p>
+            </details>
           )}
           {onRetry && (
             <Button variant="outline" size="sm" onClick={onRetry} className="mt-3">

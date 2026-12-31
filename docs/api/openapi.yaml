@@ -278,6 +278,61 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /academic-years/{yearId}/terms/{termId}:
+    patch:
+      tags: [School Configuration]
+      operationId: updateAcademicTerm
+      summary: Edit an existing term inside a non-archived academic year
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - name: termId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAcademicTermRequest"
+      responses:
+        "200":
+          description: Term updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcademicTermResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      tags: [School Configuration]
+      operationId: deleteAcademicTerm
+      summary: Delete an existing term from a non-archived academic year
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+        - name: termId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: Term deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /school:
     get:
@@ -3478,6 +3533,86 @@ paths:
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
               schema: { type: string, format: binary }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /imports/templates/{scope}:
+    get:
+      tags: [Excel Import]
+      operationId: downloadModuleImportTemplate
+      summary: Download a standalone blank or sample XLSX template for a single module scope
+      parameters:
+        - name: scope
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [FULL_SCHOOL, CALENDAR, STANDARDS, DIVISIONS, SUBJECTS, TEACHERS, WORKLOAD, AVAILABILITY, CURRICULUM, ELIGIBILITY, ASSIGNMENTS, LOCKED_LESSONS]
+        - name: sample
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Standalone module XLSX template
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /imports/exports/rooms:
+    get:
+      tags: [Excel Import]
+      operationId: exportRoomsWorkbook
+      summary: Export current authorized school rooms to a reimport-compatible XLSX workbook
+      parameters:
+        - name: academicYearId
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Rooms XLSX export
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /imports/exports/{scope}:
+    get:
+      tags: [Excel Import]
+      operationId: exportModuleWorkbook
+      summary: Export current authorized school data for a module scope to a reimport-compatible XLSX workbook
+      parameters:
+        - name: scope
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [FULL_SCHOOL, CALENDAR, STANDARDS, DIVISIONS, SUBJECTS, TEACHERS, WORKLOAD, AVAILABILITY, CURRICULUM, ELIGIBILITY, ASSIGNMENTS, LOCKED_LESSONS]
+        - name: academicYearId
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Module XLSX export (zero internal UUIDs, formula-injection neutralized)
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /imports/counts:
+    get:
+      tags: [Excel Import]
+      operationId: getImportModuleCounts
+      summary: Get current record counts for individual Import Center cards
+      parameters:
+        - name: academicYearId
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Current module record counts
+          content:
+            application/json:
+              schema: { type: object }
         "401":
           $ref: "#/components/responses/Unauthorized"
   /imports:

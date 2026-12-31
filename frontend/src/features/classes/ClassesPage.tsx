@@ -26,6 +26,7 @@ import { dashboardApi } from "../dashboard/dashboardApi";
 import { classesApi } from "./classesApi";
 import { dataManagementApi, type DeletionPreviewResponse } from "../data-management/dataManagementApi";
 import { RecordDeleteDialog } from "../data-management/RecordDeleteDialog";
+import { ExcelActionsBar } from "../import/ExcelActionsBar";
 import type {
   BulkDivisionsPreviewResponse,
   ClassSectionResponse,
@@ -429,6 +430,14 @@ export default function ClassesPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <ExcelActionsBar
+            scope="DIVISIONS"
+            title="Import classes from Excel"
+            description="Add or update multiple class divisions at once for the selected academic year."
+            schoolId={schoolId}
+            academicYearId={selectedYearId || undefined}
+            requiresAcademicYear
+          />
           <Button variant="outline" size="sm" onClick={openNewStandard}>
             <Plus className="h-4 w-4" /> Add standard
           </Button>

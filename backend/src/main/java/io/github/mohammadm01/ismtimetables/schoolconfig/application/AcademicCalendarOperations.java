@@ -6,6 +6,7 @@ import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.Cal
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.CreateAcademicTermRequest;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.CreateAcademicYearRequest;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.ReplaceCalendarRequest;
+import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.UpdateAcademicTermRequest;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.UpdateAcademicYearRequest;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.VersionedResult;
 import io.github.mohammadm01.ismtimetables.shared.security.AuthorizedSchool;
@@ -37,6 +38,19 @@ public interface AcademicCalendarOperations {
             AuthorizedSchool school,
             UUID yearId,
             CreateAcademicTermRequest request
+    );
+
+    AcademicTermResponse updateAcademicTerm(
+            AuthorizedSchool school,
+            UUID yearId,
+            UUID termId,
+            UpdateAcademicTermRequest request
+    );
+
+    void deleteAcademicTerm(
+            AuthorizedSchool school,
+            UUID yearId,
+            UUID termId
     );
 
     VersionedResult<CalendarResponse> getCalendar(AuthorizedSchool school, UUID yearId);

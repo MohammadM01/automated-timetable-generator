@@ -67,30 +67,32 @@ public final class ImportColumnAliases {
 
         SPECS.put(ImportSheetType.TEACHERS, List.of(
                 new ColumnFieldSpec("teacherCode", "Teacher Code*", true, "Stable unique code (e.g., T1, PRINCIPAL)", "T1",
-                        List.of("code", "staff code", "emp code", "employee id", "staff id", "teacher id")),
+                        List.of("code", "staff code", "emp code", "employee code", "employee id", "staff id", "teacher id")),
                 new ColumnFieldSpec("displayName", "Teacher Name*", true, "Full display name", "Aarav Sharma",
-                        List.of("name", "full name", "staff name", "faculty name", "teacher")),
-                new ColumnFieldSpec("employmentType", "Employment Type*", true, "FULL_TIME, PART_TIME, VISITING", "FULL_TIME",
+                        List.of("name", "full name", "staff name", "faculty name", "teacher", "name of teacher")),
+                new ColumnFieldSpec("employmentType", "Employment Type", false, "FULL_TIME (default), PART_TIME, VISITING", "FULL_TIME",
                         List.of("type", "role type", "employment", "contract")),
-                new ColumnFieldSpec("principalProfile", "Is Principal", false, "TRUE for principal teaching profile", "FALSE",
-                        List.of("principal", "is principal", "head", "principal profile"))
+                new ColumnFieldSpec("principalProfile", "Is Principal", false, "TRUE only for existing principal teaching profile", "FALSE",
+                        List.of("principal", "is principal", "head", "principal profile")),
+                new ColumnFieldSpec("active", "Status", false, "ACTIVE (default) or INACTIVE", "ACTIVE",
+                        List.of("active", "is active", "teacher status"))
         ));
 
         SPECS.put(ImportSheetType.WORKLOAD, List.of(
                 new ColumnFieldSpec("teacherCode", "Teacher Code*", true, "Must match Teachers sheet", "T1",
-                        List.of("code", "staff code", "teacher id")),
+                        List.of("code", "staff code", "teacher id", "employee code")),
                 new ColumnFieldSpec("teachingEnabled", "Teaching Enabled*", true, "TRUE or FALSE", "TRUE",
                         List.of("teaches", "teaching", "enabled")),
                 new ColumnFieldSpec("maxDailyPeriods", "Max Daily*", true, "Maximum periods per day", "6",
-                        List.of("daily max", "max per day", "max daily")),
+                        List.of("daily max", "max per day", "max daily", "daily teaching limit")),
                 new ColumnFieldSpec("maxWeeklyPeriods", "Max Weekly*", true, "Maximum periods per week", "33",
-                        List.of("weekly max", "max per week", "weekly capacity", "max weekly")),
+                        List.of("weekly max", "max per week", "weekly capacity", "max weekly", "weekly teaching limit", "maximum periods")),
                 new ColumnFieldSpec("minFreePeriodsPerDay", "Min Free / Day", false, "Minimum free periods per day", "0",
                         List.of("min free", "free periods", "min free daily")),
                 new ColumnFieldSpec("maxConsecutivePeriods", "Max Consecutive", false, "Max back-to-back teaching periods", "4",
-                        List.of("max consecutive", "consecutive max")),
-                new ColumnFieldSpec("targetWeeklyPeriods", "Target Weekly", false, "Optional exact/target weekly periods", "",
-                        List.of("target", "target weekly", "exact weekly"))
+                        List.of("max consecutive", "consecutive max", "maximum consecutive periods")),
+                new ColumnFieldSpec("targetWeeklyPeriods", "Target Weekly", false, "Optional requested teaching allocation (separate from Max Weekly)", "",
+                        List.of("target", "target weekly", "exact weekly", "requested allocation"))
         ));
 
         SPECS.put(ImportSheetType.AVAILABILITY, List.of(
@@ -265,6 +267,31 @@ public final class ImportColumnAliases {
         String h2 = normalizedHeaders.get(normalize(spec.header().replace("*", "")));
         if (h2 != null) return h2;
         return normalizedHeaders.get(normalize(spec.fieldKey()));
+    }
+
+    public static boolean requiresAcademicYear(ImportModels.ImportScope scope) {
+        return switch (scope) {
+            case TEACHERS, SUBJECTS -> false;
+            default -> true;
+        };
+    }
+
+    public static String templateFileName(ImportModels.ImportScope scope, boolean sample) {
+        String base = switch (scope) {
+            case FULL_SCHOOL -> sample ? "iSM-Sample-School" : "iSM-School-Template";
+            case TEACHERS -> "iSM-Teachers-Template";
+            case STANDARDS -> "iSM-Standards-Template";
+            case DIVISIONS -> "iSM-Classes-Template";
+            case SUBJECTS -> "iSM-Subjects-Template";
+            case CURRICULUM -> "iSM-Curriculum-Template";
+            case ASSIGNMENTS -> "iSM-Assignments-Template";
+            case CALENDAR -> "iSM-Calendar-Template";
+            case WORKLOAD -> "iSM-Teacher-Workload-Template";
+            case AVAILABILITY -> "iSM-Teacher-Availability-Template";
+            case ELIGIBILITY -> "iSM-Teacher-Eligibility-Template";
+            case LOCKED_LESSONS -> "iSM-Fixed-Periods-Template";
+        };
+        return (sample && scope != ImportModels.ImportScope.FULL_SCHOOL ? base.replace("-Template", "-Sample") : base) + ".xlsx";
     }
 
     public static String normalize(String raw) {

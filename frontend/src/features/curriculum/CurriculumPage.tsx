@@ -23,6 +23,7 @@ import { compareAcademicNatural, formatStandardLabel } from "../../lib/utilities
 import { buildLessonBlocks, formatCategoryLabel } from "../../lib/schoolConfig/helpers";
 import type { AppShellContext } from "../../app/layouts/AppShell";
 import { useAuth } from "../auth/AuthProvider";
+import { ExcelActionsBar } from "../import/ExcelActionsBar";
 import { dashboardApi } from "../dashboard/dashboardApi";
 import { classesApi } from "../classes/classesApi";
 import { subjectsApi } from "../subjects/subjectsApi";
@@ -538,6 +539,14 @@ export default function CurriculumPage() {
                     <Copy className="h-3.5 w-3.5" /> Copy to standard
                   </Button>
                 )}
+                <ExcelActionsBar
+                  scope="CURRICULUM"
+                  title="Import curriculum from Excel"
+                  description="Import weekly periods, singles, and double blocks for standards or divisions."
+                  schoolId={schoolId}
+                  academicYearId={selectedYearId || undefined}
+                  requiresAcademicYear
+                />
                 <Button
                   size="sm"
                   disabled={activeSubjects.length === 0 || (scope === "standard" ? !standardId : !classSectionId)}

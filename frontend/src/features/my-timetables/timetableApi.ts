@@ -1,4 +1,4 @@
-import { http } from "../../lib/api/client";
+import { buildVersionHeaders, extractVersionToken, http } from "../../lib/api/client";
 import type { VersionedResponse } from "../../types/api";
 import type {
   GenerationDisplayMetadata,
@@ -124,7 +124,7 @@ export function buildLessonKey(l: ScheduledLesson): string {
 }
 
 function wrapVersioned<T>(data: T, headers: Record<string, unknown>): VersionedResponse<T> {
-  return { data, etag: (headers["etag"] as string | undefined) ?? null };
+  return { data, etag: extractVersionToken(headers) };
 }
 
 export const timetableApi = {
@@ -179,7 +179,7 @@ export const timetableApi = {
     const res = await http.patch<TimetableDetail>(
       `/api/v1/timetables/${versionId}`,
       { name },
-      { headers: { "If-Match": etag } }
+      { headers: buildVersionHeaders(etag) }
     );
     return wrapVersioned(res.data, res.headers);
   },
@@ -200,7 +200,7 @@ export const timetableApi = {
     etag: string
   ): Promise<VersionedResponse<EditResponse>> {
     const res = await http.post<EditResponse>(`/api/v1/timetables/${versionId}/edits/move`, body, {
-      headers: { "If-Match": etag },
+      headers: buildVersionHeaders(etag),
       validateStatus: (s) => (s >= 200 && s < 300) || s === 422,
     });
     return wrapVersioned(res.data, res.headers);
@@ -212,7 +212,7 @@ export const timetableApi = {
     etag: string
   ): Promise<VersionedResponse<EditResponse>> {
     const res = await http.post<EditResponse>(`/api/v1/timetables/${versionId}/edits/swap`, body, {
-      headers: { "If-Match": etag },
+      headers: buildVersionHeaders(etag),
       validateStatus: (s) => (s >= 200 && s < 300) || s === 422,
     });
     return wrapVersioned(res.data, res.headers);
@@ -224,7 +224,7 @@ export const timetableApi = {
     etag: string
   ): Promise<VersionedResponse<EditResponse>> {
     const res = await http.post<EditResponse>(`/api/v1/timetables/${versionId}/edits/room`, body, {
-      headers: { "If-Match": etag },
+      headers: buildVersionHeaders(etag),
       validateStatus: (s) => (s >= 200 && s < 300) || s === 422,
     });
     return wrapVersioned(res.data, res.headers);
@@ -234,7 +234,7 @@ export const timetableApi = {
     const res = await http.post<TimetableDetail>(
       `/api/v1/timetables/${versionId}/undo`,
       {},
-      { headers: { "If-Match": etag } }
+      { headers: buildVersionHeaders(etag) }
     );
     return wrapVersioned(res.data, res.headers);
   },
@@ -243,7 +243,7 @@ export const timetableApi = {
     const res = await http.post<TimetableDetail>(
       `/api/v1/timetables/${versionId}/redo`,
       {},
-      { headers: { "If-Match": etag } }
+      { headers: buildVersionHeaders(etag) }
     );
     return wrapVersioned(res.data, res.headers);
   },
@@ -252,7 +252,7 @@ export const timetableApi = {
     const res = await http.post<TimetableDetail>(
       `/api/v1/timetables/${versionId}/publish`,
       { note },
-      { headers: { "If-Match": etag } }
+      { headers: buildVersionHeaders(etag) }
     );
     return wrapVersioned(res.data, res.headers);
   },

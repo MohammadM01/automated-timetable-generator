@@ -17,6 +17,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { subjectsApi } from "./subjectsApi";
 import { dataManagementApi, type DeletionPreviewResponse } from "../data-management/dataManagementApi";
 import { RecordDeleteDialog } from "../data-management/RecordDeleteDialog";
+import { ExcelActionsBar } from "../import/ExcelActionsBar";
 import type { SubjectCategory, SubjectResponse } from "../../types/schoolConfigApi";
 
 export default function SubjectsPage() {
@@ -177,9 +178,18 @@ export default function SubjectsPage() {
             Maintain reusable school-wide subjects used across curriculum, eligibility, and assignments.
           </p>
         </div>
-        <Button size="sm" onClick={openNew}>
-          <Plus className="h-4 w-4" /> Add subject
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <ExcelActionsBar
+            scope="SUBJECTS"
+            title="Import subjects from Excel"
+            description="Add or update school-wide subjects from a spreadsheet."
+            schoolId={schoolId}
+            requiresAcademicYear={false}
+          />
+          <Button size="sm" onClick={openNew}>
+            <Plus className="h-4 w-4" /> Add subject
+          </Button>
+        </div>
       </div>
 
       {actionError && (

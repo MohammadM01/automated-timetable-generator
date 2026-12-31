@@ -120,6 +120,19 @@ public final class SchoolConfigDtos {
     ) {
     }
 
+    public record UpdateAcademicTermRequest(
+            @NotBlank(message = "Term name is required.")
+            @Size(min = 2, max = 60, message = "Term name must be between 2 and 60 characters.")
+            String name,
+
+            @NotNull(message = "startDate is required.")
+            LocalDate startDate,
+
+            @NotNull(message = "endDate is required.")
+            LocalDate endDate
+    ) {
+    }
+
     public record AcademicYearResponse(
             UUID id,
             String label,

@@ -143,8 +143,8 @@ public class SecurityConfig {
         CorsConfiguration cfg = new CorsConfiguration();
         cfg.setAllowedOrigins(allowedOrigins);
         cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        cfg.setAllowedHeaders(List.of("Content-Type", "X-XSRF-TOKEN", "If-Match", "Idempotency-Key"));
-        cfg.setExposedHeaders(List.of("ETag", "X-Correlation-Id", "Content-Disposition"));
+        cfg.setAllowedHeaders(List.of("Content-Type", "X-XSRF-TOKEN", "If-Match", "If-Resource-Version", "Idempotency-Key"));
+        cfg.setExposedHeaders(List.of("ETag", "X-Resource-Version", "X-Correlation-Id", "Content-Disposition"));
         cfg.setAllowCredentials(true);
         cfg.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

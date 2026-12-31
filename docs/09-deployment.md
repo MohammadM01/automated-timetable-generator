@@ -237,3 +237,16 @@ Neither payments, licensing, nor desktop installers are implemented in this phas
 ### 9.4 Known Remaining Limitations
 - Account deletion retains one minimal anonymized `CLOSED` school tombstone required by append-only `audit_events.fk_audit_school` and does not erase database-host point-in-time backups (which expire per host retention policy).
 - Live Vercel + Neon `V16` execution must be smoke-tested immediately after external deployment.
+
+---
+
+## 10. Flyway V17 & Edge-Safe Concurrency Headers (Phase F15.5)
+
+- **Migration `V17__import_modes_and_optional_year.sql`:** Append-only, additive, and backward-compatible with `F15.4`:
+  - Extends `import_batches.conflict_mode` CHECK constraint to include `UPDATE_ONLY`.
+  - Allows `import_batches.academic_year_id` to be `NULL` for school-level imports (`TEACHERS`, `SUBJECTS`).
+- **Concurrency Headers (`X-Resource-Version` / `If-Resource-Version`):**
+  - Vercel Edge applies Brotli (`Content-Encoding: br`) compression to JSON responses and weakens strong HTTP `ETag` headers (`"school-v6"` → `W/"school-v6"`).
+  - `ResourceVersionHeaderFilter` mirrors every strong `ETag` into `X-Resource-Version` (immune to compression transforms) and accepts strong `If-Resource-Version` alongside `If-Match`. Weak-only validators (`W/...`) still return `412 PRECONDITION_FAILED`, missing headers return `428 PRECONDITION_REQUIRED`, and conflicting strong headers return `400 MALFORMED_REQUEST`.
+  - **Zero new required environment variables.**
+- **Deployment order:** Deploy backend (`ism-timetables-api`) first, confirm `HTTP 200 UP` at `/actuator/health`, then deploy frontend (`ism-timetables`). Smoke-test School profile save (twice), Academic year activation, Term edit/delete, and individual Teacher Excel import/export.

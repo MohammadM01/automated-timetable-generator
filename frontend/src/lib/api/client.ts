@@ -131,7 +131,7 @@ function normalizeAxiosError(error: unknown): ApiClientError {
     return new ApiClientError({
       message: ax.code === "ERR_CANCELED"
         ? "Request was cancelled."
-        : "Unable to reach the server. Check your connection and try again.",
+        : "Unable to connect. Please try again.",
       status: 0,
       errorCode: ax.code === "ERR_CANCELED" ? "REQUEST_CANCELLED" : "NETWORK_ERROR",
       isNetworkError: ax.code !== "ERR_CANCELED",
@@ -150,7 +150,7 @@ function normalizeAxiosError(error: unknown): ApiClientError {
     403: "You do not have permission to perform this action.",
     404: "The requested record could not be found.",
     409: "This change conflicts with an existing record or dependency.",
-    412: "This record was updated elsewhere. Refresh to review the latest version before saving.",
+    412: "Someone updated this information while you were editing it. Review the latest version before saving.",
     422: "Please review the highlighted fields and try again.",
     428: "A version check is required before saving. Refresh and try again.",
     429: "Too many requests. Please wait a moment and try again.",
@@ -215,11 +215,46 @@ http.interceptors.response.use(
   }
 );
 
+export function extractVersionToken(headers: Record<string, unknown> | undefined): string | null {
+  if (!headers) return null;
+  const xrv = headers["x-resource-version"];
+  if (typeof xrv === "string") {
+    const t = xrv.trim();
+    if (t && !t.startsWith("W/") && !t.startsWith("w/")) {
+      return t;
+    }
+  }
+  const etag = headers["etag"];
+  if (typeof etag === "string") {
+    const t = etag.trim();
+    if (t && !t.startsWith("W/") && !t.startsWith("w/")) {
+      return t;
+    }
+  }
+  return null;
+}
+
+export function buildVersionHeaders(
+  ifMatch?: string | null,
+  ifNoneMatch?: string | null
+): Record<string, string> | undefined {
+  const headers: Record<string, string> = {};
+  if (ifMatch && ifMatch.trim()) {
+    const token = ifMatch.trim();
+    headers["If-Match"] = token;
+    headers["If-Resource-Version"] = token;
+  }
+  if (ifNoneMatch && ifNoneMatch.trim()) {
+    headers["If-None-Match"] = ifNoneMatch.trim();
+  }
+  return Object.keys(headers).length > 0 ? headers : undefined;
+}
+
 export async function getVersioned<T>(url: string, signal?: AbortSignal): Promise<VersionedResponse<T>> {
   const res = await http.get<T>(url, { signal });
   return {
     data: res.data,
-    etag: (res.headers["etag"] as string | undefined) ?? null,
+    etag: extractVersionToken(res.headers),
   };
 }
 
@@ -229,11 +264,11 @@ export async function postVersioned<T>(
   ifNoneMatch?: string
 ): Promise<VersionedResponse<T>> {
   const res = await http.post<T>(url, body, {
-    headers: ifNoneMatch ? { "If-None-Match": ifNoneMatch } : undefined,
+    headers: buildVersionHeaders(null, ifNoneMatch),
   });
   return {
     data: res.data,
-    etag: (res.headers["etag"] as string | undefined) ?? null,
+    etag: extractVersionToken(res.headers),
   };
 }
 
@@ -243,11 +278,11 @@ export async function patchVersioned<T>(
   ifMatch?: string | null
 ): Promise<VersionedResponse<T>> {
   const res = await http.patch<T>(url, body, {
-    headers: ifMatch ? { "If-Match": ifMatch } : undefined,
+    headers: buildVersionHeaders(ifMatch),
   });
   return {
     data: res.data,
-    etag: (res.headers["etag"] as string | undefined) ?? null,
+    etag: extractVersionToken(res.headers),
   };
 }
 
@@ -257,15 +292,12 @@ export async function putVersioned<T>(
   ifMatch?: string | null,
   ifNoneMatch?: string | null
 ): Promise<VersionedResponse<T>> {
-  const headers: Record<string, string> = {};
-  if (ifMatch) headers["If-Match"] = ifMatch;
-  if (ifNoneMatch) headers["If-None-Match"] = ifNoneMatch;
   const res = await http.put<T>(url, body, {
-    headers: Object.keys(headers).length > 0 ? headers : undefined,
+    headers: buildVersionHeaders(ifMatch, ifNoneMatch),
   });
   return {
     data: res.data,
-    etag: (res.headers["etag"] as string | undefined) ?? null,
+    etag: extractVersionToken(res.headers),
   };
 }
 
@@ -274,6 +306,6 @@ export async function deleteVersioned(
   ifMatch?: string | null
 ): Promise<void> {
   await http.delete(url, {
-    headers: ifMatch ? { "If-Match": ifMatch } : undefined,
+    headers: buildVersionHeaders(ifMatch),
   });
 }

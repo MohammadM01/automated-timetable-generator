@@ -65,6 +65,13 @@ public class AcademicTermEntity {
         this.updatedAt = now;
     }
 
+    public void update(String name, LocalDate startDate, LocalDate endDate, Instant now) {
+        this.name = name;
+        this.startDate = startDate;
+        this.endDate = endDate;
+        this.updatedAt = now;
+    }
+
     public UUID getId() { return id; }
     public UUID getAcademicYearId() { return academicYearId; }
     public String getName() { return name; }

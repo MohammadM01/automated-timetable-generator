@@ -246,7 +246,7 @@ export default function RulesPage() {
   });
 
   const activateMut = useMutation({
-    mutationFn: (p: RuleProfileResponse) => rulesApi.activateProfile(selectedYearId!, p.id, `"${p.versionLock}"`),
+    mutationFn: (p: RuleProfileResponse) => rulesApi.activateProfile(selectedYearId!, p.id, `"rp-${p.id}-v${p.versionLock}"`),
     onSuccess: (res) => {
       setActionError(null);
       setActiveProfile(res.data);

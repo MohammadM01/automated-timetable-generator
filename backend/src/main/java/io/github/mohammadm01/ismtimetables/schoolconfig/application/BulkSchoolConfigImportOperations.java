@@ -17,7 +17,11 @@ public interface BulkSchoolConfigImportOperations {
     record StandardItem(String code, String name, Integer sortOrder) {}
     record DivisionItem(String standardCode, String code, String name) {}
     record SubjectItem(String code, String name, String category, String colorHex) {}
-    record TeacherItem(String teacherCode, String displayName, String employmentType, boolean principalProfile) {}
+    record TeacherItem(String teacherCode, String displayName, String employmentType, boolean principalProfile, Boolean active) {
+        public TeacherItem(String teacherCode, String displayName, String employmentType, boolean principalProfile) {
+            this(teacherCode, displayName, employmentType, principalProfile, Boolean.TRUE);
+        }
+    }
     record WorkloadItem(
             String teacherCode,
             boolean teachingEnabled,
@@ -55,6 +59,7 @@ public interface BulkSchoolConfigImportOperations {
     record BulkImportCommand(
             UUID academicYearId,
             boolean updateExisting,
+            boolean createMissing,
             boolean calendarChanged,
             int calendarSlotCount,
             List<StandardItem> standards,
@@ -67,7 +72,28 @@ public interface BulkSchoolConfigImportOperations {
             List<EligibilityItem> eligibilities,
             List<AssignmentItem> assignments,
             List<LockedLessonItem> lockedLessons
-    ) {}
+    ) {
+        public BulkImportCommand(
+                UUID academicYearId,
+                boolean updateExisting,
+                boolean calendarChanged,
+                int calendarSlotCount,
+                List<StandardItem> standards,
+                List<DivisionItem> divisions,
+                List<SubjectItem> subjects,
+                List<TeacherItem> teachers,
+                List<WorkloadItem> workloads,
+                List<AvailabilityItem> availabilities,
+                List<CurriculumItem> curriculum,
+                List<EligibilityItem> eligibilities,
+                List<AssignmentItem> assignments,
+                List<LockedLessonItem> lockedLessons
+        ) {
+            this(academicYearId, updateExisting, true, calendarChanged, calendarSlotCount,
+                    standards, divisions, subjects, teachers, workloads, availabilities,
+                    curriculum, eligibilities, assignments, lockedLessons);
+        }
+    }
 
     record BulkImportOutcome(
             int createdCount,

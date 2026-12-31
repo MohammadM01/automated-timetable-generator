@@ -27,6 +27,7 @@ import type { EmploymentType, TeacherResponse, TeacherWorkloadReconciliation } f
 import { schoolApi } from "../school/schoolApi";
 import { dataManagementApi, type DeletionPreviewResponse } from "../data-management/dataManagementApi";
 import { RecordDeleteDialog } from "../data-management/RecordDeleteDialog";
+import { ExcelActionsBar } from "../import/ExcelActionsBar";
 import { teachersApi } from "./teachersApi";
 
 const PAGE_SIZE = 20;
@@ -307,6 +308,14 @@ export default function TeacherDirectoryPage() {
           >
             <RefreshCw className="h-3.5 w-3.5" /> Refresh
           </Button>
+          <ExcelActionsBar
+            scope="TEACHERS"
+            title="Import teachers from Excel"
+            description="Add or update multiple teachers at once using our template or your school's spreadsheet."
+            schoolId={schoolId}
+            academicYearId={selectedYearId || undefined}
+            requiresAcademicYear={false}
+          />
           <Link to="/app/teachers/new">
             <Button variant="primary" size="sm">
               <Plus className="h-4 w-4" /> Add teachers

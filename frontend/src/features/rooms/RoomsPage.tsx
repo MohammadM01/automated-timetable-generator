@@ -10,7 +10,6 @@ import {
   Plus,
   Search,
   Trash2,
-  Upload,
 } from "lucide-react";
 import { Badge, Card } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
@@ -20,6 +19,7 @@ import { ApiClientError } from "../../lib/api/client";
 import { cn, formatNumber } from "../../lib/utilities/cn";
 import type { AppShellContext } from "../../app/layouts/AppShell";
 import { useAuth } from "../auth/AuthProvider";
+import { ExcelActionsBar } from "../import/ExcelActionsBar";
 import { schoolApi } from "../school/schoolApi";
 import { calendarApi } from "../calendar/calendarApi";
 import { classesApi } from "../classes/classesApi";
@@ -457,9 +457,14 @@ export default function RoomsPage() {
               {settings.roomSchedulingEnabled ? "Room scheduling: ON" : "Enable room scheduling"}
             </Button>
           )}
-          <Button variant="outline" size="sm" onClick={() => { setImportResult(null); setImportOpen(true); }}>
-            <Upload className="h-3.5 w-3.5" /> Import Excel
-          </Button>
+          <ExcelActionsBar
+            scope="ROOMS"
+            title="Import rooms from Excel"
+            description="Upload rooms, capacities, buildings, and equipment."
+            schoolId={schoolId}
+            academicYearId={selectedYearId || undefined}
+            onImportClick={() => { setImportResult(null); setImportOpen(true); }}
+          />
           <Button variant="outline" size="sm" onClick={() => setBulkOpen(true)}>
             <Layers className="h-3.5 w-3.5" /> Bulk add
           </Button>

@@ -23,6 +23,7 @@ import { compareAcademicNatural } from "../../lib/utilities/naturalSort";
 import { humanizeCode } from "../../lib/schoolConfig/helpers";
 import type { AppShellContext } from "../../app/layouts/AppShell";
 import { useAuth } from "../auth/AuthProvider";
+import { ExcelActionsBar } from "../import/ExcelActionsBar";
 import { dashboardApi } from "../dashboard/dashboardApi";
 import { assignmentsApi } from "./assignmentsApi";
 import type {
@@ -238,9 +239,19 @@ export default function AssignmentsPage() {
             Assign one eligible teacher to every class-subject pair. Required periods are derived live from curriculum.
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => void coverageQuery.refetch()}>
-          <RefreshCw className="h-3.5 w-3.5" /> Refresh coverage
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <ExcelActionsBar
+            scope="ASSIGNMENTS"
+            title="Import teaching assignments from Excel"
+            description="Assign teachers to class-subject pairs using your curriculum."
+            schoolId={schoolId}
+            academicYearId={selectedYearId || undefined}
+            requiresAcademicYear
+          />
+          <Button variant="outline" size="sm" onClick={() => void coverageQuery.refetch()}>
+            <RefreshCw className="h-3.5 w-3.5" /> Refresh coverage
+          </Button>
+        </div>
       </div>
 
       {actionError && (

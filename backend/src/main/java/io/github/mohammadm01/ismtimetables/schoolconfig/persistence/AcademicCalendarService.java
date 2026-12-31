@@ -10,6 +10,7 @@ import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.Cal
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.CreateAcademicTermRequest;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.CreateAcademicYearRequest;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.ReplaceCalendarRequest;
+import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.UpdateAcademicTermRequest;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.UpdateAcademicYearRequest;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.VersionedResult;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.WorkingDayLayoutDto;
@@ -352,6 +353,89 @@ class AcademicCalendarService implements AcademicCalendarOperations {
         ));
 
         return toTermResponse(term);
+    }
+
+    @Override
+    @Transactional
+    public AcademicTermResponse updateAcademicTerm(
+            AuthorizedSchool auth,
+            UUID yearId,
+            UUID termId,
+            UpdateAcademicTermRequest request
+    ) {
+        AcademicYearEntity year = yearRepository.findBySchoolIdAndIdForUpdate(auth.schoolId(), yearId)
+                .orElseThrow(AcademicCalendarService::notFound);
+
+        if (year.getStatus() == AcademicYearStatus.ARCHIVED) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "ARCHIVED_ACADEMIC_YEAR",
+                    "Cannot edit terms in an archived academic year."
+            );
+        }
+        AcademicTermEntity term = termRepository.findBySchoolIdAndAcademicYearIdAndId(auth.schoolId(), yearId, termId)
+                .orElseThrow(AcademicCalendarService::notFound);
+
+        String name = request.name().trim();
+        if (!request.startDate().isBefore(request.endDate())) {
+            throw validationError("endDate", "INVALID_DATE_RANGE", "Term endDate must be after startDate.");
+        }
+        if (request.startDate().isBefore(year.getStartDate()) || request.endDate().isAfter(year.getEndDate())) {
+            throw validationError("startDate", "TERM_OUTSIDE_ACADEMIC_YEAR",
+                    "Term dates must fall within the academic year range.");
+        }
+        if (termRepository.existsBySchoolIdAndAcademicYearIdAndNameAndIdNot(auth.schoolId(), yearId, name, termId)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "DUPLICATE_RESOURCE",
+                    "A term with this name already exists for the academic year."
+            );
+        }
+
+        term.update(name, request.startDate(), request.endDate(), Instant.now(clock));
+        term = termRepository.saveAndFlush(term);
+
+        auditService.record(new AuditCommand(
+                auth.schoolId(),
+                auth.userId(),
+                "ACADEMIC_TERM_UPDATED",
+                "academic_term",
+                term.getId(),
+                AuditOutcome.SUCCESS,
+                Map.of("academicYearId", year.getId().toString(), "name", term.getName())
+        ));
+
+        return toTermResponse(term);
+    }
+
+    @Override
+    @Transactional
+    public void deleteAcademicTerm(AuthorizedSchool auth, UUID yearId, UUID termId) {
+        AcademicYearEntity year = yearRepository.findBySchoolIdAndIdForUpdate(auth.schoolId(), yearId)
+                .orElseThrow(AcademicCalendarService::notFound);
+
+        if (year.getStatus() == AcademicYearStatus.ARCHIVED) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "ARCHIVED_ACADEMIC_YEAR",
+                    "Cannot delete terms from an archived academic year."
+            );
+        }
+        AcademicTermEntity term = termRepository.findBySchoolIdAndAcademicYearIdAndId(auth.schoolId(), yearId, termId)
+                .orElseThrow(AcademicCalendarService::notFound);
+
+        termRepository.delete(term);
+        termRepository.flush();
+
+        auditService.record(new AuditCommand(
+                auth.schoolId(),
+                auth.userId(),
+                "ACADEMIC_TERM_DELETED",
+                "academic_term",
+                term.getId(),
+                AuditOutcome.SUCCESS,
+                Map.of("academicYearId", year.getId().toString(), "name", term.getName())
+        ));
     }
 
     @Override

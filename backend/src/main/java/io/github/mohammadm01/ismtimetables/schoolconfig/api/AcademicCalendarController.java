@@ -7,6 +7,7 @@ import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.Cal
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.CreateAcademicTermRequest;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.CreateAcademicYearRequest;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.ReplaceCalendarRequest;
+import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.UpdateAcademicTermRequest;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.UpdateAcademicYearRequest;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.VersionedResult;
 import io.github.mohammadm01.ismtimetables.schoolconfig.application.AcademicCalendarOperations;
@@ -18,6 +19,7 @@ import java.util.UUID;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -99,6 +101,29 @@ public class AcademicCalendarController {
         return ResponseEntity.created(URI.create("/api/v1/academic-years/" + yearId + "/terms/" + created.id()))
                 .cacheControl(CacheControl.noStore())
                 .body(created);
+    }
+
+    @PatchMapping("/{yearId}/terms/{termId}")
+    public ResponseEntity<AcademicTermResponse> updateTerm(
+            @PathVariable UUID yearId,
+            @PathVariable UUID termId,
+            @Valid @RequestBody UpdateAcademicTermRequest body
+    ) {
+        AuthorizedSchool school = tenantPrincipalPort.requireActivePrincipal();
+        AcademicTermResponse updated = calendarOperations.updateAcademicTerm(school, yearId, termId, body);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(updated);
+    }
+
+    @DeleteMapping("/{yearId}/terms/{termId}")
+    public ResponseEntity<Void> deleteTerm(
+            @PathVariable UUID yearId,
+            @PathVariable UUID termId
+    ) {
+        AuthorizedSchool school = tenantPrincipalPort.requireActivePrincipal();
+        calendarOperations.deleteAcademicTerm(school, yearId, termId);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/{yearId}/calendar")

@@ -186,6 +186,15 @@ public class ImportService {
     public record PreviewResult(ImportBatchRecord batch, List<SheetMappingProposal> mappingProposals) {
     }
 
+    public byte[] generateModuleTemplate(ImportScope scope, boolean sample) {
+        try {
+            return templateGenerator.generateModuleTemplate(scope, sample);
+        } catch (IOException ex) {
+            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "TEMPLATE_FAILED",
+                    "Failed to generate Excel template.");
+        }
+    }
+
     public byte[] generateBlankTemplate() {
         try {
             return templateGenerator.generateTemplate(false);
@@ -230,10 +239,28 @@ public class ImportService {
             String fileName,
             byte[] fileBytes
     ) {
-        // Verify academic year belongs to authorized school
-        calendarOps.getAcademicYear(auth, academicYearId);
+        return uploadAndPreview(auth, academicYearId, scope, conflictMode, fileName, fileBytes, 1, false);
+    }
+
+    public PreviewResult uploadAndPreview(
+            AuthorizedSchool auth,
+            UUID academicYearId,
+            ImportScope scope,
+            ConflictMode conflictMode,
+            String fileName,
+            byte[] fileBytes,
+            int headerRow,
+            boolean autoGenerateCodes
+    ) {
+        if (ImportColumnAliases.requiresAcademicYear(scope) && academicYearId == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "ACADEMIC_YEAR_REQUIRED",
+                    "Select an academic year before importing " + scope.name().toLowerCase(Locale.ROOT).replace('_', ' ') + ".");
+        }
+        if (academicYearId != null) {
+            calendarOps.getAcademicYear(auth, academicYearId);
+        }
         long baseRev = schoolConfig.getConfigCompleteness(auth, academicYearId).schedulingConfigRevision();
-        SecureParseResult parsed = parser.parse(fileBytes);
+        SecureParseResult parsed = parser.parse(fileBytes, headerRow);
         Instant now = Instant.now(clock);
         UUID batchId = UUID.randomUUID();
 
@@ -259,8 +286,20 @@ public class ImportService {
 
         for (RawSheetData raw : parsed.sheets().values()) {
             ImportSheetType st = ImportColumnAliases.detectSheetType(raw.sheetName());
+            if (st == null && scope != ImportScope.FULL_SCHOOL && parsed.sheets().size() == 1) {
+                // Single-sheet user workbook (e.g. "Sheet1"): treat it as the explicitly requested scope!
+                for (ImportSheetType cand : ImportSheetType.values()) {
+                    if (cand.scope() == scope) {
+                        st = cand;
+                        break;
+                    }
+                }
+            }
             if (st == null) continue;
             if (scope != ImportScope.FULL_SCHOOL && st.scope() != scope) continue;
+            if (st == ImportSheetType.TEACHERS && autoGenerateCodes) {
+                raw = injectGeneratedTeacherCodes(auth, raw);
+            }
             typedSheets.put(st, raw);
             rawSheetsByType.put(st.name(), raw);
             SheetMappingProposal prop = ImportColumnAliases.proposeMapping(
@@ -482,15 +521,18 @@ public class ImportService {
         }
 
         // 2-11. Batched dependency-ordered commit inside schoolconfig (1 lock, ~20 queries, 1 revision bump!)
+        boolean updateExisting = mode == ConflictMode.CREATE_AND_UPDATE || mode == ConflictMode.UPDATE_ONLY;
+        boolean createMissing = mode != ConflictMode.UPDATE_ONLY;
         BulkImportCommand bulkCmd = new BulkImportCommand(
                 yearId,
-                mode == ConflictMode.CREATE_AND_UPDATE,
+                updateExisting,
+                createMissing,
                 calendarChanged,
                 calendarChanged ? p.calendar().size() : 0,
                 p.standards().stream().map(r -> new StandardItem(r.code(), r.name(), r.sortOrder())).toList(),
                 p.divisions().stream().map(r -> new DivisionItem(r.standardCode(), r.code(), r.name())).toList(),
                 p.subjects().stream().map(r -> new SubjectItem(r.code(), r.name(), r.category(), r.colorHex())).toList(),
-                p.teachers().stream().map(r -> new TeacherItem(r.teacherCode(), r.displayName(), r.employmentType(), r.principalProfile())).toList(),
+                p.teachers().stream().map(r -> new TeacherItem(r.teacherCode(), r.displayName(), r.employmentType(), r.principalProfile(), r.active())).toList(),
                 p.workloads().stream().map(r -> new WorkloadItem(r.teacherCode(), r.teachingEnabled(), r.maxDailyPeriods(), r.maxWeeklyPeriods(), r.minFreePeriodsPerDay(), r.maxConsecutivePeriods(), r.targetWeeklyPeriods())).toList(),
                 p.availabilities().stream().map(r -> new AvailabilityItem(r.teacherCode(), r.dayOfWeek(), r.sequenceNo(), r.state(), r.reason())).toList(),
                 p.curriculum().stream().map(r -> new CurriculumItem(r.standardCode(), r.divisionCode(), r.subjectCode(), r.weeklyPeriods(), r.singlePeriods(), r.doubleBlocks(), r.dailyMaxPeriods(), r.minDistinctDays())).toList(),
@@ -531,35 +573,98 @@ public class ImportService {
 
     private ExistingSnapshot loadExistingSnapshot(AuthorizedSchool auth, UUID yearId) {
         Map<String, StandardResponse> stdByCode = new HashMap<>();
-        for (StandardResponse s : standardOps.listStandards(auth, yearId, null).items()) {
-            stdByCode.put(norm(s.code()), s);
-        }
         Map<String, ClassSectionResponse> divByKey = new HashMap<>();
         Map<UUID, String> divKeyById = new HashMap<>();
-        for (ClassSectionResponse c : classOps.listClassSections(auth, yearId, null, null).items()) {
-            String k = norm(c.standardCode()) + ":" + norm(c.divisionLabel());
-            divByKey.put(k, c);
-            divKeyById.put(c.id(), k);
+        if (yearId != null) {
+            for (StandardResponse s : standardOps.listStandards(auth, yearId, null).items()) {
+                stdByCode.put(norm(s.code()), s);
+            }
+            for (ClassSectionResponse c : classOps.listClassSections(auth, yearId, null, null).items()) {
+                String k = norm(c.standardCode()) + ":" + norm(c.divisionLabel());
+                divByKey.put(k, c);
+                divKeyById.put(c.id(), k);
+            }
         }
         Map<String, SubjectResponse> subjByCode = new HashMap<>();
-        for (SubjectResponse s : subjectOps.listSubjects(auth, null, null, 0, 500, "code,asc").items()) {
-            subjByCode.put(norm(s.code()), s);
+        int sPage = 0;
+        while (true) {
+            var sp = subjectOps.listSubjects(auth, null, null, sPage, 100, "code,asc");
+            for (SubjectResponse s : sp.items()) subjByCode.put(norm(s.code()), s);
+            sPage++;
+            if (sPage >= sp.totalPages() || sp.items().isEmpty()) break;
         }
         Map<String, TeacherResponse> tchByCode = new HashMap<>();
-        for (TeacherResponse t : teacherOps.listTeachers(auth, null, null, null, null, 0, 500, "displayName,asc").items()) {
-            if (t.teacherCode() != null) {
-                tchByCode.put(norm(t.teacherCode()), t);
+        int tPage = 0;
+        while (true) {
+            var tp = teacherOps.listTeachers(auth, null, null, null, null, tPage, 100, "displayName,asc");
+            for (TeacherResponse t : tp.items()) {
+                if (t.teacherCode() != null) tchByCode.put(norm(t.teacherCode()), t);
             }
+            tPage++;
+            if (tPage >= tp.totalPages() || tp.items().isEmpty()) break;
         }
         // Single bulk query instead of 1 query per teacher!
         Map<String, Set<String>> eligCodes = bulkImportOps.loadEligibilityCodesByTeacherCode(auth).subjectCodesByTeacherCode();
         Map<String, TeachingAssignmentResponse> assignByKey = new HashMap<>();
-        for (TeachingAssignmentResponse a : assignmentOps.listAssignments(auth, yearId, null, null, null, null, 0, 1000, "createdAt,asc").items()) {
-            String dk = divKeyById.get(a.classSectionId());
-            if (dk != null) assignByKey.put(dk + ":" + norm(a.subjectCode()), a);
+        int existingCalDays = 0;
+        if (yearId != null) {
+            int aPage = 0;
+            while (true) {
+                var ap = assignmentOps.listAssignments(auth, yearId, null, null, null, null, aPage, 100, "createdAt,asc");
+                for (TeachingAssignmentResponse a : ap.items()) {
+                    String dk = divKeyById.get(a.classSectionId());
+                    if (dk != null) assignByKey.put(dk + ":" + norm(a.subjectCode()), a);
+                }
+                aPage++;
+                if (aPage >= ap.totalPages() || ap.items().isEmpty()) break;
+            }
+            existingCalDays = calendarOps.getCalendar(auth, yearId).body().weeklyTeachingCapacity();
         }
-        int existingCalDays = calendarOps.getCalendar(auth, yearId).body().weeklyTeachingCapacity();
         return new ExistingSnapshot(stdByCode, divByKey, subjByCode, tchByCode, assignByKey, eligCodes, existingCalDays);
+    }
+
+    private RawSheetData injectGeneratedTeacherCodes(AuthorizedSchool auth, RawSheetData raw) {
+        Set<String> usedCodes = new HashSet<>();
+        for (TeacherResponse t : teacherOps.listTeachers(auth, null, null, null, null, 0, 500, "displayName,asc").items()) {
+            if (t.teacherCode() != null && !t.teacherCode().isBlank()) {
+                usedCodes.add(norm(t.teacherCode()));
+            }
+        }
+        SheetMappingProposal prop = ImportColumnAliases.proposeMapping(
+                ImportSheetType.TEACHERS, raw.sheetName(), raw.headers(), Map.of());
+        String codeHeader = prop.mappedFields().get("teacherCode");
+        List<String> headers = new ArrayList<>(raw.headers());
+        int codeCol = codeHeader == null ? -1 : headers.indexOf(codeHeader);
+        if (codeCol < 0) {
+            headers.add(0, "Teacher Code");
+            codeCol = 0;
+        } else {
+            for (var r : raw.rows()) {
+                if (codeCol < r.values().size() && r.values().get(codeCol) != null && !r.values().get(codeCol).isBlank()) {
+                    usedCodes.add(norm(r.values().get(codeCol)));
+                }
+            }
+        }
+        int seq = 1;
+        boolean addedCol = codeHeader == null;
+        List<io.github.mohammadm01.ismtimetables.schoolimport.domain.ImportModels.RawRow> nextRows = new ArrayList<>(raw.rows().size());
+        for (var r : raw.rows()) {
+            List<String> vals = new ArrayList<>(r.values());
+            if (addedCol) {
+                vals.add(0, "");
+            }
+            while (vals.size() <= codeCol) vals.add("");
+            if (vals.get(codeCol) == null || vals.get(codeCol).isBlank()) {
+                String candidate;
+                do {
+                    candidate = String.format("T%03d", seq++);
+                } while (usedCodes.contains(norm(candidate)));
+                usedCodes.add(norm(candidate));
+                vals.set(codeCol, candidate);
+            }
+            nextRows.add(new io.github.mohammadm01.ismtimetables.schoolimport.domain.ImportModels.RawRow(r.rowNumber(), vals));
+        }
+        return new RawSheetData(raw.sheetName(), headers, nextRows);
     }
 
     private static Map<String, List<String>> sampleValues(RawSheetData raw) {

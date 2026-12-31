@@ -32,6 +32,7 @@ public final class ImportModels {
 
     public enum ConflictMode {
         CREATE_ONLY,
+        UPDATE_ONLY,
         CREATE_AND_UPDATE
     }
 
@@ -194,13 +195,34 @@ public final class ImportModels {
     ) {
     }
 
+    public record PreviewRow(
+            ImportSheetType sheetType,
+            int rowNumber,
+            String recordKey,
+            String action,
+            Map<String, String> values,
+            String message,
+            String suggestedFix
+    ) {
+    }
+
     public record TeacherRow(
             int rowNumber,
             String teacherCode,
             String displayName,
             String employmentType,
-            boolean principalProfile
+            boolean principalProfile,
+            Boolean active
     ) {
+        public TeacherRow(
+                int rowNumber,
+                String teacherCode,
+                String displayName,
+                String employmentType,
+                boolean principalProfile
+        ) {
+            this(rowNumber, teacherCode, displayName, employmentType, principalProfile, Boolean.TRUE);
+        }
     }
 
     public record WorkloadRow(

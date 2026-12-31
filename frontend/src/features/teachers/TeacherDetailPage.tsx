@@ -22,6 +22,7 @@ import { EmptyState, ErrorPanel, useToast } from "../../components/ui/Feedback";
 import { ApiClientError } from "../../lib/api/client";
 import { cn } from "../../lib/utilities/cn";
 import { useAuth } from "../auth/AuthProvider";
+import { ExcelActionsBar } from "../import/ExcelActionsBar";
 import type { AppShellContext } from "../../app/layouts/AppShell";
 import type {
   AvailabilityGridDayDto,
@@ -566,27 +567,49 @@ export default function TeacherDetailPage({ principalMode = false }: { principal
               </Badge>
             )}
           </div>
-          {teacher && (
-            <p className="mt-1 text-[12.5px] text-[var(--ism-text-secondary)] font-mono">
-              {teacher.teacherCode ? `${teacher.teacherCode} · ` : ""}ID: {teacher.id}
+          {teacher?.teacherCode && (
+            <p className="mt-1 text-[12.5px] text-[var(--ism-text-secondary)]">
+              Code: {teacher.teacherCode}
             </p>
           )}
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            setGeneralDirty(false);
-            setPolicyDirty(false);
-            setAvailDirty(false);
-            void teacherQuery.refetch();
-            void policyQuery.refetch();
-            void summaryQuery.refetch();
-            void availQuery.refetch();
-          }}
-        >
-          <RefreshCw className="h-3.5 w-3.5" /> Refresh
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <ExcelActionsBar
+            scope={tab === "workload" ? "WORKLOAD" : tab === "availability" ? "AVAILABILITY" : "ELIGIBILITY"}
+            title={
+              tab === "workload"
+                ? "Import teacher workload from Excel"
+                : tab === "availability"
+                ? "Import teacher availability from Excel"
+                : "Import teacher eligibility from Excel"
+            }
+            description={
+              tab === "workload"
+                ? "Bulk update daily, weekly, free-period, and consecutive limits."
+                : tab === "availability"
+                ? "Bulk import unavailable, avoided, preferred, or admin-free slots."
+                : "Bulk import subject and standard eligibility mappings."
+            }
+            schoolId={schoolId}
+            academicYearId={selectedYearId || undefined}
+            requiresAcademicYear
+          />
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setGeneralDirty(false);
+              setPolicyDirty(false);
+              setAvailDirty(false);
+              void teacherQuery.refetch();
+              void policyQuery.refetch();
+              void summaryQuery.refetch();
+              void availQuery.refetch();
+            }}
+          >
+            <RefreshCw className="h-3.5 w-3.5" /> Refresh
+          </Button>
+        </div>
       </div>
 
       {isPrincipal && (

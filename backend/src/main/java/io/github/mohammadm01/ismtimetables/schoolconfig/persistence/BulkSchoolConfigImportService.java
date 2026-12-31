@@ -123,12 +123,16 @@ class BulkSchoolConfigImportService implements BulkSchoolConfigImportOperations 
         // Global lock hierarchy top level: schools -> academic_years (ONCE!)
         SchoolEntity school = schoolRepository.findByIdForUpdate(schoolId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", "School not found."));
-        AcademicYearEntity year = yearRepository.findBySchoolIdAndIdForUpdate(schoolId, yearId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", "Academic year not found."));
-        queries += 2;
-        if (year.getStatus() == AcademicYearStatus.ARCHIVED) {
-            throw new ApiException(HttpStatus.CONFLICT, "ARCHIVED_ACADEMIC_YEAR",
-                    "Cannot import into an archived academic year.");
+        queries++;
+        AcademicYearEntity year = null;
+        if (yearId != null) {
+            year = yearRepository.findBySchoolIdAndIdForUpdate(schoolId, yearId)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", "Academic year not found."));
+            queries++;
+            if (year.getStatus() == AcademicYearStatus.ARCHIVED) {
+                throw new ApiException(HttpStatus.CONFLICT, "ARCHIVED_ACADEMIC_YEAR",
+                        "Cannot import into an archived academic year.");
+            }
         }
 
         int created = 0;
@@ -150,11 +154,13 @@ class BulkSchoolConfigImportService implements BulkSchoolConfigImportOperations 
         // Prefetch existing state in single queries per table
         Map<String, StandardEntity> stdByCode = new HashMap<>();
         Map<UUID, String> stdCodeById = new HashMap<>();
-        for (StandardEntity s : standardRepository.findBySchoolIdAndAcademicYearIdOrderBySortOrderAscIdAsc(schoolId, yearId)) {
-            stdByCode.put(norm(s.getCode()), s);
-            stdCodeById.put(s.getId(), norm(s.getCode()));
+        if (yearId != null) {
+            for (StandardEntity s : standardRepository.findBySchoolIdAndAcademicYearIdOrderBySortOrderAscIdAsc(schoolId, yearId)) {
+                stdByCode.put(norm(s.getCode()), s);
+                stdCodeById.put(s.getId(), norm(s.getCode()));
+            }
+            queries++;
         }
-        queries++;
 
         // 1. Standards
         List<StandardEntity> newStds = new ArrayList<>();
@@ -162,6 +168,10 @@ class BulkSchoolConfigImportService implements BulkSchoolConfigImportOperations 
         for (StandardItem item : cmd.standards()) {
             String k = norm(item.code());
             if (!stdByCode.containsKey(k)) {
+                if (!cmd.createMissing()) {
+                    skipped++;
+                    continue;
+                }
                 int order = item.sortOrder() != null ? item.sortOrder() : nextStdOrder++;
                 StandardEntity se = new StandardEntity(schoolId, yearId, item.code(), item.name(), order, now);
                 newStds.add(se);
@@ -184,19 +194,25 @@ class BulkSchoolConfigImportService implements BulkSchoolConfigImportOperations 
         Map<String, ClassSectionEntity> divByKey = new HashMap<>();
         Map<UUID, String> divKeyById = new HashMap<>();
         Map<UUID, Integer> divCountByStd = new HashMap<>();
-        for (ClassSectionEntity c : classSectionRepository.findBySchoolIdAndAcademicYearIdOrderByStandardIdAscSortOrderAscIdAsc(schoolId, yearId)) {
-            String dk = stdCodeById.get(c.getStandardId()) + ":" + norm(c.getDivisionLabel());
-            divByKey.put(dk, c);
-            divKeyById.put(c.getId(), dk);
-            divCountByStd.merge(c.getStandardId(), 1, Integer::sum);
+        if (yearId != null) {
+            for (ClassSectionEntity c : classSectionRepository.findBySchoolIdAndAcademicYearIdOrderByStandardIdAscSortOrderAscIdAsc(schoolId, yearId)) {
+                String dk = stdCodeById.get(c.getStandardId()) + ":" + norm(c.getDivisionLabel());
+                divByKey.put(dk, c);
+                divKeyById.put(c.getId(), dk);
+                divCountByStd.merge(c.getStandardId(), 1, Integer::sum);
+            }
+            queries++;
         }
-        queries++;
 
         List<ClassSectionEntity> newDivs = new ArrayList<>();
         for (DivisionItem item : cmd.divisions()) {
             String sk = norm(item.standardCode());
             String dk = sk + ":" + norm(item.code());
             if (!divByKey.containsKey(dk)) {
+                if (!cmd.createMissing()) {
+                    skipped++;
+                    continue;
+                }
                 StandardEntity std = stdByCode.get(sk);
                 if (std == null) {
                     throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "UNKNOWN_STANDARD",
@@ -237,6 +253,10 @@ class BulkSchoolConfigImportService implements BulkSchoolConfigImportOperations 
             String color = item.colorHex() == null || item.colorHex().isBlank() ? "#2563EB" : item.colorHex();
             SubjectEntity existing = subjByCode.get(k);
             if (existing == null) {
+                if (!cmd.createMissing()) {
+                    skipped++;
+                    continue;
+                }
                 SubjectEntity se = new SubjectEntity(schoolId, item.code(), item.name(), color, cat, now);
                 newSubjs.add(se);
                 subjByCode.put(k, se);
@@ -277,27 +297,41 @@ class BulkSchoolConfigImportService implements BulkSchoolConfigImportOperations 
         for (TeacherItem item : cmd.teachers()) {
             String k = norm(item.teacherCode());
             EmploymentType emp = EmploymentType.valueOf(item.employmentType());
+            boolean activeVal = item.active() == null || item.active();
             if (item.principalProfile()) {
                 if (principalEntity == null) {
+                    if (!cmd.createMissing()) {
+                        skipped++;
+                        continue;
+                    }
                     principalEntity = new TeacherEntity(
                             schoolId, auth.userId(), item.teacherCode(), item.displayName(), emp, true, now);
                     newTeachers.add(principalEntity);
                     tchC++;
-                } else {
-                    principalEntity.updateProfile(item.teacherCode(), item.displayName(), emp, true, now);
+                } else if (cmd.updateExisting()) {
+                    principalEntity.updateProfile(item.teacherCode(), item.displayName(), emp, activeVal, now);
                     updTeachers.add(principalEntity);
                     tchU++;
+                } else {
+                    skipped++;
                 }
                 tchByCode.put(k, principalEntity);
             } else {
                 TeacherEntity existing = tchByCode.get(k);
                 if (existing == null) {
+                    if (!cmd.createMissing()) {
+                        skipped++;
+                        continue;
+                    }
                     TeacherEntity te = new TeacherEntity(schoolId, null, item.teacherCode(), item.displayName(), emp, false, now);
+                    if (!activeVal) {
+                        te.updateProfile(item.teacherCode(), item.displayName(), emp, false, now);
+                    }
                     newTeachers.add(te);
                     tchByCode.put(k, te);
                     tchC++;
                 } else if (cmd.updateExisting()) {
-                    existing.updateProfile(item.teacherCode(), item.displayName(), emp, true, now);
+                    existing.updateProfile(item.teacherCode(), item.displayName(), emp, activeVal, now);
                     updTeachers.add(existing);
                     tchU++;
                 } else {
@@ -317,6 +351,14 @@ class BulkSchoolConfigImportService implements BulkSchoolConfigImportOperations 
         }
         if (tchC > 0) { created += tchC; perCreated.put("Teachers", tchC); }
         if (tchU > 0) { updated += tchU; perUpdated.put("Teachers", tchU); }
+
+        if (yearId == null) {
+            school.bumpSchedulingConfigRevision(now);
+            schoolRepository.saveAndFlush(school);
+            queries++;
+            return new BulkImportOutcome(created, updated, skipped, school.getSchedulingConfigRevision(),
+                    perCreated, perUpdated, queries);
+        }
 
         // 5. Workload Policies
         Map<UUID, TeacherWorkloadPolicyEntity> polByTeacher = new HashMap<>();

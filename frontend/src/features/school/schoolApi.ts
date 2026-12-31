@@ -61,4 +61,13 @@ export const schoolApi = {
     const res = await http.post<AcademicTermResponse>(`/api/v1/academic-years/${yearId}/terms`, body);
     return res.data;
   },
+
+  async updateTerm(yearId: string, termId: string, body: CreateAcademicTermRequest): Promise<AcademicTermResponse> {
+    const res = await http.patch<AcademicTermResponse>(`/api/v1/academic-years/${yearId}/terms/${termId}`, body);
+    return res.data;
+  },
+
+  async deleteTerm(yearId: string, termId: string): Promise<void> {
+    await http.delete(`/api/v1/academic-years/${yearId}/terms/${termId}`);
+  },
 };

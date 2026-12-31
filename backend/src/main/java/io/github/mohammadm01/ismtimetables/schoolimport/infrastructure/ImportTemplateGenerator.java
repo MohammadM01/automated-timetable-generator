@@ -52,6 +52,65 @@ public class ImportTemplateGenerator {
             {7, 5, 5, 8, 7, 4, 4, 3, 2, 1, 0, 1, 3}
     };
 
+    public byte[] generateModuleTemplate(io.github.mohammadm01.ismtimetables.schoolimport.domain.ImportModels.ImportScope scope, boolean includeSample) throws IOException {
+        if (scope == io.github.mohammadm01.ismtimetables.schoolimport.domain.ImportModels.ImportScope.FULL_SCHOOL) {
+            return generateTemplate(includeSample);
+        }
+        ImportSheetType targetType = null;
+        for (ImportSheetType t : ImportSheetType.values()) {
+            if (t.scope() == scope) {
+                targetType = t;
+                break;
+            }
+        }
+        if (targetType == null) {
+            return generateTemplate(includeSample);
+        }
+        try (XSSFWorkbook wb = new XSSFWorkbook();
+             ByteArrayOutputStream out = new ByteArrayOutputStream(32_768)) {
+            Styles s = new Styles(wb);
+            Sheet sheet = wb.createSheet(targetType.displayName());
+            List<ColumnFieldSpec> specs = ImportColumnAliases.specsFor(targetType);
+            writeHeaderAndDesc(sheet, specs, s);
+            addDropdowns(sheet, targetType);
+            if (includeSample) {
+                populateSampleRows(sheet, targetType);
+            }
+            sheet.setAutoFilter(new org.apache.poi.ss.util.CellRangeAddress(0, 0, 0, specs.size() - 1));
+            autoSize(sheet, specs.size());
+
+            Sheet info = wb.createSheet("Instructions");
+            info.setColumnWidth(0, 26 * 256);
+            info.setColumnWidth(1, 68 * 256);
+            Row tr = info.createRow(0);
+            tr.setHeightInPoints(26);
+            Cell tc = tr.createCell(0);
+            tc.setCellValue("iSM Timetables — " + targetType.displayName() + (includeSample ? " (Sample)" : " (Template)"));
+            tc.setCellStyle(s.header);
+            Cell tc2 = tr.createCell(1);
+            tc2.setCellValue("Upload on the " + targetType.displayName() + " page or in /app/import");
+            tc2.setCellStyle(s.header);
+            String[][] notes = {
+                    {"Sheet name", "Keep the data sheet named '" + targetType.displayName() + "' (or map columns during upload)."},
+                    {"Row 1 & Row 2", "Keep Row 1 headers. Row 2 ([DESC]) is skipped automatically. Enter your records starting on Row 3."},
+                    {"Import modes", "Choose Add new only (default), Update matching only, or Add new & update existing during import."},
+                    {"No formulas", "Paste plain values only. Macros, external links, and encrypted files are blocked for security."},
+                    {"Safety", "Existing school accounts and login credentials are never modified or created by spreadsheet imports."}
+            };
+            for (int i = 0; i < notes.length; i++) {
+                Row r = info.createRow(i + 2);
+                Cell a = r.createCell(0);
+                a.setCellValue(notes[i][0]);
+                a.setCellStyle(s.desc);
+                Cell b = r.createCell(1);
+                b.setCellValue(notes[i][1]);
+                b.setCellStyle(s.body);
+            }
+            wb.write(out);
+            return out.toByteArray();
+        }
+    }
+
     public byte[] generateTemplate(boolean includeSampleFixtureA) throws IOException {
         try (XSSFWorkbook wb = new XSSFWorkbook();
              ByteArrayOutputStream out = new ByteArrayOutputStream(65_536)) {
@@ -175,6 +234,7 @@ public class ImportTemplateGenerator {
             case TEACHERS -> {
                 addList(sheet, h, 2, new String[]{"FULL_TIME", "PART_TIME", "VISITING"});
                 addList(sheet, h, 3, new String[]{"TRUE", "FALSE"});
+                addList(sheet, h, 4, new String[]{"ACTIVE", "INACTIVE"});
             }
             case WORKLOAD -> addList(sheet, h, 1, new String[]{"TRUE", "FALSE"});
             case AVAILABILITY -> addList(sheet, h, 3, new String[]{"UNAVAILABLE", "PREFERRED", "AVOID", "ADMIN_FREE"});
@@ -227,8 +287,8 @@ public class ImportTemplateGenerator {
                 for (int j = 0; j < SUBJ_CODES.length; j++) writeRow(sh, r++, SUBJ_CODES[j], SUBJ_NAMES[j], SUBJ_CATS[j], SUBJ_COLORS[j]);
             }
             case TEACHERS -> {
-                writeRow(sh, r++, "PRINCIPAL", "Dr. Meera Kulkarni", "FULL_TIME", "TRUE");
-                for (int t = 1; t < 44; t++) writeRow(sh, r++, "T" + t, "Faculty T" + t, "FULL_TIME", "FALSE");
+                writeRow(sh, r++, "PRINCIPAL", "Dr. Meera Kulkarni", "FULL_TIME", "TRUE", "ACTIVE");
+                for (int t = 1; t < 44; t++) writeRow(sh, r++, "T" + t, "Faculty T" + t, "FULL_TIME", "FALSE", "ACTIVE");
             }
             case WORKLOAD -> {
                 writeRow(sh, r++, "PRINCIPAL", "TRUE", 2, 7, 0, 2, "");

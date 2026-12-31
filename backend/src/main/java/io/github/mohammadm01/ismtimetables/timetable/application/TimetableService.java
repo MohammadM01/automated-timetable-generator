@@ -660,9 +660,20 @@ public class TimetableService {
             throw new ApiException(HttpStatus.PRECONDITION_REQUIRED, "PRECONDITION_REQUIRED",
                     "If-Match header is required when updating this timetable.");
         }
-        String cleaned = ifMatch.trim().replace("\"", "").replace("W/", "").replace("tv-v", "");
+        String trimmed = ifMatch.trim();
+        if (trimmed.startsWith("W/") || trimmed.startsWith("w/")) {
+            throw preconditionFailed();
+        }
+        if (!trimmed.startsWith("\"tv-v") || !trimmed.endsWith("\"")) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ETAG", "Malformed If-Match ETag value.");
+        }
+        String digits = trimmed.substring(5, trimmed.length() - 1);
         try {
-            return Long.parseLong(cleaned);
+            long parsed = Long.parseLong(digits);
+            if (parsed < 0) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ETAG", "Malformed If-Match ETag value.");
+            }
+            return parsed;
         } catch (NumberFormatException ex) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ETAG", "Malformed If-Match ETag value.");
         }

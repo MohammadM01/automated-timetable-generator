@@ -159,8 +159,8 @@ class BackendFoundationIntegrationTest {
     void flywayExecutedFoundationMigrationOnFreshDatabase() {
         MigrationInfo current = flyway.info().current();
         assertThat(current).isNotNull();
-        assertThat(current.getVersion().getVersion()).isEqualTo("16");
-        assertThat(current.getDescription()).isEqualTo("data management and controlled deletion");
+        assertThat(current.getVersion().getVersion()).isEqualTo("17");
+        assertThat(current.getDescription()).isEqualTo("import modes and optional year");
         assertThat(current.getState().isApplied()).isTrue();
         assertThat(current.getChecksum()).isNotNull();
     }

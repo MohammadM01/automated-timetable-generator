@@ -15,7 +15,19 @@ export type ImportScope =
   | "ASSIGNMENTS"
   | "LOCKED_LESSONS";
 
-export type ConflictMode = "CREATE_ONLY" | "CREATE_AND_UPDATE";
+export type ConflictMode = "CREATE_ONLY" | "UPDATE_ONLY" | "CREATE_AND_UPDATE";
+
+export interface ModuleCounts {
+  teachers: number;
+  standards: number;
+  divisions: number;
+  subjects: number;
+  curriculum: number;
+  assignments: number;
+  calendarSlots: number;
+  lockedLessons: number;
+  rooms: number;
+}
 
 export interface ImportIssue {
   sheet: string;
@@ -123,6 +135,39 @@ export const importApi = {
     downloadXlsx("/api/v1/imports/templates/blank", "ism-timetables-blank-template.xlsx"),
   downloadSampleTemplate: () =>
     downloadXlsx("/api/v1/imports/templates/sample", "ism-timetables-sample-school.xlsx"),
+  downloadModuleTemplate: (scope: ImportScope, sample = false) => {
+    const fileMap: Record<ImportScope, string> = {
+      FULL_SCHOOL: sample ? "iSM-Sample-School.xlsx" : "iSM-School-Template.xlsx",
+      TEACHERS: sample ? "iSM-Teachers-Sample.xlsx" : "iSM-Teachers-Template.xlsx",
+      STANDARDS: sample ? "iSM-Standards-Sample.xlsx" : "iSM-Standards-Template.xlsx",
+      DIVISIONS: sample ? "iSM-Classes-Sample.xlsx" : "iSM-Classes-Template.xlsx",
+      SUBJECTS: sample ? "iSM-Subjects-Sample.xlsx" : "iSM-Subjects-Template.xlsx",
+      CURRICULUM: sample ? "iSM-Curriculum-Sample.xlsx" : "iSM-Curriculum-Template.xlsx",
+      ASSIGNMENTS: sample ? "iSM-Assignments-Sample.xlsx" : "iSM-Assignments-Template.xlsx",
+      CALENDAR: sample ? "iSM-Calendar-Sample.xlsx" : "iSM-Calendar-Template.xlsx",
+      WORKLOAD: sample ? "iSM-Teacher-Workload-Sample.xlsx" : "iSM-Teacher-Workload-Template.xlsx",
+      AVAILABILITY: sample ? "iSM-Teacher-Availability-Sample.xlsx" : "iSM-Teacher-Availability-Template.xlsx",
+      ELIGIBILITY: sample ? "iSM-Teacher-Eligibility-Sample.xlsx" : "iSM-Teacher-Eligibility-Template.xlsx",
+      LOCKED_LESSONS: sample ? "iSM-Fixed-Periods-Sample.xlsx" : "iSM-Fixed-Periods-Template.xlsx",
+    };
+    return downloadXlsx(`/api/v1/imports/templates/${scope}?sample=${sample}`, fileMap[scope]);
+  },
+  exportModuleExcel: (scope: ImportScope, academicYearId?: string) => {
+    const qs = academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : "";
+    const label = scope.toLowerCase().replaceAll("_", "-");
+    return downloadXlsx(`/api/v1/imports/exports/${scope}${qs}`, `iSM-${label}-export.xlsx`);
+  },
+  exportRoomsExcel: (academicYearId?: string) => {
+    const qs = academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : "";
+    return downloadXlsx(`/api/v1/imports/exports/rooms${qs}`, "iSM-Rooms-Export.xlsx");
+  },
+  async getModuleCounts(academicYearId?: string, signal?: AbortSignal): Promise<ModuleCounts> {
+    const res = await http.get<ModuleCounts>("/api/v1/imports/counts", {
+      params: academicYearId ? { academicYearId } : undefined,
+      signal,
+    });
+    return res.data;
+  },
   downloadErrorWorkbook: (batchId: string) =>
     downloadXlsx(`/api/v1/imports/${batchId}/errors.xlsx`, "ism-import-validation-errors.xlsx"),
 
@@ -136,16 +181,20 @@ export const importApi = {
 
   async uploadPreview(params: {
     file: File;
-    academicYearId: string;
+    academicYearId?: string;
     scope: ImportScope;
     conflictMode: ConflictMode;
+    headerRow?: number;
+    autoGenerateCodes?: boolean;
   }): Promise<ImportPreviewResponse> {
     const csrf = await ensureCsrfToken();
     const form = new FormData();
     form.append("file", params.file);
-    form.append("academicYearId", params.academicYearId);
+    if (params.academicYearId) form.append("academicYearId", params.academicYearId);
     form.append("scope", params.scope);
     form.append("conflictMode", params.conflictMode);
+    if (params.headerRow && params.headerRow > 1) form.append("headerRow", String(params.headerRow));
+    if (params.autoGenerateCodes) form.append("autoGenerateCodes", "true");
     const res = await http.post<ImportPreviewResponse>("/api/v1/imports/preview", form, {
       headers: {
         "Content-Type": "multipart/form-data",

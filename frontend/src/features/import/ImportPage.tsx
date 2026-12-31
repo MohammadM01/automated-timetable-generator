@@ -1,441 +1,518 @@
-import { useEffect, useRef, useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useOutletContext } from "react-router-dom";
 import {
-  ArrowRight,
+  AlertCircle,
+  BookOpen,
+  Building2,
+  Calendar,
+  CalendarClock,
   CheckCircle2,
+  Clock,
   Download,
   FileSpreadsheet,
-  RefreshCw,
+  GraduationCap,
+  Layers,
+  Link2,
+  Lock,
+  ShieldCheck,
+  Sliders,
   Upload,
+  Users,
 } from "lucide-react";
 import { Badge, Card } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
-import { EmptyState, ErrorPanel, useToast } from "../../components/ui/Feedback";
+import { Field } from "../../components/ui/Input";
+import { useToast } from "../../components/ui/Feedback";
 import { ApiClientError } from "../../lib/api/client";
-import { cn, formatNumber } from "../../lib/utilities/cn";
 import type { AppShellContext } from "../../app/layouts/AppShell";
 import { useAuth } from "../auth/AuthProvider";
-import { schoolApi } from "../school/schoolApi";
 import {
-  importApi,
   type ConflictMode,
+  importApi,
   type ImportBatchSummary,
   type ImportCommitResult,
+  type ImportPreviewResponse,
   type ImportScope,
-  type SheetMappingProposal,
 } from "./importApi";
-import { ColumnMappingPanel } from "./ColumnMappingPanel";
+import { ImportWizardDialog } from "./ImportWizardDialog";
 
-const SCOPE_OPTIONS: Array<{ value: ImportScope; label: string }> = [
-  { value: "FULL_SCHOOL", label: "Full school workbook" },
-  { value: "CALENDAR", label: "Academic calendar only" },
-  { value: "STANDARDS", label: "Standards only" },
-  { value: "DIVISIONS", label: "Class divisions only" },
-  { value: "SUBJECTS", label: "Subjects only" },
-  { value: "TEACHERS", label: "Teachers only" },
-  { value: "WORKLOAD", label: "Teacher workload only" },
-  { value: "AVAILABILITY", label: "Teacher availability only" },
-  { value: "CURRICULUM", label: "Curriculum only" },
-  { value: "ELIGIBILITY", label: "Teacher eligibility only" },
-  { value: "ASSIGNMENTS", label: "Teaching assignments only" },
-  { value: "LOCKED_LESSONS", label: "Locked lessons only" },
-];
+interface ModuleCardConfig {
+  scope: ImportScope;
+  title: string;
+  description: string;
+  icon: typeof Users;
+  requiresYear: boolean;
+  countKey?: "teachers" | "divisions" | "subjects" | "curriculum" | "assignments" | "calendarSlots" | "lockedLessons";
+  prerequisite?: string;
+}
 
-const STEPS = [
-  "Download template",
-  "Upload workbook",
-  "Validate & preview",
-  "Confirm import",
-  "Review school",
+const INDIVIDUAL_CARDS: ModuleCardConfig[] = [
+  {
+    scope: "TEACHERS",
+    title: "Teachers",
+    description: "Add or update faculty members using codes, names, employment types, and status.",
+    icon: Users,
+    requiresYear: false,
+    countKey: "teachers",
+  },
+  {
+    scope: "DIVISIONS",
+    title: "Classes & divisions",
+    description: "Bulk add class sections under each standard for the selected year.",
+    icon: GraduationCap,
+    requiresYear: true,
+    countKey: "divisions",
+    prerequisite: "Requires an academic year and standards.",
+  },
+  {
+    scope: "SUBJECTS",
+    title: "Subjects",
+    description: "Maintain your school-wide subject catalogue, categories, and colors.",
+    icon: BookOpen,
+    requiresYear: false,
+    countKey: "subjects",
+  },
+  {
+    scope: "CURRICULUM",
+    title: "Curriculum",
+    description: "Define weekly periods, single lessons, and double blocks per standard or division.",
+    icon: Layers,
+    requiresYear: true,
+    countKey: "curriculum",
+    prerequisite: "Requires standards and subjects.",
+  },
+  {
+    scope: "ASSIGNMENTS",
+    title: "Teaching assignments",
+    description: "Link teachers to class-subject pairs. Weekly periods come from curriculum.",
+    icon: Link2,
+    requiresYear: true,
+    countKey: "assignments",
+    prerequisite: "Requires teachers, classes, and curriculum.",
+  },
+  {
+    scope: "CALENDAR",
+    title: "Academic calendar",
+    description: "Upload working days, period bell timings, assembly, recess, and lunch slots.",
+    icon: Calendar,
+    requiresYear: true,
+    countKey: "calendarSlots",
+    prerequisite: "Requires an academic year.",
+  },
+  {
+    scope: "WORKLOAD",
+    title: "Teacher workload",
+    description: "Set daily, weekly, free-period, and consecutive limits for each teacher.",
+    icon: Sliders,
+    requiresYear: true,
+    prerequisite: "Requires teachers and an academic year.",
+  },
+  {
+    scope: "AVAILABILITY",
+    title: "Teacher availability",
+    description: "Mark unavailable, avoided, preferred, or admin-free periods.",
+    icon: Clock,
+    requiresYear: true,
+    prerequisite: "Requires teachers and calendar timings.",
+  },
+  {
+    scope: "ELIGIBILITY",
+    title: "Teacher eligibility",
+    description: "Specify which subjects and standards each teacher can teach.",
+    icon: ShieldCheck,
+    requiresYear: true,
+    prerequisite: "Requires teachers and subjects.",
+  },
+  {
+    scope: "LOCKED_LESSONS",
+    title: "Fixed periods",
+    description: "Pin specific single or double lessons to fixed days and periods.",
+    icon: Lock,
+    requiresYear: true,
+    countKey: "lockedLessons",
+    prerequisite: "Requires teaching assignments and calendar.",
+  },
 ];
 
 export default function ImportPage() {
   const { user } = useAuth();
   const schoolId = user?.membership.schoolId ?? "";
-  const { selectedYearId, setSelectedYearId, setYears } = useOutletContext<AppShellContext>();
-  const queryClient = useQueryClient();
-  const toast = useToast();
-  const fileRef = useRef<HTMLInputElement>(null);
+  const { selectedYearId, years } = useOutletContext<AppShellContext>();
+  const qc = useQueryClient();
+  const { notify } = useToast();
 
-  const yearsQuery = useQuery({
-    queryKey: ["school", schoolId, "academic-years"],
-    queryFn: ({ signal }) => schoolApi.listYears(signal),
+  const [section, setSection] = useState<"individual" | "full">("individual");
+  const [wizardCard, setWizardCard] = useState<ModuleCardConfig | null>(null);
+
+  // ---- Complete school workbook state (preserves full 12/16-sheet flow!) ----
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [conflictMode, setConflictMode] = useState<ConflictMode>("CREATE_ONLY");
+  const [preview, setPreview] = useState<ImportPreviewResponse | null>(null);
+  const [commitResult, setCommitResult] = useState<ImportCommitResult | null>(null);
+  const [fullError, setFullError] = useState<string | null>(null);
+  const [mappingDraft, setMappingDraft] = useState<Record<string, Record<string, string>>>({});
+
+  const selectedYear = years.find((y) => y.id === selectedYearId) ?? null;
+
+  const countsQuery = useQuery({
+    queryKey: ["school", schoolId, "import-counts", selectedYearId],
+    queryFn: ({ signal }) => importApi.getModuleCounts(selectedYearId || undefined, signal),
     enabled: Boolean(schoolId),
   });
 
-  useEffect(() => {
-    if (!yearsQuery.data) return;
-    setYears(yearsQuery.data);
-    if (!selectedYearId && yearsQuery.data.length > 0) {
-      setSelectedYearId((yearsQuery.data.find((y) => y.status === "ACTIVE") ?? yearsQuery.data[0]).id);
-    }
-  }, [yearsQuery.data, selectedYearId, setSelectedYearId, setYears]);
-
-  const [scope, setScope] = useState<ImportScope>("FULL_SCHOOL");
-  const [conflictMode, setConflictMode] = useState<ConflictMode>("CREATE_ONLY");
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [batch, setBatch] = useState<ImportBatchSummary | null>(null);
-  const [proposals, setProposals] = useState<SheetMappingProposal[]>([]);
-  const [commitResult, setCommitResult] = useState<ImportCommitResult | null>(null);
-  const [errorFilter, setErrorFilter] = useState<"ALL" | "ERROR" | "WARNING">("ALL");
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [busyDownload, setBusyDownload] = useState<string | null>(null);
-
-  const recentQuery = useQuery({
-    queryKey: ["school", schoolId, "imports", selectedYearId],
-    queryFn: ({ signal }) => importApi.listRecent(selectedYearId ?? undefined, signal),
-    enabled: Boolean(schoolId && selectedYearId),
+  const historyQuery = useQuery({
+    queryKey: ["imports", schoolId, "history", selectedYearId],
+    queryFn: ({ signal }) => importApi.listRecent(selectedYearId || undefined, signal),
+    enabled: Boolean(schoolId),
   });
 
   const previewMut = useMutation({
     mutationFn: () => {
-      if (!selectedFile || !selectedYearId) throw new Error("Choose an academic year and .xlsx file.");
-      return importApi.uploadPreview({ file: selectedFile, academicYearId: selectedYearId, scope, conflictMode });
+      if (!file) throw new Error("Choose an Excel (.xlsx) workbook first.");
+      if (!selectedYearId) throw new Error("Select an academic year before importing a complete school workbook.");
+      return importApi.uploadPreview({ file, academicYearId: selectedYearId, scope: "FULL_SCHOOL", conflictMode });
     },
     onSuccess: (res) => {
-      setActionError(null);
+      setFullError(null);
       setCommitResult(null);
-      setBatch(res.batch);
-      setProposals(res.mappingProposals);
-      void recentQuery.refetch();
-      toast.notify({
-        tone: res.batch.summary.errors > 0 ? "danger" : "success",
-        title: res.batch.summary.errors > 0 ? "Validation found issues" : "Workbook ready to import",
-        description: `${res.batch.summary.toCreate} create · ${res.batch.summary.toUpdate} update · ${res.batch.summary.errors} error(s)`,
-      });
+      setPreview(res);
+      const next: Record<string, Record<string, string>> = {};
+      for (const p of res.mappingProposals) next[p.sheetType] = { ...p.mappedFields };
+      setMappingDraft(next);
     },
-    onError: (err) => setActionError(err instanceof ApiClientError ? err.message : "Upload failed."),
+    onError: (err) => setFullError(err instanceof ApiClientError ? err.message : "Could not validate workbook."),
   });
 
   const remapMut = useMutation({
-    mutationFn: (mappingOverrides: Record<string, Record<string, string>>) => {
-      if (!batch) throw new Error("No active preview batch.");
-      return importApi.remapBatch(batch.id, { conflictMode: batch.conflictMode, mappingOverrides });
-    },
+    mutationFn: () =>
+      importApi.remapBatch(preview!.batch.id, { conflictMode, mappingOverrides: mappingDraft }),
     onSuccess: (res) => {
-      setActionError(null);
-      setCommitResult(null);
-      setBatch(res.batch);
-      setProposals(res.mappingProposals);
-      void recentQuery.refetch();
-      toast.notify({
-        tone: res.batch.status === "VALIDATED" ? "success" : "danger",
-        title: res.batch.status === "VALIDATED" ? "Mapping saved & validated" : "Mapping updated",
-        description: `${res.batch.summary.toCreate} create · ${res.batch.summary.toUpdate} update · ${res.batch.summary.errors} error(s)`,
-      });
+      setFullError(null);
+      setPreview(res);
     },
-    onError: (err) => setActionError(err instanceof ApiClientError ? err.message : "Could not update column mapping."),
+    onError: (err) => setFullError(err instanceof ApiClientError ? err.message : "Could not revalidate column mapping."),
   });
 
   const commitMut = useMutation({
-    mutationFn: () => {
-      if (!batch) throw new Error("No validated batch.");
-      return importApi.commitBatch(
-        batch.id,
-        { conflictMode: batch.conflictMode, expectedConfigRevision: batch.baseConfigRevision },
-        `import-${batch.id}`
-      );
-    },
+    mutationFn: () =>
+      importApi.commitBatch(
+        preview!.batch.id,
+        { conflictMode, expectedConfigRevision: preview!.batch.baseConfigRevision },
+        `full-imp-${preview!.batch.id}-${preview!.batch.baseConfigRevision}`
+      ),
     onSuccess: (res) => {
-      setActionError(null);
+      setFullError(null);
       setCommitResult(res);
-      setBatch((prev) => (prev ? { ...prev, status: "COMMITTED", result: res } : prev));
-      void queryClient.invalidateQueries({ queryKey: ["school", schoolId] });
-      toast.notify({
-        tone: "success",
-        title: "School configuration imported",
-        description: `${res.createdCount} created · ${res.updatedCount} updated`,
-      });
+      void qc.invalidateQueries({ queryKey: ["school", schoolId] });
+      void qc.invalidateQueries({ queryKey: ["imports", schoolId] });
+      notify({ tone: "success", title: `School import complete (${res.createdCount} added, ${res.updatedCount} updated)` });
     },
-    onError: (err) => setActionError(err instanceof ApiClientError ? err.message : "Import failed."),
+    onError: (err) => setFullError(err instanceof ApiClientError ? err.message : "Could not complete import."),
   });
 
-  async function handleDownload(kind: "blank" | "sample" | "errors") {
-    setBusyDownload(kind);
-    try {
-      if (kind === "blank") await importApi.downloadBlankTemplate();
-      else if (kind === "sample") await importApi.downloadSampleTemplate();
-      else if (batch) await importApi.downloadErrorWorkbook(batch.id);
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Download failed.");
-    } finally {
-      setBusyDownload(null);
-    }
-  }
+  const sortedHistory = useMemo<ImportBatchSummary[]>(
+    () => (historyQuery.data ?? []).slice(0, 10),
+    [historyQuery.data]
+  );
 
-  const activeStep = commitResult ? 4 : batch ? (batch.status === "VALIDATED" ? 3 : 2) : selectedFile ? 1 : 0;
-  const filteredIssues = (batch?.errors ?? []).filter((e) => errorFilter === "ALL" || e.severity === errorFilter);
-
-  if (!selectedYearId && !yearsQuery.isLoading) {
-    return (
-      <EmptyState
-        icon={<FileSpreadsheet className="h-5 w-5" />}
-        title="Create an academic year first"
-        description="Excel imports attach imported calendars, classes, curriculum, and assignments to an academic year."
-        action={<Link to="/app/school-settings"><Button>Go to school settings</Button></Link>}
-      />
-    );
-  }
+  const counts = countsQuery.data;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-[var(--ism-text)]">
+          <p className="text-[12.5px] font-medium text-[var(--ism-text-secondary)]">
+            {selectedYear ? `Viewing academic year ${selectedYear.label}` : "School-level imports work immediately without an academic year"}
+          </p>
+          <h1 className="mt-1 text-[22px] font-semibold tracking-[-0.025em] text-[var(--ism-text)]">
             Import school data
           </h1>
           <p className="mt-1 text-[13.5px] text-[var(--ism-text-secondary)]">
-            Upload a formatted Excel workbook to onboard teachers, classes, curriculum, assignments, and schedules in one step.
+            Choose what you want to import or set up your entire school using one workbook.
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => void recentQuery.refetch()}>
-          <RefreshCw className="h-3.5 w-3.5" /> Refresh history
-        </Button>
       </div>
 
-      {/* Guided Stepper */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-        {STEPS.map((label, idx) => (
-          <div
-            key={label}
-            className={cn(
-              "rounded-lg border px-3 py-2 text-[12px] font-medium flex items-center gap-2",
-              idx < activeStep
-                ? "border-[var(--ism-success-border)] bg-[var(--ism-success-bg)]/50 text-[var(--ism-success)]"
-                : idx === activeStep
-                  ? "border-[var(--ism-primary)] bg-[var(--ism-primary-soft)] text-[var(--ism-primary-text)]"
-                  : "border-[var(--ism-border)] text-[var(--ism-text-muted)]"
-            )}
-          >
-            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-current text-[10.5px] tabular-nums">
-              {idx < activeStep ? "✓" : idx + 1}
-            </span>
-            <span className="truncate">{label}</span>
-          </div>
-        ))}
+      {/* Primary choice switch */}
+      <div role="tablist" aria-label="Import options" className="inline-flex flex-wrap gap-1 rounded-xl border border-[var(--ism-border)] bg-[var(--ism-surface-muted)] p-1">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === "individual"}
+          onClick={() => setSection("individual")}
+          className={`rounded-lg px-4 py-2 text-[13.5px] font-medium transition cursor-pointer ${
+            section === "individual"
+              ? "bg-[var(--ism-surface)] text-[var(--ism-text)] shadow-xs"
+              : "text-[var(--ism-text-secondary)] hover:text-[var(--ism-text)]"
+          }`}
+        >
+          1. Import individual records
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === "full"}
+          onClick={() => setSection("full")}
+          className={`rounded-lg px-4 py-2 text-[13.5px] font-medium transition cursor-pointer ${
+            section === "full"
+              ? "bg-[var(--ism-surface)] text-[var(--ism-text)] shadow-xs"
+              : "text-[var(--ism-text-secondary)] hover:text-[var(--ism-text)]"
+          }`}
+        >
+          2. Import complete school
+        </button>
       </div>
 
-      {actionError && <ErrorPanel title="Import error" message={actionError} onRetry={() => setActionError(null)} />}
+      {/* Section 1: Individual import cards */}
+      {section === "individual" && (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {INDIVIDUAL_CARDS.map((card) => {
+            const Icon = card.icon;
+            const currentCount = card.countKey && counts ? counts[card.countKey] : null;
+            const missingYear = card.requiresYear && !selectedYearId;
+            return (
+              <Card key={card.scope} className="flex flex-col justify-between p-5 space-y-4">
+                <div className="space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--ism-primary)]/10 text-[var(--ism-primary)]">
+                      <Icon className="h-5 w-5" />
+                    </div>
+                    {currentCount !== null && (
+                      <Badge tone="neutral">{currentCount} records</Badge>
+                    )}
+                  </div>
+                  <div>
+                    <h2 className="text-[15.5px] font-semibold text-[var(--ism-text)]">{card.title}</h2>
+                    <p className="mt-1 text-[13px] leading-relaxed text-[var(--ism-text-secondary)]">{card.description}</p>
+                  </div>
+                  {missingYear ? (
+                    <p className="text-[12px] font-medium text-amber-700 dark:text-amber-400">
+                      Select an academic year in the top bar first.
+                    </p>
+                  ) : card.prerequisite ? (
+                    <p className="text-[12px] text-[var(--ism-text-muted)]">{card.prerequisite}</p>
+                  ) : null}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={missingYear}
+                    onClick={() => setWizardCard(card)}
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5" /> Import Excel
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void importApi.downloadModuleTemplate(card.scope, false)}
+                  >
+                    <Download className="h-3.5 w-3.5" /> Template
+                  </Button>
+                </div>
+              </Card>
+            );
+          })}
 
-      {/* Step 1 & 2: Templates + Upload */}
-      <div className="grid gap-5 lg:grid-cols-[0.9fr_1.1fr]">
-        <Card className="p-5 space-y-4 h-fit">
+          {/* Rooms card linking directly to Rooms page Excel manager (16-sheet compatible) */}
+          <Card className="flex flex-col justify-between p-5 space-y-4">
+            <div className="space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--ism-primary)]/10 text-[var(--ism-primary)]">
+                  <Building2 className="h-5 w-5" />
+                </div>
+                {counts && <Badge tone="neutral">{counts.rooms} rooms</Badge>}
+              </div>
+              <div>
+                <h2 className="text-[15.5px] font-semibold text-[var(--ism-text)]">Rooms &amp; laboratories</h2>
+                <p className="mt-1 text-[13px] leading-relaxed text-[var(--ism-text-secondary)]">
+                  Manage optional classrooms, labs, equipment, capacities, and availability.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Link to="/app/rooms">
+                <Button variant="primary" size="sm">
+                  <FileSpreadsheet className="h-3.5 w-3.5" /> Open Rooms import
+                </Button>
+              </Link>
+              <Button variant="outline" size="sm" onClick={() => void importApi.exportRoomsExcel(selectedYearId || undefined)}>
+                <Download className="h-3.5 w-3.5" /> Export Excel
+              </Button>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {/* Section 2: Complete school workbook */}
+      {section === "full" && (
+        <Card className="p-5 sm:p-6 space-y-5">
           <div>
-            <h2 className="text-[15.5px] font-semibold text-[var(--ism-text)]">1. Download Excel template</h2>
-            <p className="mt-1 text-[12.5px] text-[var(--ism-text-secondary)]">
-              Includes column instructions, dropdown validations, and stable code links across all 11 school sheets.
+            <h2 className="text-[17px] font-semibold text-[var(--ism-text)]">Complete school workbook (12 or 16 sheets)</h2>
+            <p className="mt-1 text-[13px] text-[var(--ism-text-secondary)]">
+              Use this when setting up an entire school in one upload — includes calendar, standards, classes, subjects, teachers, curriculum, eligibility, assignments, and fixed periods (plus optional rooms).
             </p>
           </div>
-          <div className="flex flex-col gap-2.5">
-            <Button variant="primary" size="sm" loading={busyDownload === "blank"} onClick={() => void handleDownload("blank")}>
-              <Download className="h-4 w-4" /> Download blank template (.xlsx)
+
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" onClick={() => void importApi.downloadBlankTemplate()}>
+              <Download className="h-3.5 w-3.5" /> Blank master template
             </Button>
-            <Button variant="outline" size="sm" loading={busyDownload === "sample"} onClick={() => void handleDownload("sample")}>
-              <FileSpreadsheet className="h-4 w-4" /> Download sample school workbook (.xlsx)
+            <Button variant="outline" size="sm" onClick={() => void importApi.downloadSampleTemplate()}>
+              <Download className="h-3.5 w-3.5" /> Sample school workbook
             </Button>
           </div>
-          <p className="text-[11.5px] text-[var(--ism-text-muted)] leading-relaxed">
-            The sample workbook contains a fictional 44-teacher, 22-class school (1,096 weekly periods) for safe testing. Do not upload formulas or macros.
-          </p>
-        </Card>
 
-        <Card className="p-5 space-y-4">
-          <h2 className="text-[15.5px] font-semibold text-[var(--ism-text)]">2. Upload &amp; validate workbook</h2>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="space-y-1 text-[12.5px] font-medium text-[var(--ism-text-secondary)]">
-              <span>Import scope</span>
+          {!selectedYearId && (
+            <div role="alert" className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-[13px] text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+              <CalendarClock className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>Create and select an academic year in School settings before importing a complete school workbook.</span>
+            </div>
+          )}
+
+          {fullError && (
+            <div role="alert" className="flex items-start gap-2 rounded-lg border border-[var(--ism-danger-border)] bg-[var(--ism-danger-bg)] p-3 text-[13px]">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ism-danger)]" />
+              <span>{fullError}</span>
+            </div>
+          )}
+
+          <div className="grid gap-4 sm:grid-cols-[1.5fr_1fr]">
+            <Field label="Upload complete workbook (.xlsx)" htmlFor="full-imp-file">
+              <div className="flex items-center gap-2">
+                <input
+                  id="full-imp-file"
+                  ref={fileRef}
+                  type="file"
+                  accept=".xlsx"
+                  className="block w-full rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface)] px-3 py-2 text-[13px]"
+                  onChange={(e) => {
+                    setFile(e.target.files?.[0] ?? null);
+                    setPreview(null);
+                    setCommitResult(null);
+                    setFullError(null);
+                  }}
+                />
+              </div>
+            </Field>
+            <Field label="Import mode" htmlFor="full-imp-mode">
               <select
-                value={scope}
-                onChange={(e) => setScope(e.target.value as ImportScope)}
-                className="h-9 w-full rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface)] px-2.5 text-[13px] text-[var(--ism-text)]"
-              >
-                {SCOPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
-            </label>
-            <label className="space-y-1 text-[12.5px] font-medium text-[var(--ism-text-secondary)]">
-              <span>Existing record handling</span>
-              <select
+                id="full-imp-mode"
                 value={conflictMode}
                 onChange={(e) => setConflictMode(e.target.value as ConflictMode)}
-                className="h-9 w-full rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface)] px-2.5 text-[13px] text-[var(--ism-text)]"
+                className="h-10 w-full rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface)] px-3 text-[13.5px]"
               >
-                <option value="CREATE_ONLY">Create new only (safest default)</option>
-                <option value="CREATE_AND_UPDATE">Create new &amp; update matching codes</option>
+                <option value="CREATE_ONLY">Add new records only</option>
+                <option value="UPDATE_ONLY">Update matching records only</option>
+                <option value="CREATE_AND_UPDATE">Add new and update existing</option>
               </select>
-            </label>
+            </Field>
           </div>
 
-          <div
-            onClick={() => fileRef.current?.click()}
-            className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--ism-border-strong)] bg-[var(--ism-surface-muted)]/35 p-6 text-center cursor-pointer hover:border-[var(--ism-primary)] transition-colors"
-          >
-            <Upload className="h-5 w-5 text-[var(--ism-primary-text)]" />
-            <p className="mt-2 text-[13.5px] font-medium text-[var(--ism-text)]">
-              {selectedFile ? selectedFile.name : "Click to select an .xlsx workbook"}
-            </p>
-            <p className="mt-0.5 text-[11.5px] text-[var(--ism-text-muted)]">
-              Maximum 5 MB · Plain .xlsx values only (no macros, encryption, or formulas)
-            </p>
-            <input
-              ref={fileRef}
-              type="file"
-              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-              className="hidden"
-              onChange={(e) => {
-                setSelectedFile(e.target.files?.[0] ?? null);
-                setBatch(null);
-                setCommitResult(null);
-              }}
-            />
-          </div>
-
-          <div className="flex justify-end">
+          <div className="flex flex-wrap gap-2">
             <Button
-              disabled={!selectedFile || previewMut.isPending}
+              variant="primary"
+              size="sm"
+              disabled={!file || !selectedYearId}
               loading={previewMut.isPending}
               onClick={() => previewMut.mutate()}
             >
-              Validate &amp; preview <ArrowRight className="h-4 w-4" />
+              <Upload className="h-3.5 w-3.5" /> Validate &amp; preview
             </Button>
-          </div>
-        </Card>
-      </div>
-
-      {/* Step 3 & 4: Preview, Issues & Confirm */}
-      {batch && (
-        <Card className="p-5 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-[16px] font-semibold text-[var(--ism-text)]">Preview: {batch.fileName}</h2>
-              <Badge tone={batch.status === "COMMITTED" || batch.status === "VALIDATED" ? "success" : "danger"}>
-                {batch.status}
-              </Badge>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {batch.errors.length > 0 && (
-                <Button variant="outline" size="sm" loading={busyDownload === "errors"} onClick={() => void handleDownload("errors")}>
-                  <Download className="h-3.5 w-3.5" /> Download error workbook
-                </Button>
-              )}
-              {batch.status === "VALIDATED" && !commitResult && (
-                <Button size="sm" loading={commitMut.isPending} onClick={() => commitMut.mutate()}>
-                  <CheckCircle2 className="h-4 w-4" /> Confirm &amp; import
-                </Button>
-              )}
-            </div>
+            {preview && preview.batch.status === "NEEDS_MAPPING" && (
+              <Button variant="outline" size="sm" loading={remapMut.isPending} onClick={() => remapMut.mutate()}>
+                Revalidate mapping
+              </Button>
+            )}
+            {preview && preview.batch.status === "VALIDATED" && !commitResult && (
+              <Button variant="primary" size="sm" loading={commitMut.isPending} onClick={() => commitMut.mutate()}>
+                <CheckCircle2 className="h-3.5 w-3.5" /> Confirm &amp; import
+              </Button>
+            )}
+            {preview && preview.batch.errors.length > 0 && (
+              <Button variant="outline" size="sm" onClick={() => void importApi.downloadErrorWorkbook(preview.batch.id)}>
+                <Download className="h-3.5 w-3.5" /> Download error report
+              </Button>
+            )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
-            {[
-              { label: "To create", val: batch.summary.toCreate, cls: "text-[var(--ism-success)]" },
-              { label: "To update", val: batch.summary.toUpdate, cls: "text-[var(--ism-primary-text)]" },
-              { label: "Unchanged", val: batch.summary.unchanged, cls: "text-[var(--ism-text-secondary)]" },
-              { label: "Conflicts", val: batch.summary.conflicts, cls: batch.summary.conflicts > 0 ? "text-[var(--ism-warning)]" : "" },
-              { label: "Warnings", val: batch.summary.warnings, cls: batch.summary.warnings > 0 ? "text-[var(--ism-warning)]" : "" },
-              { label: "Errors", val: batch.summary.errors, cls: batch.summary.errors > 0 ? "text-[var(--ism-danger)]" : "" },
-            ].map((k) => (
-              <div key={k.label} className="rounded-lg border border-[var(--ism-border)] p-3">
-                <p className="text-[11px] text-[var(--ism-text-muted)]">{k.label}</p>
-                <p className={cn("text-[20px] font-semibold tabular-nums", k.cls)}>{formatNumber(k.val)}</p>
+          {preview && (
+            <div className="space-y-3 rounded-xl border border-[var(--ism-border)] bg-[var(--ism-bg)]/45 p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone={preview.batch.status === "VALIDATED" ? "success" : preview.batch.status === "NEEDS_MAPPING" ? "warning" : "danger"}>
+                  {preview.batch.status}
+                </Badge>
+                <span className="text-[13px] text-[var(--ism-text-secondary)]">
+                  Total: {preview.batch.summary.totalRows} · Create: {preview.batch.summary.toCreate} · Update: {preview.batch.summary.toUpdate} · Errors: {preview.batch.summary.errors}
+                </span>
               </div>
-            ))}
-          </div>
-
-          {proposals.length > 0 && batch.status !== "COMMITTED" && (
-            <ColumnMappingPanel
-              proposals={proposals}
-              busy={remapMut.isPending}
-              onApply={(overrides) => remapMut.mutate(overrides)}
-            />
-          )}
-
-          {batch.errors.length > 0 && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-[14px] font-semibold text-[var(--ism-text)]">Validation details ({filteredIssues.length})</h3>
-                <select
-                  value={errorFilter}
-                  onChange={(e) => setErrorFilter(e.target.value as "ALL" | "ERROR" | "WARNING")}
-                  className="h-8 rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface)] px-2 text-[12px]"
-                >
-                  <option value="ALL">All issues</option>
-                  <option value="ERROR">Blocking errors only</option>
-                  <option value="WARNING">Warnings only</option>
-                </select>
-              </div>
-              <div className="max-h-72 overflow-auto rounded-lg border border-[var(--ism-border)]">
-                <table className="w-full text-left text-[12px]">
-                  <thead className="sticky top-0 bg-[var(--ism-surface-muted)] text-[11px] uppercase text-[var(--ism-text-muted)]">
-                    <tr>
-                      <th className="px-3 py-2">Sheet</th>
-                      <th className="px-2 py-2">Row</th>
-                      <th className="px-2 py-2">Column</th>
-                      <th className="px-2 py-2">Value</th>
-                      <th className="px-2 py-2">Issue</th>
-                      <th className="px-3 py-2">Suggested fix</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--ism-border)]">
-                    {filteredIssues.slice(0, 100).map((it, idx) => (
-                      <tr key={`${it.sheet}-${it.rowNumber}-${idx}`}>
-                        <td className="px-3 py-2 font-medium">{it.sheet}</td>
-                        <td className="px-2 py-2 tabular-nums">{it.rowNumber || "—"}</td>
-                        <td className="px-2 py-2">{it.column}</td>
-                        <td className="px-2 py-2 font-mono text-[11px]">{it.rejectedValue || "—"}</td>
-                        <td className="px-2 py-2">
-                          <Badge tone={it.severity === "ERROR" ? "danger" : "warning"} className="mr-1 text-[10px]">
-                            {it.severity}
-                          </Badge>
-                          {it.message}
-                        </td>
-                        <td className="px-3 py-2 text-[var(--ism-text-secondary)]">{it.suggestedFix}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {commitResult && (
-            <div className="rounded-xl border border-[var(--ism-success-border)] bg-[var(--ism-success-bg)] p-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-[14px] font-semibold text-[var(--ism-success)]">
-                  Import complete — {formatNumber(commitResult.createdCount)} created, {formatNumber(commitResult.updatedCount)} updated, {formatNumber(commitResult.skippedCount)} skipped
+              {commitResult && (
+                <p className="text-[13.5px] font-medium text-emerald-700 dark:text-emerald-400">
+                  Import complete — created {commitResult.createdCount}, updated {commitResult.updatedCount}, skipped {commitResult.skippedCount}.
                 </p>
-                <p className="text-[12px] text-[var(--ism-text-secondary)]">
-                  Updated school settings v{commitResult.resultingConfigRevision}. Principal credentials remain untouched.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Link to="/app/dashboard"><Button variant="outline" size="sm">Dashboard</Button></Link>
-                <Link to="/app/assignments"><Button variant="outline" size="sm">Assignments</Button></Link>
-                <Link to="/app/generate"><Button size="sm">Generate timetable</Button></Link>
-              </div>
+              )}
             </div>
           )}
         </Card>
       )}
 
       {/* Recent Import History */}
-      {(recentQuery.data ?? []).length > 0 && (
-        <Card className="p-5 space-y-3">
-          <h2 className="text-[15px] font-semibold text-[var(--ism-text)]">Recent imports</h2>
-          <div className="divide-y divide-[var(--ism-border)] text-[12.5px]">
-            {(recentQuery.data ?? []).map((b) => (
-              <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                <div>
-                  <span className="font-medium text-[var(--ism-text)]">{b.fileName}</span>
-                  <span className="ml-2 text-[var(--ism-text-muted)]">{b.scope} · {new Date(b.createdAt).toLocaleString()}</span>
-                </div>
-                <Badge tone={b.status === "COMMITTED" ? "success" : b.status === "VALIDATED" ? "brand" : "danger"}>
-                  {b.status}
-                </Badge>
-              </div>
-            ))}
-          </div>
-        </Card>
+      <Card className="p-5 sm:p-6">
+        <h2 className="text-[16px] font-semibold text-[var(--ism-text)]">Recent import history</h2>
+        <div className="mt-3 overflow-x-auto">
+          {sortedHistory.length === 0 ? (
+            <p className="text-[13px] text-[var(--ism-text-muted)]">No imports recorded yet.</p>
+          ) : (
+            <table className="w-full text-left text-[13px]">
+              <thead className="border-b border-[var(--ism-border)] text-[12px] text-[var(--ism-text-secondary)]">
+                <tr>
+                  <th className="py-2 pr-3">File</th>
+                  <th className="py-2 pr-3">Import type</th>
+                  <th className="py-2 pr-3">Date</th>
+                  <th className="py-2 pr-3 text-right">Created</th>
+                  <th className="py-2 pr-3 text-right">Updated</th>
+                  <th className="py-2 pr-3 text-right">Errors</th>
+                  <th className="py-2">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--ism-border)]">
+                {sortedHistory.map((h) => (
+                  <tr key={h.id}>
+                    <td className="py-2 pr-3 font-medium text-[var(--ism-text)]">{h.fileName}</td>
+                    <td className="py-2 pr-3 text-[var(--ism-text-secondary)]">{h.scope.replaceAll("_", " ")}</td>
+                    <td className="py-2 pr-3 text-[var(--ism-text-secondary)] tabular-nums">
+                      {new Date(h.createdAt).toLocaleString()}
+                    </td>
+                    <td className="py-2 pr-3 text-right tabular-nums">{h.result?.createdCount ?? h.summary?.toCreate ?? 0}</td>
+                    <td className="py-2 pr-3 text-right tabular-nums">{h.result?.updatedCount ?? h.summary?.toUpdate ?? 0}</td>
+                    <td className="py-2 pr-3 text-right tabular-nums">{h.summary?.errors ?? 0}</td>
+                    <td className="py-2">
+                      <Badge tone={h.status === "COMMITTED" ? "success" : h.status === "VALIDATED" ? "brand" : h.status === "NEEDS_MAPPING" ? "warning" : "danger"}>
+                        {h.status}
+                      </Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </Card>
+
+      {/* Reusable 5-step wizard modal for individual cards */}
+      {wizardCard && (
+        <ImportWizardDialog
+          open={wizardCard !== null}
+          onClose={() => setWizardCard(null)}
+          scope={wizardCard.scope}
+          title={`Import ${wizardCard.title.toLowerCase()} from Excel`}
+          description={wizardCard.description}
+          schoolId={schoolId}
+          academicYearId={selectedYearId || undefined}
+          requiresAcademicYear={wizardCard.requiresYear}
+        />
       )}
     </div>
   );

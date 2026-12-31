@@ -1,4 +1,4 @@
-import { deleteVersioned, getVersioned, http, postVersioned, putVersioned } from "../../lib/api/client";
+import { buildVersionHeaders, deleteVersioned, extractVersionToken, getVersioned, http, postVersioned, putVersioned } from "../../lib/api/client";
 import type { VersionedResponse } from "../../types/api";
 import type {
   CreateRuleProfileRequest,
@@ -44,9 +44,9 @@ export const rulesApi = {
     const res = http.post<RuleProfileResponse>(
       `/api/v1/academic-years/${yearId}/rule-profiles/${profileId}/reset-defaults`,
       {},
-      { headers: etag ? { "If-Match": etag } : undefined }
+      { headers: buildVersionHeaders(etag) }
     );
-    return res.then((r) => ({ data: r.data, etag: (r.headers["etag"] as string | undefined) ?? null }));
+    return res.then((r) => ({ data: r.data, etag: extractVersionToken(r.headers) }));
   },
 
   activateProfile(
@@ -57,9 +57,9 @@ export const rulesApi = {
     const res = http.post<RuleProfileResponse>(
       `/api/v1/academic-years/${yearId}/rule-profiles/${profileId}/activate`,
       {},
-      { headers: etag ? { "If-Match": etag } : undefined }
+      { headers: buildVersionHeaders(etag) }
     );
-    return res.then((r) => ({ data: r.data, etag: (r.headers["etag"] as string | undefined) ?? null }));
+    return res.then((r) => ({ data: r.data, etag: extractVersionToken(r.headers) }));
   },
 
   getStandardPrefs(

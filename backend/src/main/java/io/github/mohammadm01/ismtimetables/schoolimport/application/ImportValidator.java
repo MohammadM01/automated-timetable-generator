@@ -485,15 +485,22 @@ public class ImportValidator {
             ConflictMode mode
     ) {
         if (!exists) {
-            counts.get(type)[1] += 1;
-        } else if (mode == ConflictMode.CREATE_AND_UPDATE) {
+            if (mode == ConflictMode.UPDATE_ONLY) {
+                counts.get(type)[3] += 1;
+                issues.add(new ImportIssue(type.displayName(), row, col, val, IssueSeverity.WARNING,
+                        "NOT_FOUND_SKIPPED", "No matching record exists yet and will be skipped (Update-only mode).",
+                        "Switch to Add new & update existing to create new records."));
+            } else {
+                counts.get(type)[1] += 1;
+            }
+        } else if (mode == ConflictMode.CREATE_AND_UPDATE || mode == ConflictMode.UPDATE_ONLY) {
             counts.get(type)[2] += 1;
         } else {
             counts.get(type)[4] += 1;
             counts.get(type)[3] += 1;
             issues.add(new ImportIssue(type.displayName(), row, col, val, IssueSeverity.WARNING,
                     "ALREADY_EXISTS_SKIPPED", "Record already exists and will be left unchanged (Create-only mode).",
-                    "Switch to Create & Update if you intend to overwrite existing records."));
+                    "Switch to Create & Update or Update-only if you intend to update existing records."));
         }
     }
 
@@ -583,15 +590,25 @@ public class ImportValidator {
         for (RawRow r : s.rows()) {
             String code = get(r, idx, "teacherCode");
             String name = get(r, idx, "displayName");
-            String emp = get(r, idx, "employmentType").toUpperCase(Locale.ROOT);
-            if (code.isEmpty() || name.isEmpty() || !EMP_TYPES.contains(emp)) {
+            String empRaw = get(r, idx, "employmentType").toUpperCase(Locale.ROOT);
+            String emp = empRaw.isEmpty() ? "FULL_TIME" : empRaw;
+            String statusRaw = get(r, idx, "active").toUpperCase(Locale.ROOT);
+            Boolean active = statusRaw.isEmpty()
+                    ? Boolean.TRUE
+                    : switch (statusRaw) {
+                        case "ACTIVE", "TRUE", "YES", "1" -> Boolean.TRUE;
+                        case "INACTIVE", "FALSE", "NO", "0" -> Boolean.FALSE;
+                        default -> null;
+                    };
+            if (code.isEmpty() || name.isEmpty() || !EMP_TYPES.contains(emp) || active == null) {
                 issues.add(new ImportIssue(ImportSheetType.TEACHERS.displayName(), r.rowNumber(), "Teacher", code,
-                        IssueSeverity.ERROR, "INVALID_TEACHER_ROW", "Teacher code, name, and valid employment type are required.",
-                        "Use FULL_TIME, PART_TIME, or VISITING."));
+                        IssueSeverity.ERROR, "INVALID_TEACHER_ROW",
+                        "Teacher code and name are required; employment type must be FULL_TIME, PART_TIME, or VISITING; status ACTIVE or INACTIVE.",
+                        "Fill required columns or enable auto-generated teacher codes."));
                 continue;
             }
             boolean isPrin = Boolean.TRUE.equals(parseBool(get(r, idx, "principalProfile")));
-            out.add(new TeacherRow(r.rowNumber(), code, name, emp, isPrin));
+            out.add(new TeacherRow(r.rowNumber(), code, name, emp, isPrin, active));
         }
         return out;
     }

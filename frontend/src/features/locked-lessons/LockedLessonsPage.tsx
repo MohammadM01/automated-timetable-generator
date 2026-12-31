@@ -19,6 +19,7 @@ import { cn, formatNumber } from "../../lib/utilities/cn";
 import { DAY_SHORT, humanizeCode } from "../../lib/schoolConfig/helpers";
 import type { AppShellContext } from "../../app/layouts/AppShell";
 import { useAuth } from "../auth/AuthProvider";
+import { ExcelActionsBar } from "../import/ExcelActionsBar";
 import { dashboardApi } from "../dashboard/dashboardApi";
 import { calendarApi } from "../calendar/calendarApi";
 import { assignmentsApi } from "../assignments/assignmentsApi";
@@ -213,7 +214,15 @@ export default function LockedLessonsPage() {
             Pin single or back-to-back double lessons to fixed periods. Clashes, break-crossing doubles, and excess locks are prevented automatically.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <ExcelActionsBar
+            scope="LOCKED_LESSONS"
+            title="Import fixed periods from Excel"
+            description="Import pinned single or double lessons for specific days and periods."
+            schoolId={schoolId}
+            academicYearId={selectedYearId || undefined}
+            requiresAcademicYear
+          />
           <Button variant="outline" size="sm" onClick={() => void locksQuery.refetch()}>
             <RefreshCw className="h-3.5 w-3.5" /> Refresh
           </Button>

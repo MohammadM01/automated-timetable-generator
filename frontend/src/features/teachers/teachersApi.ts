@@ -1,4 +1,4 @@
-import { getVersioned, http, patchVersioned, putVersioned } from "../../lib/api/client";
+import { extractVersionToken, getVersioned, http, patchVersioned, putVersioned } from "../../lib/api/client";
 import type {
   AssignmentCoverageResponse,
   CapacityDiagnostic,
@@ -85,7 +85,7 @@ export const teachersApi = {
     const res = await http.post<TeacherResponse>("/api/v1/teachers", body);
     return {
       data: res.data,
-      etag: (res.headers["etag"] as string | undefined) ?? null,
+      etag: extractVersionToken(res.headers),
     };
   },
 

@@ -23,6 +23,7 @@ import { EmptyState, ErrorPanel, useToast } from "../../components/ui/Feedback";
 import { ApiClientError } from "../../lib/api/client";
 import { cn } from "../../lib/utilities/cn";
 import { useAuth } from "../auth/AuthProvider";
+import { ExcelActionsBar } from "../import/ExcelActionsBar";
 import type { AppShellContext } from "../../app/layouts/AppShell";
 import type { CalendarTimeSlotDto, SlotType, WorkingDayLayoutDto } from "../../types/api";
 import { calendarApi } from "./calendarApi";
@@ -322,6 +323,14 @@ export default function CalendarPage() {
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <ExcelActionsBar
+            scope="CALENDAR"
+            title="Import academic calendar"
+            description="Import working days, periods, assembly, recess, and lunch timings from Excel."
+            schoolId={schoolId}
+            academicYearId={selectedYearId || undefined}
+            requiresAcademicYear
+          />
           {!isArchived && (
             <Button variant="outline" size="sm" onClick={() => setQuickOpen(true)}>
               <Wand2 className="h-3.5 w-3.5" /> Quick setup

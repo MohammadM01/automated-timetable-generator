@@ -1,8 +1,11 @@
 package io.github.mohammadm01.ismtimetables.schoolimport.api;
 
 import io.github.mohammadm01.ismtimetables.reporting.application.ReportService;
+import io.github.mohammadm01.ismtimetables.schoolimport.application.ImportExportService;
+import io.github.mohammadm01.ismtimetables.schoolimport.application.ImportExportService.ModuleCounts;
 import io.github.mohammadm01.ismtimetables.schoolimport.application.ImportService;
 import io.github.mohammadm01.ismtimetables.schoolimport.application.ImportService.PreviewResult;
+import io.github.mohammadm01.ismtimetables.schoolimport.domain.ImportColumnAliases;
 import io.github.mohammadm01.ismtimetables.schoolimport.domain.ImportModels.ConflictMode;
 import io.github.mohammadm01.ismtimetables.schoolimport.domain.ImportModels.ImportBatchRecord;
 import io.github.mohammadm01.ismtimetables.schoolimport.domain.ImportModels.ImportCommitResult;
@@ -39,10 +42,16 @@ public class ImportController {
 
     private final TenantPrincipalPort tenantPrincipalPort;
     private final ImportService importService;
+    private final ImportExportService exportService;
 
-    public ImportController(TenantPrincipalPort tenantPrincipalPort, ImportService importService) {
+    public ImportController(
+            TenantPrincipalPort tenantPrincipalPort,
+            ImportService importService,
+            ImportExportService exportService
+    ) {
         this.tenantPrincipalPort = tenantPrincipalPort;
         this.importService = importService;
+        this.exportService = exportService;
     }
 
     public record RemapImportRequest(
@@ -99,6 +108,51 @@ public class ImportController {
         return xlsxResponse(importService.generateSampleTemplate(), "ism-timetables-sample-school.xlsx");
     }
 
+    @GetMapping("/templates/rooms")
+    ResponseEntity<byte[]> roomsTemplate(
+            @RequestParam(value = "sample", defaultValue = "false") boolean sample
+    ) {
+        String fname = sample ? "iSM-Rooms-Sample.xlsx" : "iSM-Rooms-Template.xlsx";
+        return xlsxResponse(exportService.generateRoomsStandaloneTemplate(sample), fname);
+    }
+
+    @GetMapping("/templates/{scope}")
+    ResponseEntity<byte[]> moduleTemplate(
+            @PathVariable ImportScope scope,
+            @RequestParam(value = "sample", defaultValue = "false") boolean sample
+    ) {
+        return xlsxResponse(
+                importService.generateModuleTemplate(scope, sample),
+                ImportColumnAliases.templateFileName(scope, sample)
+        );
+    }
+
+    @GetMapping("/exports/rooms")
+    ResponseEntity<byte[]> exportRooms(
+            @RequestParam(value = "academicYearId", required = false) UUID academicYearId
+    ) {
+        AuthorizedSchool auth = tenantPrincipalPort.requireActivePrincipal();
+        return xlsxResponse(exportService.exportRooms(auth, academicYearId), "iSM-Rooms-Export.xlsx");
+    }
+
+    @GetMapping("/exports/{scope}")
+    ResponseEntity<byte[]> exportModule(
+            @PathVariable ImportScope scope,
+            @RequestParam(value = "academicYearId", required = false) UUID academicYearId
+    ) {
+        AuthorizedSchool auth = tenantPrincipalPort.requireActivePrincipal();
+        String fname = ImportColumnAliases.templateFileName(scope, false).replace("-Template.xlsx", "-Export.xlsx");
+        return xlsxResponse(exportService.exportModule(auth, scope, academicYearId), fname);
+    }
+
+    @GetMapping("/counts")
+    ResponseEntity<ModuleCounts> counts(
+            @RequestParam(value = "academicYearId", required = false) UUID academicYearId
+    ) {
+        AuthorizedSchool auth = tenantPrincipalPort.requireActivePrincipal();
+        return ResponseEntity.ok(exportService.countRecords(auth, academicYearId));
+    }
+
     @GetMapping
     ResponseEntity<List<ImportBatchSummaryDto>> listRecent(
             @RequestParam(required = false) UUID academicYearId
@@ -123,9 +177,11 @@ public class ImportController {
     @PostMapping(value = "/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     ResponseEntity<ImportPreviewResponseDto> preview(
             @RequestParam("file") MultipartFile file,
-            @RequestParam("academicYearId") UUID academicYearId,
+            @RequestParam(value = "academicYearId", required = false) UUID academicYearId,
             @RequestParam(value = "scope", defaultValue = "FULL_SCHOOL") ImportScope scope,
-            @RequestParam(value = "conflictMode", defaultValue = "CREATE_ONLY") ConflictMode conflictMode
+            @RequestParam(value = "conflictMode", defaultValue = "CREATE_ONLY") ConflictMode conflictMode,
+            @RequestParam(value = "headerRow", defaultValue = "1") int headerRow,
+            @RequestParam(value = "autoGenerateCodes", defaultValue = "false") boolean autoGenerateCodes
     ) {
         AuthorizedSchool auth = tenantPrincipalPort.requireActivePrincipal();
         byte[] bytes;
@@ -135,7 +191,7 @@ public class ImportController {
             throw new ApiException(HttpStatus.BAD_REQUEST, "FILE_READ_FAILED", "Could not read uploaded file.");
         }
         PreviewResult pr = importService.uploadAndPreview(
-                auth, academicYearId, scope, conflictMode, file.getOriginalFilename(), bytes
+                auth, academicYearId, scope, conflictMode, file.getOriginalFilename(), bytes, headerRow, autoGenerateCodes
         );
         return ResponseEntity.ok(new ImportPreviewResponseDto(
                 ImportBatchSummaryDto.from(pr.batch()),
