@@ -44,11 +44,9 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 30_000,
-      retry: (count, error) => {
-        const status = (error as { status?: number })?.status;
-        if (status && status >= 400 && status < 500) return false;
-        return count < 1;
-      },
+      // Safe GET retries are handled centrally inside the Axios client interceptor
+      // (bounded exponential backoff + jitter) to avoid duplicate stacked retry layers.
+      retry: false,
       refetchOnWindowFocus: false,
     },
   },

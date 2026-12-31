@@ -1,4 +1,5 @@
 import { http } from "../../lib/api/client";
+import { API_TIMEOUTS } from "../../lib/api/timeouts";
 import type {
   AlternativePlacementsResponse,
   GenerationAlternativeListResponse,
@@ -23,7 +24,17 @@ export const generationApi = {
   ): Promise<GenerationJobResponse> {
     const res = await http.post<GenerationJobResponse>("/api/v1/generation-jobs", body, {
       headers: { "Idempotency-Key": idempotencyKey },
+      timeout: API_TIMEOUTS.GENERATION_SUBMIT,
     });
+    return res.data;
+  },
+
+  async executeJob(jobId: string, signal?: AbortSignal): Promise<GenerationJobResponse> {
+    const res = await http.post<GenerationJobResponse>(
+      `/api/v1/generation-jobs/${jobId}/execute`,
+      {},
+      { signal, timeout: API_TIMEOUTS.GENERATION_EXECUTE }
+    );
     return res.data;
   },
 

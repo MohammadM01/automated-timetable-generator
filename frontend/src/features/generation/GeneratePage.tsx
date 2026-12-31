@@ -93,6 +93,35 @@ export default function GeneratePage() {
 
   // Idempotency key retained across retries of an uncertain submission; rotated on confirmed success or parameter change!
   const pendingKeyRef = useRef<string | null>(null);
+  const executingJobIdsRef = useRef<Set<string>>(new Set());
+
+  function triggerExecute(jobId: string) {
+    if (executingJobIdsRef.current.has(jobId)) return;
+    executingJobIdsRef.current.add(jobId);
+    void generationApi
+      .executeJob(jobId)
+      .then((updated) => {
+        invalidateJobs();
+        if (updated.status === "SUCCEEDED" || updated.status === "PARTIALLY_SUCCEEDED") {
+          toast.notify({
+            title: `Timetable ready (${updated.returnedAlternatives}/${updated.requestedAlternatives} options)`,
+            tone: "success",
+          });
+        } else if (updated.status === "INFEASIBLE" || updated.status === "TIMED_OUT" || updated.status === "FAILED") {
+          toast.notify({
+            title: updated.safeMessage ?? "Generation did not complete",
+            tone: "danger",
+          });
+        }
+      })
+      .catch(() => {
+        // Polling & on-demand lease recovery will reconcile server state cleanly.
+        invalidateJobs();
+      })
+      .finally(() => {
+        executingJobIdsRef.current.delete(jobId);
+      });
+  }
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const configStatusQuery = useQuery({
@@ -210,9 +239,13 @@ export default function GeneratePage() {
       setHistoryPage(0);
       invalidateJobs();
       toast.notify({
-        title: `Generation job queued (${job.requestedAlternatives} alternative${job.requestedAlternatives === 1 ? "" : "s"})`,
-        tone: "success",
+        title: `Preparing timetable (${job.requestedAlternatives} option${job.requestedAlternatives === 1 ? "" : "s"})`,
+        tone: "info",
       });
+      // Works in BOTH modes: REQUEST_BOUND executes on this HTTP call; BACKGROUND_WORKER returns immediately.
+      if (job.status === "QUEUED") {
+        triggerExecute(job.jobId);
+      }
     },
     onError: (err) => {
       const apiErr = err instanceof ApiClientError ? err : null;
@@ -539,7 +572,7 @@ export default function GeneratePage() {
                       <Badge tone={jobStatusTone(job.status)}>{humanizeCode(job.status)}</Badge>
                       {job.stale && (
                         <Badge tone="warning">
-                          <AlertTriangle className="h-3 w-3" /> Stale (r{job.snapshotConfigRevision} vs r{job.currentConfigRevision})
+                          <AlertTriangle className="h-3 w-3" /> Configuration updated
                         </Badge>
                       )}
                       <span className="text-[12px] font-medium text-[var(--ism-text)] tabular-nums">
@@ -559,6 +592,15 @@ export default function GeneratePage() {
                     )}
                   </div>
                   <div className="flex items-center gap-1.5">
+                    {job.status === "QUEUED" && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => triggerExecute(job.jobId)}
+                      >
+                        Resume
+                      </Button>
+                    )}
                     {isActiveJobStatus(job.status) && (
                       <Button
                         variant="outline"

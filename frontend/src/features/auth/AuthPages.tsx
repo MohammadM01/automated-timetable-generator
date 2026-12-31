@@ -9,6 +9,7 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { BrandLogo } from "../../components/shared/BrandLogo";
+import { SessionLoadingScreen } from "../../components/shared/SessionLoadingScreen";
 import { ThemeToggle } from "../../components/shared/ThemeToggle";
 import { Button } from "../../components/ui/Button";
 import { Field, Input, PasswordInput } from "../../components/ui/Input";
@@ -136,12 +137,7 @@ export function LoginPage() {
   });
 
   if (authStatus === "loading") {
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[var(--ism-bg)] px-4">
-        <BrandLogo />
-        <p className="text-[14px] text-[var(--ism-text-secondary)]">Checking your session…</p>
-      </div>
-    );
+    return <SessionLoadingScreen />;
   }
 
   if (authStatus === "authenticated" && user) {
@@ -271,12 +267,7 @@ export function RegisterPage() {
   });
 
   if (authStatus === "loading") {
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[var(--ism-bg)] px-4">
-        <BrandLogo />
-        <p className="text-[14px] text-[var(--ism-text-secondary)]">Checking your session…</p>
-      </div>
-    );
+    return <SessionLoadingScreen />;
   }
 
   if (authStatus === "authenticated" && user) {

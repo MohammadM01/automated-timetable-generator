@@ -3,6 +3,7 @@ import { Navigate, useLocation } from "react-router-dom";
 import { AlertCircle, RefreshCw } from "lucide-react";
 import { useAuth } from "./AuthProvider";
 import { BrandLogo } from "../../components/shared/BrandLogo";
+import { SessionLoadingScreen } from "../../components/shared/SessionLoadingScreen";
 import { Button } from "../../components/ui/Button";
 
 export function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -10,12 +11,7 @@ export function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const location = useLocation();
 
   if (authStatus === "loading") {
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[var(--ism-bg)] px-4">
-        <BrandLogo />
-        <p className="text-[14px] text-[var(--ism-text-secondary)]">Checking your session…</p>
-      </div>
-    );
+    return <SessionLoadingScreen />;
   }
 
   if (authStatus === "error") {
@@ -27,10 +23,10 @@ export function ProtectedRoute({ children }: { children: React.ReactNode }) {
             <AlertCircle className="h-5 w-5" />
           </div>
           <h1 className="text-[18px] font-semibold text-[var(--ism-text)]">
-            Unable to connect right now
+            We couldn&apos;t connect to the scheduling service
           </h1>
           <p className="mt-2 text-[14px] leading-relaxed text-[var(--ism-text-secondary)]">
-            {authError ?? "The server may still be waking up. Your session has not been cleared."}
+            {authError ?? "The server may still be starting up. Your session has not been cleared."}
           </p>
           <div className="mt-5 flex justify-center gap-2.5">
             <Button variant="primary" onClick={() => void refreshSession()}>

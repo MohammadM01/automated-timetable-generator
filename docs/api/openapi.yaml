@@ -2447,6 +2447,44 @@ paths:
           $ref: "#/components/responses/NotFound"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /generation-jobs/{jobId}/execute:
+    post:
+      tags: [Generation Jobs]
+      operationId: executeGenerationJob
+      summary: Execute a queued generation job (request-bound mode) or reconcile status
+      description: >
+        In `REQUEST_BOUND` mode (Vercel serverless/container hosts), atomically claims a
+        tenant-owned `QUEUED` (or expired-lease `RUNNING`) job, executes bounded CP-SAT
+        generation strictly outside any database transaction under a single global deadline,
+        independently validates every alternative, and persists results atomically.
+        In `BACKGROUND_WORKER` mode, returns current status immediately without blocking.
+        Protected by server-side session cookie, CSRF token, and per-instance concurrency semaphore.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Job reached a terminal state (SUCCEEDED, PARTIALLY_SUCCEEDED, INFEASIBLE, TIMED_OUT, CANCELLED, or FAILED)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenerationJobResponse"
+        "202":
+          description: Job remains active (QUEUED, RUNNING, or CANCEL_REQUESTED) — already claimed, queued under concurrency cap, or handled by background worker
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenerationJobResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /generation-jobs/{jobId}/cancellation:
     post:
       tags: [Generation Jobs]

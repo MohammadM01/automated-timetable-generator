@@ -1,4 +1,5 @@
 import { ensureCsrfToken, http } from "../../lib/api/client";
+import { API_TIMEOUTS } from "../../lib/api/timeouts";
 
 export type ImportScope =
   | "FULL_SCHOOL"
@@ -150,7 +151,7 @@ export const importApi = {
         "Content-Type": "multipart/form-data",
         "X-XSRF-TOKEN": csrf,
       },
-      timeout: 60_000,
+      timeout: API_TIMEOUTS.IMPORT,
     });
     return res.data;
   },
@@ -163,7 +164,7 @@ export const importApi = {
     }
   ): Promise<ImportPreviewResponse> {
     const res = await http.post<ImportPreviewResponse>(`/api/v1/imports/${batchId}/remap`, body, {
-      timeout: 60_000,
+      timeout: API_TIMEOUTS.IMPORT,
     });
     return res.data;
   },
@@ -175,7 +176,7 @@ export const importApi = {
   ): Promise<ImportCommitResult> {
     const res = await http.post<ImportCommitResult>(`/api/v1/imports/${batchId}/commit`, body, {
       headers: { "Idempotency-Key": idempotencyKey },
-      timeout: 60_000,
+      timeout: API_TIMEOUTS.IMPORT,
     });
     return res.data;
   },

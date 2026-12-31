@@ -1,4 +1,5 @@
 import { ensureCsrfToken, http } from "../../lib/api/client";
+import { API_TIMEOUTS } from "../../lib/api/timeouts";
 
 export type ExportScope =
   | "CLASS_SINGLE"
@@ -238,7 +239,7 @@ export const reportsApi = {
   },
 
   async preview(req: ReportExportRequest, signal?: AbortSignal): Promise<TimetableReportModel> {
-    const res = await http.post<TimetableReportModel>("/api/v1/reports/preview", req, { signal, timeout: 60_000 });
+    const res = await http.post<TimetableReportModel>("/api/v1/reports/preview", req, { signal, timeout: API_TIMEOUTS.EXPORT });
     return res.data;
   },
 

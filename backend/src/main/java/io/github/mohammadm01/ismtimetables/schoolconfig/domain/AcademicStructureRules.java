@@ -16,10 +16,8 @@ public final class AcademicStructureRules {
     public static final int MAX_STANDARD_NAME_LENGTH = 60;
     public static final int MAX_DIVISION_LABEL_LENGTH = 20;
     public static final int MAX_BULK_DIVISION_COUNT = 50;
-
     private static final Pattern WHITESPACE_RUN = Pattern.compile("\\s+");
     private static final Pattern SAFE_PREFIX = Pattern.compile("^[\\p{L}\\p{N} _\\-/]{1,16}$");
-
     private AcademicStructureRules() {
     }
 

@@ -98,7 +98,7 @@ describe("Phase F15.1 Authentication & Route Guards", () => {
       })
     );
     renderAuthRoutes("/app/dashboard");
-    expect(await screen.findByRole("heading", { name: /Unable to connect right now/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /We couldn't connect to the scheduling service/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Try again/i })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /Welcome back/i })).not.toBeInTheDocument();
     await waitFor(() => {});

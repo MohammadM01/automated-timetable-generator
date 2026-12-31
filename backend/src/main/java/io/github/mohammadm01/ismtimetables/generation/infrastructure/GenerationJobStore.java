@@ -243,6 +243,77 @@ public class GenerationJobStore {
         return params.toArray();
     }
 
+    /**
+     * Atomically claims a specific tenant-owned job (either {@code QUEUED} or an expired-lease
+     * {@code RUNNING} job below {@code max_attempts}) for immediate request-bound execution.
+     */
+    @Transactional
+    public Optional<ClaimedJob> claimSpecificJob(
+            UUID schoolId,
+            UUID jobId,
+            String workerId,
+            UUID leaseToken,
+            Instant now,
+            Instant leaseExpiresAt
+    ) {
+        String sql = "UPDATE " + tbl("generation_jobs") + " j "
+                + "SET status = 'RUNNING', "
+                + "    stage = 'SOLVING', "
+                + "    attempt_count = j.attempt_count + 1, "
+                + "    worker_id = ?, "
+                + "    lease_token = ?, "
+                + "    heartbeat_at = ?, "
+                + "    lease_expires_at = ?, "
+                + "    started_at = COALESCE(j.started_at, ?), "
+                + "    updated_at = ? "
+                + "WHERE j.school_id = ? AND j.id = ? "
+                + "  AND (j.status = 'QUEUED' "
+                + "       OR (j.status = 'RUNNING' AND j.lease_expires_at < ? AND j.attempt_count < j.max_attempts)) "
+                + "RETURNING j.*";
+        List<ClaimedJob> rows = jdbc.query(sql, (rs, rowNum) ->
+                        new ClaimedJob(mapJob(rs, rowNum), rs.getString("input_snapshot_json")),
+                workerId, leaseToken, ts(now), ts(leaseExpiresAt), ts(now), ts(now),
+                schoolId, jobId, ts(now)
+        );
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
+    }
+
+    /**
+     * Lightweight tenant-scoped expired-lease recovery triggered on demand by incoming API reads/executes
+     * so serverless deployments without always-on schedulers never leave jobs stuck permanently.
+     */
+    @Transactional
+    public int recoverExpiredLeasesForSchool(UUID schoolId, Instant now) {
+        int cancelled = jdbc.update(
+                "UPDATE " + tbl("generation_jobs")
+                        + " SET status = 'CANCELLED', termination_reason = 'CANCELLED_BY_USER', stage = 'DONE',"
+                        + " worker_id = NULL, lease_token = NULL, heartbeat_at = NULL, lease_expires_at = NULL,"
+                        + " completed_at = ?, updated_at = ?, safe_message = 'Cancelled after worker lease expired.',"
+                        + " version_lock = version_lock + 1"
+                        + " WHERE school_id = ? AND status = 'CANCEL_REQUESTED' AND lease_expires_at < ?",
+                ts(now), ts(now), schoolId, ts(now)
+        );
+        int requeued = jdbc.update(
+                "UPDATE " + tbl("generation_jobs")
+                        + " SET status = 'QUEUED', stage = 'QUEUED',"
+                        + " worker_id = NULL, lease_token = NULL, heartbeat_at = NULL, lease_expires_at = NULL,"
+                        + " updated_at = ?, version_lock = version_lock + 1"
+                        + " WHERE school_id = ? AND status = 'RUNNING' AND lease_expires_at < ? AND attempt_count < max_attempts",
+                ts(now), schoolId, ts(now)
+        );
+        int failed = jdbc.update(
+                "UPDATE " + tbl("generation_jobs")
+                        + " SET status = 'FAILED', termination_reason = 'WORKER_CRASH_EXHAUSTED', stage = 'DONE',"
+                        + " failure_code = 'WORKER_CRASH_EXHAUSTED',"
+                        + " safe_message = 'Generation failed after exceeding maximum recovery attempts.',"
+                        + " worker_id = NULL, lease_token = NULL, heartbeat_at = NULL, lease_expires_at = NULL,"
+                        + " completed_at = ?, updated_at = ?, version_lock = version_lock + 1"
+                        + " WHERE school_id = ? AND status = 'RUNNING' AND lease_expires_at < ? AND attempt_count >= max_attempts",
+                ts(now), ts(now), schoolId, ts(now)
+        );
+        return cancelled + requeued + failed;
+    }
+
     @Transactional
     public Optional<ClaimedJob> claimNextJob(String workerId, UUID leaseToken, Instant now, Instant leaseExpiresAt) {
         String sql = "WITH next_job AS ("

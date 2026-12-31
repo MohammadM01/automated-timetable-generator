@@ -98,6 +98,7 @@ ism:
     database-schema: ${DB_SCHEMA:ism_app}
   generation:
     enabled: ${GENERATION_WORKER_ENABLED:true}
+    execution-mode: ${GENERATION_EXECUTION_MODE:BACKGROUND_WORKER}
     worker-count: ${GENERATION_WORKER_COUNT:1}
     solver-search-workers: ${GENERATION_SOLVER_WORKERS:2}
     max-queued-global: ${GENERATION_MAX_QUEUED_GLOBAL:10}

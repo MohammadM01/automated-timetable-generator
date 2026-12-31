@@ -1,14 +1,16 @@
 package io.github.mohammadm01.ismtimetables.generation.infrastructure;
 
+import io.github.mohammadm01.ismtimetables.generation.domain.JobExecutionMode;
 import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * Bounded, free-tier-friendly configuration for asynchronous timetable generation workers.
+ * Bounded, free-tier-friendly configuration for timetable generation execution.
  */
 @ConfigurationProperties(prefix = "ism.generation")
 public record GenerationProperties(
         boolean enabled,
+        JobExecutionMode executionMode,
         int workerCount,
         int solverSearchWorkers,
         int maxQueuedGlobal,
@@ -21,6 +23,9 @@ public record GenerationProperties(
         Duration shutdownGracePeriod
 ) {
     public GenerationProperties {
+        if (executionMode == null) {
+            executionMode = JobExecutionMode.BACKGROUND_WORKER;
+        }
         if (workerCount < 1 || workerCount > 8) {
             workerCount = Math.max(1, Math.min(8, workerCount == 0 ? 1 : workerCount));
         }

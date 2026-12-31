@@ -183,10 +183,22 @@ Do **not** replace `frontend/vercel.json` until the backend URL returns `{"statu
 2. In Vercel Project Settings, switch **Build Command** from `npm run build:demo` to `npm run build` and **Output Directory** from `dist-demo` to `dist`.
 3. Same-origin `/api/**` proxying preserves `HttpOnly`, `Secure`, `SameSite=Lax` session cookies and `XSRF-TOKEN` double-submit CSRF with zero CORS changes. `/demo` remains accessible as a separate client-side sample experience.
 
-### 7.5 Dual-Edition Architecture Note (Future Roadmap — Not Implemented)
+## 7.5 Dual-Edition Architecture Note (Future Roadmap — Not Implemented)
 
 The existing modular monolith supports two future distribution models from a single codebase without architectural rewrites:
 - **Cloud SaaS Edition:** Vercel + Spring Boot Docker + managed PostgreSQL (optional future UPI subscription billing).
 - **Offline Windows Desktop Edition:** Bundled Spring Boot JAR + embedded/local PostgreSQL + local browser UI (optional future perpetual license key).
 
 Neither payments, licensing, nor desktop installers are implemented in this phase.
+
+---
+
+## 8. Vercel Fluid Compute + Neon Production Reliability (Phase F15.1)
+
+- **Verified Vercel limits:** External rewrite proxy TTFB timeout = **`120s`**; Fluid Compute Hobby = `300s` max function duration, `2 GB RAM / 1 vCPU`, `4 Active CPU-hrs/mo`, `360 GB-hrs/mo`. (Non-commercial use only under Hobby terms.)
+- **Timeout safety budget (`REQUEST_BOUND`):** `timeBudgetSeconds` max **`60s`** (single global deadline across all 1–5 alternatives; never multiplied) + `17s` cold start + `3s` DB wakeup + `3s` validation/persistence = **`83s` worst case**, leaving **`22s`** before frontend `GENERATION_EXECUTE=105s` and **`37s`** before Vercel's **`120s`** external rewrite proxy timeout.
+- **Per-instance concurrency cap:** `REQUEST_BOUND` enforces a fair `Semaphore(workerCount)` (`tryAcquire(2s)`) so simultaneous jobs from different schools cannot spike memory beyond container limits.
+- **Initial `503 OUT_OF_SERVICE` explanation:** With `management.endpoint.health.probes.enabled: true`, Spring Boot intentionally returns `503 OUT_OF_SERVICE` while initializing context/Flyway/Hibernate until `ApplicationReadyEvent` marks readiness `ACCEPTING_TRAFFIC` (`200 UP`).
+- **Execution mode:** `application-prod.yml` defaults to `GENERATION_EXECUTION_MODE=REQUEST_BOUND` (zero daemon polling threads; see [ADR-0018](adr/ADR-0018-request-bound-generation-for-serverless.md)). Use `GENERATION_EXECUTION_MODE=BACKGROUND_WORKER` on persistent Docker/VM hosts.
+- **Neon-safe Hikari defaults (`application-prod.yml`):** `DB_POOL_MIN_IDLE=0`, `DB_POOL_MAX_SIZE=4`, `DB_CONNECTION_TIMEOUT_MS=25000`, `idle-timeout=120000`, `max-lifetime=600000`.
+- **Frontend centralized timeouts (`frontend/src/lib/api/timeouts.ts`):** `SESSION=45s`, `AUTH=45s`, `READ=30s`, `IMPORT=60s`, `EXPORT=90s`, `GENERATION_SUBMIT=45s`, `GENERATION_EXECUTE=105s`, with bounded exponential-backoff retries **only** for safe `GET`/`HEAD` requests capped by a total wall-clock retry budget (`<= 60s`, never stacking full `45s` timeouts).

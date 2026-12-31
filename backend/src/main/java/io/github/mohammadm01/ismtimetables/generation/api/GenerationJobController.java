@@ -75,6 +75,15 @@ public class GenerationJobController {
                 .body(service.getJob(auth, jobId));
     }
 
+    @PostMapping("/{jobId}/execute")
+    public ResponseEntity<GenerationJobResponse> executeJob(@PathVariable UUID jobId) {
+        AuthorizedSchool auth = tenantPrincipalPort.requireActivePrincipal();
+        GenerationJobResponse job = service.executeJob(auth, jobId);
+        return (job.status().isTerminal() ? ResponseEntity.ok() : ResponseEntity.accepted())
+                .cacheControl(CacheControl.noStore())
+                .body(job);
+    }
+
     @PostMapping("/{jobId}/cancellation")
     public ResponseEntity<GenerationJobResponse> cancelJob(@PathVariable UUID jobId) {
         AuthorizedSchool auth = tenantPrincipalPort.requireActivePrincipal();

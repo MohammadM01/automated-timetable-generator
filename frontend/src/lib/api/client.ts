@@ -1,6 +1,7 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from "axios";
 import type { CsrfTokenResponse, FieldViolation, ProblemDetailPayload, VersionedResponse } from "../../types/api";
 import { getCookie } from "../utilities/cn";
+import { API_TIMEOUTS } from "./timeouts";
 
 export class ApiClientError extends Error {
   readonly status: number;
@@ -43,11 +44,43 @@ export function clearInMemoryCsrfToken() {
 export const http = axios.create({
   baseURL: (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "",
   withCredentials: true,
-  timeout: 15_000,
+  timeout: API_TIMEOUTS.READ,
   headers: {
     Accept: "application/json",
   },
 });
+
+const SAFE_RETRY_METHODS = new Set(["get", "head"]);
+const TRANSIENT_RETRY_STATUSES = new Set([502, 503, 504]);
+const MAX_TRANSIENT_RETRIES = 2;
+
+type RetryableConfig = InternalAxiosRequestConfig & {
+  _retryCount?: number;
+  _retryStartedAt?: number;
+  _totalBudgetMs?: number;
+};
+
+function computeRetryDelayMs(err: AxiosError, attempt: number): number {
+  const retryAfter = err.response?.headers?.["retry-after"] as string | undefined;
+  if (retryAfter) {
+    const secs = Number(retryAfter);
+    if (Number.isFinite(secs) && secs >= 0 && secs <= 15) {
+      return Math.round(secs * 1000);
+    }
+  }
+  const base = 750 * Math.pow(2, attempt - 1);
+  const jitter = Math.floor(Math.random() * 300);
+  return Math.min(6_000, base + jitter);
+}
+
+function isRetryableTransientError(err: AxiosError): boolean {
+  if (err.code === "ERR_CANCELED") return false;
+  if (!err.response) {
+    // Retry connection drops / gateway resets, but do not stack full timeouts.
+    return err.code !== "ECONNABORTED";
+  }
+  return TRANSIENT_RETRY_STATUSES.has(err.response.status);
+}
 
 const MUTATING_METHODS = new Set(["post", "put", "patch", "delete"]);
 
@@ -137,7 +170,36 @@ http.interceptors.response.use(
     syncCsrfTokenFromCookie();
     return response;
   },
-  (error: unknown) => {
+  async (error: unknown) => {
+    // Bounded exponential-backoff retry strictly for safe idempotent reads (GET/HEAD)
+    // on transient cold-start/gateway errors (502/503/504 or connection drop).
+    // Non-idempotent mutations (login, register, imports, publish, edits, generate) are NEVER retried here.
+    if (axios.isAxiosError(error) && error.config) {
+      const cfg = error.config as RetryableConfig;
+      const method = (cfg.method ?? "get").toLowerCase();
+      const attempt = cfg._retryCount ?? 0;
+      if (cfg._retryStartedAt === undefined) {
+        cfg._retryStartedAt = Date.now();
+        cfg._totalBudgetMs = Math.min(cfg.timeout ?? API_TIMEOUTS.READ, 60_000);
+      }
+      if (
+        SAFE_RETRY_METHODS.has(method) &&
+        attempt < MAX_TRANSIENT_RETRIES &&
+        isRetryableTransientError(error)
+      ) {
+        const delayMs = computeRetryDelayMs(error, attempt + 1);
+        const elapsedMs = Date.now() - cfg._retryStartedAt;
+        const remainingMs = (cfg._totalBudgetMs ?? API_TIMEOUTS.READ) - elapsedMs - delayMs;
+        // Enforce total retry wall-clock budget so a 45s SESSION check never stalls for minutes.
+        if (remainingMs >= 1_500) {
+          cfg._retryCount = attempt + 1;
+          cfg.timeout = Math.max(1_500, remainingMs);
+          await new Promise((r) => setTimeout(r, delayMs));
+          return http.request(cfg);
+        }
+      }
+    }
+
     const normalized = normalizeAxiosError(error);
     const reqUrl = axios.isAxiosError(error) ? error.config?.url ?? "" : "";
     if (

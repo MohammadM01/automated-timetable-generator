@@ -10,12 +10,14 @@ import io.github.mohammadm01.ismtimetables.generation.api.GenerationJobDtos.Gene
 import io.github.mohammadm01.ismtimetables.generation.api.GenerationJobDtos.GenerationJobResponse;
 import io.github.mohammadm01.ismtimetables.generation.api.GenerationJobDtos.SubmitGenerationJobRequest;
 import io.github.mohammadm01.ismtimetables.generation.domain.GenerationJobStatus;
+import io.github.mohammadm01.ismtimetables.generation.domain.JobExecutionMode;
 import io.github.mohammadm01.ismtimetables.generation.infrastructure.GenerationJobStore;
 import io.github.mohammadm01.ismtimetables.generation.infrastructure.GenerationJobStore.AlternativePlacementsRecord;
 import io.github.mohammadm01.ismtimetables.generation.infrastructure.GenerationJobStore.AlternativeRecord;
 import io.github.mohammadm01.ismtimetables.generation.infrastructure.GenerationJobStore.CancelOutcome;
 import io.github.mohammadm01.ismtimetables.generation.infrastructure.GenerationJobStore.JobRecord;
 import io.github.mohammadm01.ismtimetables.generation.infrastructure.GenerationProperties;
+import io.github.mohammadm01.ismtimetables.generation.infrastructure.GenerationWorkerManager;
 import io.github.mohammadm01.ismtimetables.rooms.application.RoomOperations;
 import io.github.mohammadm01.ismtimetables.rooms.domain.RoomModels.RoomReadinessIssue;
 import io.github.mohammadm01.ismtimetables.scheduler.domain.ExecutionMode;
@@ -54,6 +56,7 @@ public class GenerationJobService {
     private final SchedulingConfigOperations.SchedulingInputs schedulingInputs;
     private final RoomOperations roomOperations;
     private final GenerationProperties props;
+    private final GenerationWorkerManager workerManager;
     private final AuditService auditService;
     private final ObjectMapper mapper;
     private final Clock clock;
@@ -63,6 +66,7 @@ public class GenerationJobService {
             SchedulingConfigOperations.SchedulingInputs schedulingInputs,
             RoomOperations roomOperations,
             GenerationProperties props,
+            GenerationWorkerManager workerManager,
             AuditService auditService,
             ObjectMapper mapper,
             Clock clock
@@ -71,6 +75,7 @@ public class GenerationJobService {
         this.schedulingInputs = schedulingInputs;
         this.roomOperations = roomOperations;
         this.props = props;
+        this.workerManager = workerManager;
         this.auditService = auditService;
         this.mapper = mapper;
         this.clock = clock;
@@ -184,10 +189,34 @@ public class GenerationJobService {
     }
 
     public GenerationJobResponse getJob(AuthorizedSchool auth, UUID jobId) {
+        store.recoverExpiredLeasesForSchool(auth.schoolId(), Instant.now(clock));
         JobRecord job = store.findJobByIdForSchool(auth.schoolId(), jobId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "JOB_NOT_FOUND",
                         "Generation job was not found."));
         return toResponse(job, store.currentConfigRevision(auth.schoolId()));
+    }
+
+    /**
+     * Executes a tenant-owned generation job strictly inside the active HTTP request when
+     * {@code ism.generation.execution-mode=REQUEST_BOUND}. In {@code BACKGROUND_WORKER} mode,
+     * returns the current job status immediately without blocking the request thread.
+     * Intentionally NOT annotated with {@code @Transactional} so zero database connection
+     * is held open during CP-SAT solving.
+     */
+    public GenerationJobResponse executeJob(AuthorizedSchool auth, UUID jobId) {
+        // Confirm tenant ownership first (never leak cross-school existence!)
+        store.findJobByIdForSchool(auth.schoolId(), jobId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "JOB_NOT_FOUND",
+                        "Generation job was not found."));
+        if (props.executionMode() == JobExecutionMode.REQUEST_BOUND && props.enabled()) {
+            workerManager.executeSpecificJob(auth.schoolId(), jobId);
+        } else {
+            store.recoverExpiredLeasesForSchool(auth.schoolId(), Instant.now(clock));
+        }
+        JobRecord updated = store.findJobByIdForSchool(auth.schoolId(), jobId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "JOB_NOT_FOUND",
+                        "Generation job was not found."));
+        return toResponse(updated, store.currentConfigRevision(auth.schoolId()));
     }
 
     public GenerationJobPageResponse listJobs(
@@ -197,6 +226,7 @@ public class GenerationJobService {
             int page,
             int size
     ) {
+        store.recoverExpiredLeasesForSchool(auth.schoolId(), Instant.now(clock));
         int safePage = Math.max(0, page);
         int safeSize = Math.max(1, Math.min(50, size));
         long total = store.countJobsForSchool(auth.schoolId(), academicYearId, status);

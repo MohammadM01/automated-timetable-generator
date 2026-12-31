@@ -3,6 +3,7 @@ package io.github.mohammadm01.ismtimetables.generation.infrastructure;
 import io.github.mohammadm01.ismtimetables.config.CorrelationIdFilter;
 import io.github.mohammadm01.ismtimetables.generation.domain.GenerationJobStatus;
 import io.github.mohammadm01.ismtimetables.generation.domain.GenerationTerminationReason;
+import io.github.mohammadm01.ismtimetables.generation.domain.JobExecutionMode;
 import io.github.mohammadm01.ismtimetables.generation.infrastructure.GenerationJobStore.ClaimedJob;
 import io.github.mohammadm01.ismtimetables.generation.infrastructure.GenerationJobStore.HeartbeatResult;
 import io.github.mohammadm01.ismtimetables.generation.infrastructure.GenerationJobStore.JobRecord;
@@ -24,6 +25,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -53,6 +55,7 @@ public class GenerationWorkerManager implements SmartLifecycle {
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean shuttingDown = new AtomicBoolean(false);
     private final Set<CancellationSource> activeCancels = ConcurrentHashMap.newKeySet();
+    private final Semaphore requestBoundLimiter;
     private final String workerIdPrefix = "ism-worker-" + UUID.randomUUID().toString().substring(0, 8);
 
     private ExecutorService workerPool;
@@ -70,11 +73,17 @@ public class GenerationWorkerManager implements SmartLifecycle {
         this.props = props;
         this.mapper = mapper;
         this.clock = clock;
+        this.requestBoundLimiter = new Semaphore(Math.max(1, props.workerCount()), true);
     }
 
     @Override
     public void start() {
-        if (!props.enabled() || !running.compareAndSet(false, true)) {
+        if (!props.enabled() || props.executionMode() == JobExecutionMode.REQUEST_BOUND) {
+            log.info("Generation background worker pool disabled [enabled={}, executionMode={}].",
+                    props.enabled(), props.executionMode());
+            return;
+        }
+        if (!running.compareAndSet(false, true)) {
             return;
         }
         shuttingDown.set(false);
@@ -158,6 +167,41 @@ public class GenerationWorkerManager implements SmartLifecycle {
         return claimAndExecute(explicitWorkerId);
     }
 
+    /**
+     * Atomically claims and executes a specific tenant-owned job strictly on the caller's HTTP thread
+     * (REQUEST_BOUND mode for Vercel Fluid Compute / serverless hosts). Returns {@code true} if this caller
+     * claimed and executed the job, or {@code false} if already claimed/running/terminal.
+     * Never holds a database connection or transaction open while solving.
+     */
+    public boolean executeSpecificJob(UUID schoolId, UUID jobId) {
+        boolean acquired;
+        try {
+            acquired = requestBoundLimiter.tryAcquire(2, TimeUnit.SECONDS);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+        if (!acquired) {
+            log.info("REQUEST_BOUND concurrency limit reached; job {} remains QUEUED for retry/resume.", jobId);
+            return false;
+        }
+        try {
+            Instant now = Instant.now(clock);
+            store.recoverExpiredLeasesForSchool(schoolId, now);
+            UUID leaseToken = UUID.randomUUID();
+            String workerName = workerIdPrefix + "-req-" + leaseToken.toString().substring(0, 6);
+            Optional<ClaimedJob> claimedOpt = store.claimSpecificJob(
+                    schoolId, jobId, workerName, leaseToken, now, now.plus(props.leaseDuration()));
+            if (claimedOpt.isEmpty()) {
+                return false;
+            }
+            executeClaimed(claimedOpt.get(), leaseToken);
+            return true;
+        } finally {
+            requestBoundLimiter.release();
+        }
+    }
+
     private void workerLoop(String workerName) {
         while (!shuttingDown.get() && !Thread.currentThread().isInterrupted()) {
             try {
@@ -188,7 +232,11 @@ public class GenerationWorkerManager implements SmartLifecycle {
         if (claimedOpt.isEmpty()) {
             return false;
         }
-        ClaimedJob claimed = claimedOpt.get();
+        executeClaimed(claimedOpt.get(), leaseToken);
+        return true;
+    }
+
+    private void executeClaimed(ClaimedJob claimed, UUID leaseToken) {
         JobRecord job = claimed.job();
         MDC.put(CorrelationIdFilter.MDC_KEY, "job-" + job.id());
         CancellationSource cancelSource = new CancellationSource();
@@ -237,7 +285,7 @@ public class GenerationWorkerManager implements SmartLifecycle {
                         0, 0, 0L, 0L, null, null,
                         "INVALID_SNAPSHOT", "Captured scheduling snapshot could not be deserialized.",
                         Instant.now(clock));
-                return true;
+                return;
             }
 
             SchedulingOptions opts = new SchedulingOptions(
@@ -255,11 +303,10 @@ public class GenerationWorkerManager implements SmartLifecycle {
 
             // Do not overwrite DB if JVM is stopping mid-job (lease expiry will recover cleanly!)
             if (shuttingDown.get() && result.cancelled()) {
-                return true;
+                return;
             }
 
             persistOutcome(job, leaseToken, result);
-            return true;
         } catch (RuntimeException ex) {
             log.error("Unexpected worker fault on job {}: {}: {}", job.id(), ex.getClass().getSimpleName(), ex.getMessage());
             try {
@@ -271,7 +318,6 @@ public class GenerationWorkerManager implements SmartLifecycle {
             } catch (RuntimeException ignored) {
                 // Recovery sweep handles lease expiry
             }
-            return true;
         } finally {
             activeCancels.remove(cancelSource);
             hbExec.shutdownNow();
