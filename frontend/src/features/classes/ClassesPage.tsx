@@ -10,6 +10,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Trash2,
 } from "lucide-react";
 import { Badge, Card, Skeleton } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
@@ -23,6 +24,8 @@ import type { AppShellContext } from "../../app/layouts/AppShell";
 import { useAuth } from "../auth/AuthProvider";
 import { dashboardApi } from "../dashboard/dashboardApi";
 import { classesApi } from "./classesApi";
+import { dataManagementApi, type DeletionPreviewResponse } from "../data-management/dataManagementApi";
+import { RecordDeleteDialog } from "../data-management/RecordDeleteDialog";
 import type {
   BulkDivisionsPreviewResponse,
   ClassSectionResponse,
@@ -73,6 +76,69 @@ export default function ClassesPage() {
   const [bulkStdId, setBulkStdId] = useState("");
   const [bulkMode, setBulkMode] = useState<"pattern" | "custom">("pattern");
   const [bulkPrefix, setBulkPrefix] = useState("G");
+  const [selectedClassIds, setSelectedClassIds] = useState<Set<string>>(new Set());
+  const [deleteKind, setDeleteKind] = useState<"standard" | "class" | null>(null);
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [deletePreview, setDeletePreview] = useState<DeletionPreviewResponse | null>(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  async function openDeleteStandard(std: StandardResponse) {
+    setDeleteKind("standard");
+    setDeleteTargetId(std.id);
+    setDeletePreview(null);
+    setDeleteError(null);
+    setDeleteLoading(true);
+    try {
+      setDeletePreview(await dataManagementApi.previewStandardDeletion(std.id));
+    } catch (err) {
+      setDeleteError(err instanceof ApiClientError ? err.message : "Could not load dependencies.");
+    } finally {
+      setDeleteLoading(false);
+    }
+  }
+
+  async function openDeleteClass(cls: ClassSectionResponse) {
+    setDeleteKind("class");
+    setDeleteTargetId(cls.id);
+    setDeletePreview(null);
+    setDeleteError(null);
+    setDeleteLoading(true);
+    try {
+      setDeletePreview(await dataManagementApi.previewClassDeletion(cls.id));
+    } catch (err) {
+      setDeleteError(err instanceof ApiClientError ? err.message : "Could not load dependencies.");
+    } finally {
+      setDeleteLoading(false);
+    }
+  }
+
+  const deleteEntityMut = useMutation({
+    mutationFn: (vars: { kind: "standard" | "class"; id: string; cascade: boolean }) =>
+      vars.kind === "standard"
+        ? dataManagementApi.deleteStandard(vars.id, vars.cascade)
+        : dataManagementApi.deleteClass(vars.id, vars.cascade),
+    onSuccess: (res) => {
+      setDeleteKind(null);
+      setDeleteTargetId(null);
+      setDeletePreview(null);
+      setSelectedClassIds((prev) => { const n = new Set(prev); n.delete(res.entityId); return n; });
+      invalidateStructure();
+      toast.notify({ title: "Deleted permanently", description: res.message, tone: "success" });
+    },
+    onError: (err) => setDeleteError(err instanceof ApiClientError ? err.message : "Delete failed."),
+  });
+
+  const bulkClassesMut = useMutation({
+    mutationFn: (action: "ACTIVATE" | "DEACTIVATE" | "DELETE") =>
+      dataManagementApi.bulkClasses(action, Array.from(selectedClassIds), action === "DELETE"),
+    onSuccess: (res) => {
+      setSelectedClassIds(new Set());
+      invalidateStructure();
+      toast.notify({ title: `Updated ${res.succeededCount}/${res.requestedCount} class(es)`, tone: res.failedCount > 0 ? "info" : "success" });
+    },
+    onError: (err) => setActionError(err instanceof ApiClientError ? err : null),
+  });
   const [bulkStart, setBulkStart] = useState("1");
   const [bulkCount, setBulkCount] = useState("3");
   const [bulkCustom, setBulkCustom] = useState("A, B, C");
@@ -457,6 +523,14 @@ export default function ClassesPage() {
                     >
                       {s.active ? "Deactivate" : "Activate"}
                     </button>
+                    <span className="text-[var(--ism-text-muted)]">·</span>
+                    <button
+                      type="button"
+                      onClick={() => void openDeleteStandard(s)}
+                      className="text-[12px] font-medium text-[var(--ism-danger)] hover:underline cursor-pointer"
+                    >
+                      Delete
+                    </button>
                   </div>
                 </div>
               );
@@ -506,6 +580,20 @@ export default function ClassesPage() {
           </div>
         </div>
 
+        {selectedClassIds.size > 0 && (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--ism-primary)]/30 bg-[var(--ism-primary-soft)]/50 px-3.5 py-2 text-[12.5px]">
+            <span className="font-semibold text-[var(--ism-text)]">{selectedClassIds.size} selected</span>
+            <div className="flex flex-wrap gap-1.5">
+              <Button size="sm" variant="outline" onClick={() => bulkClassesMut.mutate("ACTIVATE")}>Activate</Button>
+              <Button size="sm" variant="outline" onClick={() => bulkClassesMut.mutate("DEACTIVATE")}>Deactivate</Button>
+              <Button size="sm" variant="danger" onClick={() => { if (window.confirm(`Permanently delete ${selectedClassIds.size} selected class(es) and their dependent assignments?`)) bulkClassesMut.mutate("DELETE"); }}>
+                <Trash2 className="h-3.5 w-3.5" /> Delete
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setSelectedClassIds(new Set())}>Clear</Button>
+            </div>
+          </div>
+        )}
+
         {classesQuery.isLoading ? (
           <div className="space-y-2">{[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-11 w-full" />)}</div>
         ) : filteredClasses.length === 0 ? (
@@ -514,9 +602,21 @@ export default function ClassesPage() {
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-left text-[13.5px]">
+            <table className="w-full min-w-[680px] text-left text-[13.5px]">
               <thead>
                 <tr className="border-b border-[var(--ism-border)] text-[12px] font-medium text-[var(--ism-text-muted)]">
+                  <th className="w-10 py-2.5 pr-2">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all visible classes"
+                      checked={filteredClasses.length > 0 && filteredClasses.every((x) => selectedClassIds.has(x.id))}
+                      onChange={() => {
+                        const all = filteredClasses.every((x) => selectedClassIds.has(x.id));
+                        setSelectedClassIds(all ? new Set() : new Set(filteredClasses.map((x) => x.id)));
+                      }}
+                      className="h-4 w-4 accent-[var(--ism-primary)]"
+                    />
+                  </th>
                   <th className="py-2.5 pr-4">Class</th>
                   <th className="py-2.5 pr-4">Standard</th>
                   <th className="py-2.5 pr-4">Homeroom</th>
@@ -528,6 +628,15 @@ export default function ClassesPage() {
               <tbody className="divide-y divide-[var(--ism-border)]">
                 {filteredClasses.map((c) => (
                   <tr key={c.id} className="hover:bg-[var(--ism-surface-muted)]/35">
+                    <td className="w-10 py-3 pr-2">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${c.displayName}`}
+                        checked={selectedClassIds.has(c.id)}
+                        onChange={() => setSelectedClassIds((prev) => { const n = new Set(prev); if (n.has(c.id)) n.delete(c.id); else n.add(c.id); return n; })}
+                        className="h-4 w-4 accent-[var(--ism-primary)]"
+                      />
+                    </td>
                     <td className="py-3 pr-4 font-semibold text-[var(--ism-text)]">{c.displayName}</td>
                     <td className="py-3 pr-4 text-[var(--ism-text-secondary)]">{c.standardName}</td>
                     <td className="py-3 pr-4 text-[var(--ism-text-secondary)]">{c.homeroomLabel ?? "—"}</td>
@@ -551,6 +660,15 @@ export default function ClassesPage() {
                           onClick={() => toggleClassActiveMut.mutate(c)}
                         >
                           {c.active ? "Deactivate" : "Activate"}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`Delete ${c.displayName}`}
+                          className="text-[var(--ism-danger)]"
+                          onClick={() => void openDeleteClass(c)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       </div>
                     </td>
@@ -926,6 +1044,16 @@ export default function ClassesPage() {
           </div>
         </div>
       </Dialog>
+
+      <RecordDeleteDialog
+        open={deleteKind !== null}
+        preview={deletePreview}
+        loading={deleteLoading}
+        submitting={deleteEntityMut.isPending}
+        error={deleteError}
+        onClose={() => { setDeleteKind(null); setDeleteTargetId(null); setDeletePreview(null); setDeleteError(null); }}
+        onConfirmDelete={(cascade) => deleteKind && deleteTargetId && deleteEntityMut.mutate({ kind: deleteKind, id: deleteTargetId, cascade })}
+      />
     </div>
   );
 }

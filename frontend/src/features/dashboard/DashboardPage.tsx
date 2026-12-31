@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
+import { Link, useLocation, useOutletContext } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "motion/react";
 import {
@@ -128,6 +128,8 @@ function categoryRoute(category: string): string | null {
 export default function DashboardPage() {
   const { user } = useAuth();
   const schoolId = user?.membership.schoolId ?? "";
+  const location = useLocation();
+  const schoolResetSuccess = Boolean((location.state as { schoolResetSuccess?: boolean } | null)?.schoolResetSuccess);
   const { selectedYearId, setSelectedYearId, setYears } = useOutletContext<AppShellContext>();
 
   const yearsQuery = useQuery({
@@ -281,6 +283,31 @@ export default function DashboardPage() {
           </Link>
         </div>
       </div>
+
+      {schoolResetSuccess && (
+        <div
+          role="status"
+          className="flex flex-col gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-[13.5px] text-emerald-950 sm:flex-row sm:items-center sm:justify-between dark:border-emerald-900/60 dark:bg-emerald-950/35 dark:text-emerald-100"
+        >
+          <div className="flex items-start gap-2.5">
+            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+            <div>
+              <p className="font-semibold">Your school data has been reset successfully. You can now set up your school again.</p>
+              <p className="text-[12.5px] text-emerald-800 dark:text-emerald-200">
+                Your login account and school identity remain active. Choose how you would like to start fresh.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2 shrink-0">
+            <Link to="/app/import">
+              <Button size="sm" variant="primary">Import school data from Excel</Button>
+            </Link>
+            <Link to="/app/school-settings">
+              <Button size="sm" variant="outline">Set up school manually</Button>
+            </Link>
+          </div>
+        </div>
+      )}
 
       {!primaryError && !showOnboarding && status && (
         <section className="ism-next" aria-label="Next step">

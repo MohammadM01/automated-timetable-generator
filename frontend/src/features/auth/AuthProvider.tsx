@@ -41,6 +41,24 @@ function clearUserStoredState() {
   }
 }
 
+export function broadcastSchoolResetEvent(schoolId: string, resetEpoch: number) {
+  const payload = { type: "school-reset", schoolId, resetEpoch, ts: Date.now() };
+  try {
+    if (typeof BroadcastChannel !== "undefined") {
+      const ch = new BroadcastChannel(AUTH_CHANNEL_NAME);
+      ch.postMessage(payload);
+      ch.close();
+    }
+  } catch {
+    // ignore BroadcastChannel errors
+  }
+  try {
+    localStorage.setItem(AUTH_EVENT_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function broadcastAuthEvent(type: "logout" | "login", userId?: string) {
   const payload = { type, userId: userId ?? null, ts: Date.now() };
   try {
@@ -157,7 +175,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Cross-tab login/logout synchronization via BroadcastChannel + storage event fallback
   useEffect(() => {
-    const handleRemote = (msg: { type?: string; userId?: string | null }) => {
+    const handleRemote = (msg: { type?: string; userId?: string | null; schoolId?: string }) => {
+      if (msg.type === "school-reset") {
+        void queryClient.cancelQueries();
+        queryClient.clear();
+        clearUserStoredState();
+        try {
+          sessionStorage.clear();
+        } catch {
+          // ignore storage errors
+        }
+        if (locationRef.current.pathname.startsWith("/app")) {
+          navigate("/app/dashboard", { replace: true, state: { schoolResetSuccess: true } });
+        }
+        return;
+      }
       if (msg.type === "logout") {
         epochRef.current++;
         meAbortRef.current?.abort();

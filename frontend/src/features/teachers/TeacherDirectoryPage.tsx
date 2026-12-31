@@ -7,6 +7,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Trash2,
   UserCheck,
   UserMinus,
   UserPlus,
@@ -24,6 +25,8 @@ import { useAuth } from "../auth/AuthProvider";
 import type { AppShellContext } from "../../app/layouts/AppShell";
 import type { EmploymentType, TeacherResponse, TeacherWorkloadReconciliation } from "../../types/api";
 import { schoolApi } from "../school/schoolApi";
+import { dataManagementApi, type DeletionPreviewResponse } from "../data-management/dataManagementApi";
+import { RecordDeleteDialog } from "../data-management/RecordDeleteDialog";
 import { teachersApi } from "./teachersApi";
 
 const PAGE_SIZE = 20;
@@ -57,6 +60,13 @@ export default function TeacherDirectoryPage() {
   const [clientSort, setClientSort] = useState<"default" | "workloadDesc" | "remainingDesc">("default");
   const [page, setPage] = useState(0);
   const [toggleTarget, setToggleTarget] = useState<TeacherResponse | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkConfirm, setBulkConfirm] = useState<"ACTIVATE" | "DEACTIVATE" | "DELETE" | null>(null);
+  const [bulkCascade, setBulkCascade] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<TeacherResponse | null>(null);
+  const [deletePreview, setDeletePreview] = useState<DeletionPreviewResponse | null>(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -161,6 +171,107 @@ export default function TeacherDirectoryPage() {
       });
     },
   });
+
+  async function openDeleteModal(teacher: TeacherResponse) {
+    setDeleteTarget(teacher);
+    setDeletePreview(null);
+    setDeleteError(null);
+    setDeleteLoading(true);
+    try {
+      const preview = await dataManagementApi.previewTeacherDeletion(teacher.id);
+      setDeletePreview(preview);
+    } catch (err) {
+      setDeleteError(err instanceof ApiClientError ? err.message : "Could not load dependency preview.");
+    } finally {
+      setDeleteLoading(false);
+    }
+  }
+
+  const deleteTeacherMut = useMutation({
+    mutationFn: (vars: { id: string; cascade: boolean }) =>
+      dataManagementApi.deleteTeacher(vars.id, vars.cascade),
+    onSuccess: (res) => {
+      setDeleteTarget(null);
+      setDeletePreview(null);
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(res.entityId);
+        return next;
+      });
+      void queryClient.invalidateQueries({ queryKey: ["school", schoolId] });
+      notify({ tone: "success", title: "Teacher deleted", description: res.message });
+    },
+    onError: (err) => {
+      setDeleteError(err instanceof ApiClientError ? err.message : "Could not delete teacher.");
+    },
+  });
+
+  const reassignTeacherMut = useMutation({
+    mutationFn: (vars: {
+      id: string;
+      reassignments: Array<{ assignmentId: string; targetTeacherId: string }>;
+      deleteAfter: boolean;
+    }) =>
+      dataManagementApi.reassignTeacher(vars.id, {
+        reassignments: vars.reassignments,
+        deleteAfterReassign: vars.deleteAfter,
+      }),
+    onSuccess: (res) => {
+      setDeleteTarget(null);
+      setDeletePreview(null);
+      void queryClient.invalidateQueries({ queryKey: ["school", schoolId] });
+      notify({ tone: "success", title: "Responsibilities reassigned", description: res.message });
+    },
+    onError: (err) => {
+      setDeleteError(err instanceof ApiClientError ? err.message : "Reassignment failed.");
+    },
+  });
+
+  const bulkActionMut = useMutation({
+    mutationFn: (vars: { action: "ACTIVATE" | "DEACTIVATE" | "DELETE"; cascade: boolean }) =>
+      dataManagementApi.bulkTeachers(vars.action, Array.from(selectedIds), vars.cascade),
+    onSuccess: (res) => {
+      setBulkConfirm(null);
+      setBulkCascade(false);
+      setSelectedIds(new Set());
+      void queryClient.invalidateQueries({ queryKey: ["school", schoolId] });
+      notify({
+        tone: res.failedCount > 0 ? "info" : "success",
+        title: `Bulk action finished (${res.succeededCount}/${res.requestedCount})`,
+        description:
+          res.failedCount > 0
+            ? `${res.failedCount} teacher(s) could not be updated due to dependencies.`
+            : "All selected teachers updated.",
+      });
+    },
+    onError: (err) => {
+      setBulkConfirm(null);
+      notify({
+        tone: "danger",
+        title: "Bulk action failed",
+        description: err instanceof ApiClientError ? err.message : "Please try again.",
+      });
+    },
+  });
+
+  const visibleIds = sortedItems.map((t) => t.id);
+  const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
+  function toggleRow(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+  function toggleSelectAllVisible() {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allVisibleSelected) visibleIds.forEach((id) => next.delete(id));
+      else visibleIds.forEach((id) => next.add(id));
+      return next;
+    });
+  }
 
   const data = teachersQuery.data;
   const errObj = teachersQuery.error instanceof ApiClientError ? teachersQuery.error : null;
@@ -299,6 +410,22 @@ export default function TeacherDirectoryPage() {
         />
       )}
 
+      {selectedIds.size > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--ism-primary)]/30 bg-[var(--ism-primary-soft)]/50 px-4 py-2.5 text-[13px]">
+          <span className="font-semibold text-[var(--ism-text)]">
+            {selectedIds.size} selected <span className="font-normal text-[var(--ism-text-secondary)]">(this page selection)</span>
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => setBulkConfirm("ACTIVATE")}>Activate</Button>
+            <Button variant="outline" size="sm" onClick={() => setBulkConfirm("DEACTIVATE")}>Deactivate</Button>
+            <Button variant="danger" size="sm" onClick={() => setBulkConfirm("DELETE")}>
+              <Trash2 className="h-3.5 w-3.5" /> Delete selected
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())}>Clear</Button>
+          </div>
+        </div>
+      )}
+
       {/* Directory List / Table */}
       <Card className="overflow-hidden">
         {teachersQuery.isLoading ? (
@@ -331,7 +458,16 @@ export default function TeacherDirectoryPage() {
               <table className="w-full text-left text-[13.5px]">
                 <thead className="border-b border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/45 text-[12px] font-semibold uppercase tracking-[0.04em] text-[var(--ism-text-muted)]">
                   <tr>
-                    <th className="px-5 py-3">Teacher</th>
+                    <th className="w-10 px-4 py-3">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all visible teachers"
+                        checked={allVisibleSelected}
+                        onChange={toggleSelectAllVisible}
+                        className="h-4 w-4 accent-[var(--ism-primary)]"
+                      />
+                    </th>
+                    <th className="px-4 py-3">Teacher</th>
                     <th className="px-4 py-3">Code</th>
                     <th className="px-4 py-3">Type</th>
                     <th className="px-4 py-3">Status</th>
@@ -353,10 +489,20 @@ export default function TeacherDirectoryPage() {
                         key={t.id}
                         className={cn(
                           "hover:bg-[var(--ism-surface-muted)]/35 transition-colors",
-                          t.isPrincipalProfile && "bg-[var(--ism-primary-soft)]/25"
+                          t.isPrincipalProfile && "bg-[var(--ism-primary-soft)]/25",
+                          selectedIds.has(t.id) && "bg-[var(--ism-primary-soft)]/35"
                         )}
                       >
-                        <td className="px-5 py-3.5">
+                        <td className="w-10 px-4 py-3.5">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${t.displayName}`}
+                            checked={selectedIds.has(t.id)}
+                            onChange={() => toggleRow(t.id)}
+                            className="h-4 w-4 accent-[var(--ism-primary)]"
+                          />
+                        </td>
+                        <td className="px-4 py-3.5">
                           <Link
                             to={`/app/teachers/${t.id}`}
                             className="font-medium text-[var(--ism-text)] hover:text-[var(--ism-primary-text)]"
@@ -426,6 +572,16 @@ export default function TeacherDirectoryPage() {
                             >
                               {t.active ? <UserMinus className="h-3.5 w-3.5" /> : <UserPlus className="h-3.5 w-3.5" />}
                             </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => void openDeleteModal(t)}
+                              title={`Delete ${t.displayName}`}
+                              aria-label={`Delete ${t.displayName}`}
+                              className="text-[var(--ism-danger)] hover:bg-[var(--ism-danger-bg)]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
                           </div>
                         </td>
                       </tr>
@@ -468,6 +624,15 @@ export default function TeacherDirectoryPage() {
                         </Link>
                         <Button variant="ghost" size="sm" onClick={() => setToggleTarget(t)}>
                           {t.active ? "Deactivate" : "Activate"}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => void openDeleteModal(t)}
+                          className="text-[var(--ism-danger)]"
+                          aria-label={`Delete ${t.displayName}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       </div>
                     </div>
@@ -526,6 +691,67 @@ export default function TeacherDirectoryPage() {
             onClick={() => toggleTarget && toggleActiveMutation.mutate(toggleTarget)}
           >
             {toggleTarget?.active ? "Deactivate" : "Reactivate"}
+          </Button>
+        </div>
+      </Dialog>
+
+      {/* Safe Deletion & Reassignment Modal */}
+      <RecordDeleteDialog
+        open={deleteTarget !== null}
+        preview={deletePreview}
+        loading={deleteLoading}
+        submitting={deleteTeacherMut.isPending || reassignTeacherMut.isPending}
+        error={deleteError}
+        onClose={() => { setDeleteTarget(null); setDeletePreview(null); setDeleteError(null); }}
+        onDeactivate={
+          deleteTarget
+            ? () => {
+                const target = deleteTarget;
+                setDeleteTarget(null);
+                setToggleTarget(target);
+              }
+            : undefined
+        }
+        onConfirmDelete={(cascade) =>
+          deleteTarget && deleteTeacherMut.mutate({ id: deleteTarget.id, cascade })
+        }
+        onConfirmReassign={(reassignments, deleteAfter) =>
+          deleteTarget && reassignTeacherMut.mutate({ id: deleteTarget.id, reassignments, deleteAfter })
+        }
+      />
+
+      {/* Bulk Action Confirmation */}
+      <Dialog
+        open={bulkConfirm !== null}
+        onClose={() => { setBulkConfirm(null); setBulkCascade(false); }}
+        title={
+          bulkConfirm === "DELETE"
+            ? `Delete ${selectedIds.size} selected teacher(s)?`
+            : bulkConfirm === "DEACTIVATE"
+              ? `Deactivate ${selectedIds.size} selected teacher(s)?`
+              : `Activate ${selectedIds.size} selected teacher(s)?`
+        }
+      >
+        <div className="space-y-3 text-[13.5px] text-[var(--ism-text-secondary)]">
+          <p>
+            This applies strictly to the <strong>{selectedIds.size}</strong> selected teacher(s) on this page.
+          </p>
+          {bulkConfirm === "DELETE" && (
+            <label className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50/50 p-3 text-[12.5px] text-red-900 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200 cursor-pointer">
+              <input type="checkbox" checked={bulkCascade} onChange={(e) => setBulkCascade(e.target.checked)} className="mt-0.5 h-4 w-4 accent-red-600" />
+              <span>Also remove dependent teaching assignments, fixed periods, and absences for selected teachers. Owner login accounts remain protected.</span>
+            </label>
+          )}
+        </div>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button variant="outline" size="sm" onClick={() => setBulkConfirm(null)}>Cancel</Button>
+          <Button
+            variant={bulkConfirm === "DELETE" ? "danger" : "primary"}
+            size="sm"
+            loading={bulkActionMut.isPending}
+            onClick={() => bulkConfirm && bulkActionMut.mutate({ action: bulkConfirm, cascade: bulkCascade })}
+          >
+            Confirm {bulkConfirm?.toLowerCase()}
           </Button>
         </div>
       </Dialog>

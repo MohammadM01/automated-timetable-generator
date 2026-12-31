@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Database,
   FileSpreadsheet,
   GraduationCap,
   LayoutDashboard,
@@ -50,6 +51,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
     title: "School setup",
     items: [
       { label: "School details", to: "/app/school-settings", icon: School, keywords: "profile academic year settings" },
+      { label: "Data management", to: "/app/settings/data-management", icon: Database, keywords: "reset delete clear backup account" },
       { label: "Academic calendar", to: "/app/calendar", icon: CalendarRange, keywords: "periods days recess breaks friday" },
       { label: "Teachers", to: "/app/teachers", icon: Users, keywords: "faculty principal workload availability" },
       { label: "Classes", to: "/app/classes", icon: GraduationCap, keywords: "standards divisions sections" },
@@ -530,6 +532,13 @@ export function AppShell() {
                       className="flex items-center rounded-md px-2.5 py-1.5 text-[12.5px] text-[var(--ism-text-secondary)] hover:bg-[var(--ism-surface-muted)] hover:text-[var(--ism-text)]"
                     >
                       School settings
+                    </Link>
+                    <Link
+                      to="/app/settings/data-management"
+                      onClick={() => setAccountOpen(false)}
+                      className="flex items-center rounded-md px-2.5 py-1.5 text-[12.5px] text-[var(--ism-text-secondary)] hover:bg-[var(--ism-surface-muted)] hover:text-[var(--ism-text)]"
+                    >
+                      Data management
                     </Link>
                     <button
                       type="button"

@@ -101,8 +101,8 @@ class MigrationUpgradeIntegrationTest {
                 .cleanDisabled(true)
                 .load();
         MigrateResult r4 = latestFlyway.migrate();
-        assertThat(r4.migrationsExecuted).isEqualTo(7);
-        assertThat(latestFlyway.info().current().getVersion().getVersion()).isEqualTo("15");
+        assertThat(r4.migrationsExecuted).isEqualTo(8);
+        assertThat(latestFlyway.info().current().getVersion().getVersion()).isEqualTo("16");
         latestFlyway.validate();
 
         // Confirm V1, V7, V8 checksums preserved untouched

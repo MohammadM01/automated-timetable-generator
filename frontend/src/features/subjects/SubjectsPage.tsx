@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Edit3, Plus, Search } from "lucide-react";
+import { Edit3, Plus, Search, Trash2 } from "lucide-react";
 import { Badge, Card, Skeleton } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
 import { Dialog } from "../../components/ui/Dialog";
@@ -15,6 +15,8 @@ import {
 } from "../../lib/schoolConfig/helpers";
 import { useAuth } from "../auth/AuthProvider";
 import { subjectsApi } from "./subjectsApi";
+import { dataManagementApi, type DeletionPreviewResponse } from "../data-management/dataManagementApi";
+import { RecordDeleteDialog } from "../data-management/RecordDeleteDialog";
 import type { SubjectCategory, SubjectResponse } from "../../types/schoolConfigApi";
 
 export default function SubjectsPage() {
@@ -33,6 +35,11 @@ export default function SubjectsPage() {
   const [name, setName] = useState("");
   const [colorHex, setColorHex] = useState(SUBJECT_COLOR_SWATCHES[0]);
   const [category, setCategory] = useState<SubjectCategory>("CORE");
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [deleteTarget, setDeleteTarget] = useState<SubjectResponse | null>(null);
+  const [deletePreview, setDeletePreview] = useState<DeletionPreviewResponse | null>(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const subjectsQuery = useQuery({
     queryKey: ["school", schoolId, "subjects-all"],
@@ -93,6 +100,43 @@ export default function SubjectsPage() {
       setActionError(null);
       invalidate();
       toast.notify({ title: s.active ? `Deactivated ${s.name}` : `Activated ${s.name}`, tone: "success" });
+    },
+    onError: (err) => setActionError(err instanceof ApiClientError ? err : null),
+  });
+
+  async function openDelete(s: SubjectResponse) {
+    setDeleteTarget(s);
+    setDeletePreview(null);
+    setDeleteError(null);
+    setDeleteLoading(true);
+    try {
+      setDeletePreview(await dataManagementApi.previewSubjectDeletion(s.id));
+    } catch (err) {
+      setDeleteError(err instanceof ApiClientError ? err.message : "Could not load dependencies.");
+    } finally {
+      setDeleteLoading(false);
+    }
+  }
+
+  const deleteMut = useMutation({
+    mutationFn: (vars: { id: string; cascade: boolean }) => dataManagementApi.deleteSubject(vars.id, vars.cascade),
+    onSuccess: (res) => {
+      setDeleteTarget(null);
+      setDeletePreview(null);
+      setSelectedIds((prev) => { const n = new Set(prev); n.delete(res.entityId); return n; });
+      invalidate();
+      toast.notify({ title: "Subject deleted", description: res.message, tone: "success" });
+    },
+    onError: (err) => setDeleteError(err instanceof ApiClientError ? err.message : "Delete failed."),
+  });
+
+  const bulkMut = useMutation({
+    mutationFn: (action: "ACTIVATE" | "DEACTIVATE" | "DELETE") =>
+      dataManagementApi.bulkSubjects(action, Array.from(selectedIds), action === "DELETE"),
+    onSuccess: (res) => {
+      setSelectedIds(new Set());
+      invalidate();
+      toast.notify({ title: `Updated ${res.succeededCount}/${res.requestedCount} subject(s)`, tone: res.failedCount > 0 ? "info" : "success" });
     },
     onError: (err) => setActionError(err instanceof ApiClientError ? err : null),
   });
@@ -179,6 +223,20 @@ export default function SubjectsPage() {
           </div>
         </div>
 
+        {selectedIds.size > 0 && (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--ism-primary)]/30 bg-[var(--ism-primary-soft)]/50 px-3.5 py-2 text-[12.5px]">
+            <span className="font-semibold text-[var(--ism-text)]">{selectedIds.size} selected</span>
+            <div className="flex flex-wrap gap-1.5">
+              <Button size="sm" variant="outline" onClick={() => bulkMut.mutate("ACTIVATE")}>Activate</Button>
+              <Button size="sm" variant="outline" onClick={() => bulkMut.mutate("DEACTIVATE")}>Deactivate</Button>
+              <Button size="sm" variant="danger" onClick={() => { if (window.confirm(`Permanently delete ${selectedIds.size} selected subject(s) and their dependent assignments/curriculum?`)) bulkMut.mutate("DELETE"); }}>
+                <Trash2 className="h-3.5 w-3.5" /> Delete
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>Clear</Button>
+            </div>
+          </div>
+        )}
+
         {subjectsQuery.isLoading ? (
           <div className="space-y-2">{[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-11 w-full" />)}</div>
         ) : filtered.length === 0 ? (
@@ -187,9 +245,21 @@ export default function SubjectsPage() {
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[580px] text-left text-[13.5px]">
+            <table className="w-full min-w-[620px] text-left text-[13.5px]">
               <thead>
                 <tr className="border-b border-[var(--ism-border)] text-[12px] font-medium text-[var(--ism-text-muted)]">
+                  <th className="w-10 py-2.5 pr-2">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all visible subjects"
+                      checked={filtered.length > 0 && filtered.every((x) => selectedIds.has(x.id))}
+                      onChange={() => {
+                        const all = filtered.every((x) => selectedIds.has(x.id));
+                        setSelectedIds(all ? new Set() : new Set(filtered.map((x) => x.id)));
+                      }}
+                      className="h-4 w-4 accent-[var(--ism-primary)]"
+                    />
+                  </th>
                   <th className="py-2.5 pr-4">Subject</th>
                   <th className="py-2.5 pr-4">Code</th>
                   <th className="py-2.5 pr-4">Category</th>
@@ -200,6 +270,15 @@ export default function SubjectsPage() {
               <tbody className="divide-y divide-[var(--ism-border)]">
                 {filtered.map((s) => (
                   <tr key={s.id} className="hover:bg-[var(--ism-surface-muted)]/35">
+                    <td className="w-10 py-3 pr-2">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${s.name}`}
+                        checked={selectedIds.has(s.id)}
+                        onChange={() => setSelectedIds((prev) => { const n = new Set(prev); if (n.has(s.id)) n.delete(s.id); else n.add(s.id); return n; })}
+                        className="h-4 w-4 accent-[var(--ism-primary)]"
+                      />
+                    </td>
                     <td className="py-3 pr-4">
                       <span className="inline-flex items-center gap-2.5 font-medium text-[var(--ism-text)]">
                         <span
@@ -222,6 +301,9 @@ export default function SubjectsPage() {
                         </Button>
                         <Button variant="ghost" size="sm" onClick={() => toggleMut.mutate(s)}>
                           {s.active ? "Deactivate" : "Activate"}
+                        </Button>
+                        <Button variant="ghost" size="sm" aria-label={`Delete ${s.name}`} className="text-[var(--ism-danger)]" onClick={() => void openDelete(s)}>
+                          <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       </div>
                     </td>
@@ -312,6 +394,17 @@ export default function SubjectsPage() {
           </div>
         </form>
       </Dialog>
+
+      <RecordDeleteDialog
+        open={deleteTarget !== null}
+        preview={deletePreview}
+        loading={deleteLoading}
+        submitting={deleteMut.isPending}
+        error={deleteError}
+        onClose={() => { setDeleteTarget(null); setDeletePreview(null); setDeleteError(null); }}
+        onDeactivate={deleteTarget ? () => { const t = deleteTarget; setDeleteTarget(null); toggleMut.mutate(t); } : undefined}
+        onConfirmDelete={(cascade) => deleteTarget && deleteMut.mutate({ id: deleteTarget.id, cascade })}
+      />
     </div>
   );
 }

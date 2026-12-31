@@ -114,7 +114,9 @@ class Phase14TeachingAssignmentsIntegrationTest {
         String eng = createSubject(a, "ENG", "English");
 
         // 3A: Unsupported method on mapped endpoint -> 405 Method Not Allowed + Allow + RFC 9457 + correlationId
-        mockMvc.perform(delete("/api/v1/academic-years/" + y).cookie(a.jsession(), a.xsrf())
+        // (DELETE /api/v1/academic-years/{y} is now implemented in F15.3 and safely returns 409 for non-empty years.)
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/v1/academic-years/" + y)
+                        .cookie(a.jsession(), a.xsrf())
                         .header("X-XSRF-TOKEN", a.csrfToken()))
                 .andExpect(status().isMethodNotAllowed())
                 .andExpect(header().exists(HttpHeaders.ALLOW))

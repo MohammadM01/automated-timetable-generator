@@ -202,3 +202,38 @@ Neither payments, licensing, nor desktop installers are implemented in this phas
 - **Execution mode:** `application-prod.yml` defaults to `GENERATION_EXECUTION_MODE=REQUEST_BOUND` (zero daemon polling threads; see [ADR-0018](adr/ADR-0018-request-bound-generation-for-serverless.md)). Use `GENERATION_EXECUTION_MODE=BACKGROUND_WORKER` on persistent Docker/VM hosts.
 - **Neon-safe Hikari defaults (`application-prod.yml`):** `DB_POOL_MIN_IDLE=0`, `DB_POOL_MAX_SIZE=4`, `DB_CONNECTION_TIMEOUT_MS=25000`, `idle-timeout=120000`, `max-lifetime=600000`.
 - **Frontend centralized timeouts (`frontend/src/lib/api/timeouts.ts`):** `SESSION=45s`, `AUTH=45s`, `READ=30s`, `IMPORT=60s`, `EXPORT=90s`, `GENERATION_SUBMIT=45s`, `GENERATION_EXECUTE=105s`, with bounded exponential-backoff retries **only** for safe `GET`/`HEAD` requests capped by a total wall-clock retry budget (`<= 60s`, never stacking full `45s` timeouts).
+
+---
+
+## 9. Flyway V16 — Data Management & Controlled Deletion (Phase F15.3 / F15.4)
+
+### 9.1 Migration Requirements & Database Role Permissions
+- `V16__data_management_and_controlled_deletion.sql` executes automatically via `DB_MIGRATOR_USER` on backend startup (append-only; `V1`–`V15` untouched).
+- Adds `schools.data_reset_epoch` (`DEFAULT 0`) and `data_management_confirmations` (10-min single-use confirmation tokens).
+- **Zero direct `DELETE` grants** added for `DB_APP_USER` (`ism_runtime`) on core operational, identity, audit, or historical tables (`teachers`, `standards`, `class_sections`, `subjects`, `rooms`, `academic_years`, `scheduling_rule_profiles`, `teacher_workload_policies`, `teacher_absences`, `substitution_policies`, `import_batches`, `timetable_versions`, `timetable_revisions`, `generation_jobs`, `generation_job_alternatives`, `substitution_plans`, `substitution_assignments`, `users`, `schools`, `school_memberships`, `audit_events` all remain `42501` no-DELETE).
+- All controlled deletions run exclusively through **13 `SECURITY DEFINER` PL/pgSQL functions** owned by `DB_MIGRATOR_USER`, pinned to `SET search_path = "${appSchema}", pg_catalog`, `REVOKE ALL FROM PUBLIC`, and `GRANT EXECUTE` exclusively to `DB_APP_USER`.
+- `fn_delete_owner_account_and_school(school_id, actor_user_id)` independently verifies active `PRINCIPAL` membership inside PostgreSQL (`42501 NOT_AUTHORIZED` on mismatch).
+- Compatible with Neon PostgreSQL default runtime `search_path = "$user", public` (no `SUPERUSER`, no `CREATE EXTENSION`).
+- **Zero new required Vercel environment variables.**
+
+### 9.2 Pre-Release Backup & Restoration Procedure (Before Deploying V16)
+1. Take a logical backup **before** deploying `V16`:
+   ```bash
+   pg_dump -Fc --no-owner --no-acl -d "$DB_URL" -n ism_app -f "backup-pre-v16-$(date +%Y%m%d).dump"
+   ```
+2. Verify restore into a **fresh disposable PostgreSQL 17** database first:
+   ```bash
+   pg_restore --clean --if-exists --no-owner --no-acl -d "$RESTORE_DB_URL" backup-pre-v16-YYYYMMDD.dump
+   ```
+3. Confirm `flyway_schema_history` version/checksums and tenant row counts before cutting over traffic.
+
+### 9.3 Deployment Order & Rollback Compatibility
+1. **Deploy backend (`ism-timetables-api`) first** so `V16` migrates and `/api/v1/data-management/**` + record delete/reassign/bulk endpoints exist.
+2. Wait for `https://ism-timetables-api.vercel.app/actuator/health` to return **`HTTP 200 UP`**.
+3. **Deploy frontend (`ism-timetables`) second** and smoke-test sign-in, Data management summary, and generation.
+4. **Application rollback compatibility with `V16`:** `V16` is **strictly additive and backward-compatible** with `F15.2` backend code (`schools.data_reset_epoch` has `DEFAULT 0`, `data_management_confirmations` is unused by older code, and `fn_protect_immutable_timetable_version()` preserves all `V12` immutability checks while fixing the `DRAFT` `BEFORE DELETE` bug). Reverting to the previous backend/frontend Vercel deployment requires **no database rollback**.
+- See [ADR-0019](adr/ADR-0019-school-data-reset-and-controlled-deletion.md).
+
+### 9.4 Known Remaining Limitations
+- Account deletion retains one minimal anonymized `CLOSED` school tombstone required by append-only `audit_events.fk_audit_school` and does not erase database-host point-in-time backups (which expire per host retention policy).
+- Live Vercel + Neon `V16` execution must be smoke-tested immediately after external deployment.

@@ -10,6 +10,7 @@ import {
   RotateCcw,
   Sparkles,
   TableProperties,
+  Trash2,
 } from "lucide-react";
 import { Badge, Card, Skeleton } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
@@ -21,6 +22,7 @@ import { cn, formatNumber } from "../../lib/utilities/cn";
 import type { AppShellContext } from "../../app/layouts/AppShell";
 import { useAuth } from "../auth/AuthProvider";
 import { dashboardApi } from "../dashboard/dashboardApi";
+import { dataManagementApi } from "../data-management/dataManagementApi";
 import {
   timetableApi,
   type TimetableVersionSummary,
@@ -99,6 +101,15 @@ export default function TimetablesPage() {
     onSuccess: (res) => {
       setActionError(null);
       setCompareResult(res);
+    },
+    onError: (err) => setActionError(err instanceof ApiClientError ? err : null),
+  });
+
+  const deleteDraftMut = useMutation({
+    mutationFn: (versionId: string) => dataManagementApi.deleteTimetableDraft(versionId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "timetables"] });
+      toast.notify({ title: "Draft deleted permanently", tone: "success" });
     },
     onError: (err) => setActionError(err instanceof ApiClientError ? err : null),
   });
@@ -287,6 +298,21 @@ export default function TimetablesPage() {
                             }}
                           >
                             <Copy className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
+                        {v.status === "DRAFT" && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`Delete draft ${v.name}`}
+                            className="text-[var(--ism-danger)]"
+                            onClick={() => {
+                              if (window.confirm(`Permanently delete draft "${v.name}"? Published versions are unaffected.`)) {
+                                deleteDraftMut.mutate(v.id);
+                              }
+                            }}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
                           </Button>
                         )}
                       </div>

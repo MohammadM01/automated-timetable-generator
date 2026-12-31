@@ -21,6 +21,7 @@ const RegisterPage = lazy(() =>
 const DemoPage = lazy(() => import("./features/demo/DemoPage"));
 const DashboardPage = lazy(() => import("./features/dashboard/DashboardPage"));
 const SchoolSettingsPage = lazy(() => import("./features/school/SchoolSettingsPage"));
+const DataManagementPage = lazy(() => import("./features/data-management/DataManagementPage"));
 const CalendarPage = lazy(() => import("./features/calendar/CalendarPage"));
 const TeacherDirectoryPage = lazy(() => import("./features/teachers/TeacherDirectoryPage"));
 const TeacherCreatePage = lazy(() => import("./features/teachers/TeacherCreatePage"));
@@ -99,6 +100,7 @@ export function App() {
                       <Route index element={<Navigate to="dashboard" replace />} />
                       <Route path="dashboard" element={<DashboardPage />} />
                       <Route path="school-settings" element={<SchoolSettingsPage />} />
+                      <Route path="settings/data-management" element={<DataManagementPage />} />
                       <Route path="calendar" element={<CalendarPage />} />
                       <Route path="teachers" element={<TeacherDirectoryPage />} />
                       <Route path="teachers/new" element={<TeacherCreatePage />} />

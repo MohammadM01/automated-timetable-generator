@@ -3955,6 +3955,233 @@ paths:
         "200": { description: OK }
         "422": { description: Constraint conflict }
 
+  /data-management/summary:
+    get:
+      tags: [Data Management]
+      operationId: getSchoolDataSummary
+      summary: Get school-scoped record counts and active academic years for data management
+      responses:
+        "200": { description: School data summary }
+  /data-management/audit-history:
+    get:
+      tags: [Data Management]
+      operationId: getDataManagementAuditHistory
+      summary: List minimal append-only reset and deletion audit events for the school
+      responses:
+        "200": { description: Audit events }
+  /data-management/reset/preview:
+    post:
+      tags: [Data Management]
+      operationId: previewSchoolReset
+      summary: Generate short-lived single-use preview token for Option A/B/C school reset
+      requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: Reset impact preview }
+  /data-management/reset/confirm:
+    post:
+      tags: [Data Management]
+      operationId: confirmSchoolReset
+      summary: Execute school reset after password reauthentication and typed confirmation
+      parameters:
+        - { name: Idempotency-Key, in: header, schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: Reset completed }
+        "403": { description: Invalid password }
+        "409": { description: Active generation job or stale preview }
+        "410": { description: Confirmation expired }
+  /data-management/account-deletion/preview:
+    post:
+      tags: [Data Management]
+      operationId: previewAccountDeletion
+      summary: Check multi-school/multi-member blockers and generate account deletion preview token
+      responses:
+        "200": { description: Account deletion preview }
+  /data-management/account-deletion/confirm:
+    post:
+      tags: [Data Management]
+      operationId: confirmAccountDeletion
+      summary: Permanently delete single-owner account, close school tombstone, and revoke sessions
+      requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: Account deleted }
+        "403": { description: Invalid password }
+        "409": { description: Blocked by ownership rules or active job }
+  /teachers/{teacherId}/deletion-preview:
+    get:
+      tags: [Teachers]
+      operationId: previewTeacherDeletion
+      summary: Preview dependencies, owner protection, and eligible replacement teachers
+      responses:
+        "200": { description: Deletion preview }
+  /teachers/{teacherId}/reassign:
+    post:
+      tags: [Teachers]
+      operationId: reassignTeacherResponsibilities
+      summary: Atomically reassign teaching assignments and fixed periods with eligibility, workload, and availability checks
+      responses:
+        "200": { description: Reassigned }
+        "422": { description: Eligibility, workload, or availability violation }
+  /teachers/{teacherId}:
+    delete:
+      tags: [Teachers]
+      operationId: deleteTeacher
+      summary: Permanently delete an eligible teacher (preserves owner login and published snapshots)
+      responses:
+        "200": { description: Deleted }
+        "409": { description: Dependent records exist }
+  /teachers/bulk-action:
+    post:
+      tags: [Teachers]
+      operationId: bulkManageTeachers
+      summary: Bulk activate, deactivate, or permanently delete selected teachers
+      responses:
+        "200": { description: Bulk action results }
+  /academic-structure/standards/{standardId}/deletion-preview:
+    get:
+      tags: [Academic Structure]
+      operationId: previewStandardDeletion
+      summary: Preview standard dependencies before deletion
+      responses:
+        "200": { description: Deletion preview }
+  /academic-structure/standards/{standardId}:
+    delete:
+      tags: [Academic Structure]
+      operationId: deleteStandard
+      summary: Permanently delete a standard (optional cascade)
+      responses:
+        "200": { description: Deleted }
+  /academic-structure/class-sections/{classSectionId}/deletion-preview:
+    get:
+      tags: [Academic Structure]
+      operationId: previewClassSectionDeletion
+      summary: Preview class section dependencies before deletion
+      responses:
+        "200": { description: Deletion preview }
+  /academic-structure/class-sections/{classSectionId}:
+    delete:
+      tags: [Academic Structure]
+      operationId: deleteClassSection
+      summary: Permanently delete a class section (optional cascade)
+      responses:
+        "200": { description: Deleted }
+  /academic-structure/class-sections/bulk-action:
+    post:
+      tags: [Academic Structure]
+      operationId: bulkManageClassSections
+      summary: Bulk activate, deactivate, or delete selected class sections
+      responses:
+        "200": { description: Bulk action results }
+  /curriculum/subjects/{subjectId}/deletion-preview:
+    get:
+      tags: [Curriculum]
+      operationId: previewSubjectDeletion
+      summary: Preview subject dependencies before deletion
+      responses:
+        "200": { description: Deletion preview }
+  /curriculum/subjects/{subjectId}:
+    delete:
+      tags: [Curriculum]
+      operationId: deleteSubject
+      summary: Permanently delete a subject (optional cascade)
+      responses:
+        "200": { description: Deleted }
+  /curriculum/subjects/bulk-action:
+    post:
+      tags: [Curriculum]
+      operationId: bulkManageSubjects
+      summary: Bulk activate, deactivate, or delete selected subjects
+      responses:
+        "200": { description: Bulk action results }
+  /rooms/{roomId}/deletion-preview:
+    get:
+      tags: [Rooms]
+      operationId: previewRoomDeletion
+      summary: Preview room dependencies before deletion
+      responses:
+        "200": { description: Deletion preview }
+  /rooms/{roomId}:
+    delete:
+      tags: [Rooms]
+      operationId: deleteRoom
+      summary: Permanently delete a room (optional cascade)
+      responses:
+        "200": { description: Deleted }
+  /rooms/bulk-action:
+    post:
+      tags: [Rooms]
+      operationId: bulkManageRooms
+      summary: Bulk activate, deactivate, or delete selected rooms
+      responses:
+        "200": { description: Bulk action results }
+  /timetables/{versionId}:
+    delete:
+      tags: [Timetables]
+      operationId: deleteTimetableDraft
+      summary: Permanently delete a DRAFT timetable version (rejects PUBLISHED/SUPERSEDED)
+      responses:
+        "200": { description: Deleted }
+        "409": { description: Immutable timetable }
+  /timetables/bulk-delete:
+    post:
+      tags: [Timetables]
+      operationId: bulkDeleteTimetableDrafts
+      summary: Bulk delete DRAFT timetable versions
+      responses:
+        "200": { description: Bulk delete results }
+  /generation-jobs/{jobId}:
+    delete:
+      tags: [Generation]
+      operationId: deleteGenerationJob
+      summary: Permanently delete a non-active generation job and its alternatives
+      responses:
+        "200": { description: Deleted }
+        "409": { description: Job is active }
+  /generation-jobs/bulk-delete:
+    post:
+      tags: [Generation]
+      operationId: bulkDeleteGenerationJobs
+      summary: Bulk delete non-active generation jobs
+      responses:
+        "200": { description: Bulk delete results }
+  /substitutions/absences/{absenceId}:
+    delete:
+      tags: [Substitutions]
+      operationId: deleteTeacherAbsence
+      summary: Permanently delete a teacher absence record
+      responses:
+        "200": { description: Deleted }
+  /substitutions/plans/{planId}:
+    delete:
+      tags: [Substitutions]
+      operationId: deleteSubstitutionPlan
+      summary: Permanently delete a substitution plan and its assignments
+      responses:
+        "200": { description: Deleted }
+  /imports/{batchId}:
+    delete:
+      tags: [Imports]
+      operationId: deleteImportBatch
+      summary: Remove an Excel import history entry
+      responses:
+        "200": { description: Deleted }
+  /academic-years/{yearId}:
+    delete:
+      tags: [Academic Calendar]
+      operationId: deleteEmptyAcademicYear
+      summary: Permanently delete an empty academic year
+      responses:
+        "200": { description: Deleted }
+        "409": { description: Academic year contains data }
+  /scheduling-rules/profiles/{profileId}:
+    delete:
+      tags: [Scheduling Rules]
+      operationId: deleteRuleProfile
+      summary: Delete a non-default scheduling rule profile
+      responses:
+        "200": { description: Deleted }
+        "409": { description: Default profile cannot be deleted }
+
 components:
   securitySchemes:
     sessionCookie:

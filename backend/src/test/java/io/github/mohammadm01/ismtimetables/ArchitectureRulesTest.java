@@ -126,4 +126,15 @@ class ArchitectureRulesTest {
                     "..generation.infrastructure..",
                     "..scheduler.infrastructure.ortools.."
             );
+
+    @ArchTest
+    static final ArchRule dataManagementUsesPublicPortsNotOtherModulePersistence = noClasses()
+            .that().resideInAPackage("..datamanagement..")
+            .should().dependOnClassesThat().resideInAnyPackage(
+                    "..schoolconfig.persistence..",
+                    "..identity.persistence..",
+                    "..timetable.infrastructure..",
+                    "..generation.infrastructure..",
+                    "..scheduler.infrastructure.ortools.."
+            );
 }

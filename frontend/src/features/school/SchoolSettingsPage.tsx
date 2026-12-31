@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, Archive, CalendarPlus, CheckCircle2, Lock, Plus, RefreshCw, Save, Undo2 } from "lucide-react";
 import { Badge, Card, Skeleton } from "../../components/ui/Card";
@@ -562,6 +562,21 @@ export default function SchoolSettingsPage() {
           </div>
         </form>
       </Dialog>
+
+      {/* Data Management Link Card */}
+      <Card className="flex flex-col gap-3 border-red-200/70 p-5 sm:flex-row sm:items-center sm:justify-between dark:border-red-900/50">
+        <div>
+          <h2 className="text-[15px] font-semibold text-[var(--ism-text)]">Data management &amp; school reset</h2>
+          <p className="mt-0.5 text-[13px] text-[var(--ism-text-secondary)]">
+            Clear generated timetables, reset an academic year, reset all school data, or delete your account permanently.
+          </p>
+        </div>
+        <Link to="/app/settings/data-management">
+          <Button variant="outline" size="sm" className="border-red-300 text-red-700 hover:bg-red-50 dark:border-red-800 dark:text-red-300 dark:hover:bg-red-950/40">
+            Open Data management
+          </Button>
+        </Link>
+      </Card>
     </div>
   );
 }

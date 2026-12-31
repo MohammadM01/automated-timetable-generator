@@ -32,6 +32,8 @@ import {
   type RoomImportResult,
   type RoomRecord,
 } from "./roomsApi";
+import { dataManagementApi, type DeletionPreviewResponse } from "../data-management/dataManagementApi";
+import { RecordDeleteDialog } from "../data-management/RecordDeleteDialog";
 
 const ALL_CATEGORIES = Object.keys(ROOM_CATEGORY_LABELS) as RoomCategory[];
 
@@ -63,6 +65,11 @@ export default function RoomsPage() {
   const [bulkText, setBulkText] = useState("R101, Room 101, REGULAR_CLASSROOM, Main, 1, 40\nR102, Room 102, REGULAR_CLASSROOM, Main, 1, 40\nCLAB1, Computer Lab 1, COMPUTER_LAB, Lab, G, 40");
   const [selectedVersionId, setSelectedVersionId] = useState("");
   const [filterRoomId, setFilterRoomId] = useState("");
+  const [selectedRoomIds, setSelectedRoomIds] = useState<Set<string>>(new Set());
+  const [deleteRoomTarget, setDeleteRoomTarget] = useState<RoomRecord | null>(null);
+  const [deleteRoomPreview, setDeleteRoomPreview] = useState<DeletionPreviewResponse | null>(null);
+  const [deleteRoomLoading, setDeleteRoomLoading] = useState(false);
+  const [deleteRoomError, setDeleteRoomError] = useState<string | null>(null);
   const [editingRoom, setEditingRoom] = useState<RoomRecord | null>(null);
   const [editCode, setEditCode] = useState("");
   const [editName, setEditName] = useState("");
@@ -338,6 +345,45 @@ export default function RoomsPage() {
     onError: (err) => setErrorMsg(err instanceof ApiClientError ? err.message : "Could not update room status."),
   });
 
+  async function openDeleteRoom(r: RoomRecord) {
+    setDeleteRoomTarget(r);
+    setDeleteRoomPreview(null);
+    setDeleteRoomError(null);
+    setDeleteRoomLoading(true);
+    try {
+      setDeleteRoomPreview(await dataManagementApi.previewRoomDeletion(r.id));
+    } catch (err) {
+      setDeleteRoomError(err instanceof ApiClientError ? err.message : "Could not load dependencies.");
+    } finally {
+      setDeleteRoomLoading(false);
+    }
+  }
+
+  const deleteRoomMut = useMutation({
+    mutationFn: (vars: { id: string; cascade: boolean }) => dataManagementApi.deleteRoom(vars.id, vars.cascade),
+    onSuccess: (res) => {
+      setDeleteRoomTarget(null);
+      setDeleteRoomPreview(null);
+      setSelectedRoomIds((prev) => { const n = new Set(prev); n.delete(res.entityId); return n; });
+      void roomsQuery.refetch();
+      void readinessQuery.refetch();
+      toast.notify({ tone: "success", title: "Room deleted", description: res.message });
+    },
+    onError: (err) => setDeleteRoomError(err instanceof ApiClientError ? err.message : "Could not delete room."),
+  });
+
+  const bulkRoomsMut = useMutation({
+    mutationFn: (action: "ACTIVATE" | "DEACTIVATE" | "DELETE") =>
+      dataManagementApi.bulkRooms(action, Array.from(selectedRoomIds), action === "DELETE"),
+    onSuccess: (res) => {
+      setSelectedRoomIds(new Set());
+      void roomsQuery.refetch();
+      void readinessQuery.refetch();
+      toast.notify({ tone: res.failedCount > 0 ? "info" : "success", title: `Updated ${res.succeededCount}/${res.requestedCount} room(s)` });
+    },
+    onError: (err) => setErrorMsg(err instanceof ApiClientError ? err.message : "Bulk room update failed."),
+  });
+
   const saveClassPolicyMut = useMutation({
     mutationFn: (vars: { classSectionId: string; studentStrength: number | null; homeRoomId: string | null }) =>
       roomsApi.upsertClassPolicy(selectedYearId!, vars.classSectionId, {
@@ -484,6 +530,20 @@ export default function RoomsPage() {
             </select>
           </div>
 
+          {selectedRoomIds.size > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--ism-primary)]/30 bg-[var(--ism-primary-soft)]/50 px-3.5 py-2 text-[12.5px]">
+              <span className="font-semibold text-[var(--ism-text)]">{selectedRoomIds.size} selected</span>
+              <div className="flex flex-wrap gap-1.5">
+                <Button size="sm" variant="outline" onClick={() => bulkRoomsMut.mutate("ACTIVATE")}>Activate</Button>
+                <Button size="sm" variant="outline" onClick={() => bulkRoomsMut.mutate("DEACTIVATE")}>Deactivate</Button>
+                <Button size="sm" variant="danger" onClick={() => { if (window.confirm(`Permanently delete ${selectedRoomIds.size} selected room(s)?`)) bulkRoomsMut.mutate("DELETE"); }}>
+                  <Trash2 className="h-3.5 w-3.5" /> Delete
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setSelectedRoomIds(new Set())}>Clear</Button>
+              </div>
+            </div>
+          )}
+
           {filteredRooms.length === 0 ? (
             <EmptyState
               icon={<Building2 className="h-5 w-5" />}
@@ -495,6 +555,18 @@ export default function RoomsPage() {
               <table className="w-full text-left text-[12.5px]">
                 <thead className="bg-[var(--ism-surface-muted)] text-[11px] uppercase text-[var(--ism-text-muted)]">
                   <tr>
+                    <th className="w-10 px-3 py-2">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all visible rooms"
+                        checked={filteredRooms.length > 0 && filteredRooms.every((x) => selectedRoomIds.has(x.id))}
+                        onChange={() => {
+                          const all = filteredRooms.every((x) => selectedRoomIds.has(x.id));
+                          setSelectedRoomIds(all ? new Set() : new Set(filteredRooms.map((x) => x.id)));
+                        }}
+                        className="h-4 w-4 accent-[var(--ism-primary)]"
+                      />
+                    </th>
                     <th className="px-3 py-2">Code</th>
                     <th className="px-2 py-2">Name</th>
                     <th className="px-2 py-2">Category</th>
@@ -508,6 +580,15 @@ export default function RoomsPage() {
                 <tbody className="divide-y divide-[var(--ism-border)]">
                   {filteredRooms.map((r) => (
                     <tr key={r.id}>
+                      <td className="w-10 px-3 py-2">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${r.roomCode}`}
+                          checked={selectedRoomIds.has(r.id)}
+                          onChange={() => setSelectedRoomIds((prev) => { const n = new Set(prev); if (n.has(r.id)) n.delete(r.id); else n.add(r.id); return n; })}
+                          className="h-4 w-4 accent-[var(--ism-primary)]"
+                        />
+                      </td>
                       <td className="px-3 py-2 font-mono font-semibold text-[var(--ism-text)]">{r.roomCode}</td>
                       <td className="px-2 py-2">{r.displayName}</td>
                       <td className="px-2 py-2"><Badge tone="brand">{ROOM_CATEGORY_LABELS[r.category]}</Badge></td>
@@ -524,6 +605,9 @@ export default function RoomsPage() {
                         </Button>
                         <Button variant="ghost" size="sm" onClick={() => toggleActiveMut.mutate(r)}>
                           {r.active ? "Deactivate" : "Activate"}
+                        </Button>
+                        <Button variant="ghost" size="sm" aria-label={`Delete ${r.roomCode}`} className="text-[var(--ism-danger)]" onClick={() => void openDeleteRoom(r)}>
+                          <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       </td>
                     </tr>
@@ -989,6 +1073,17 @@ export default function RoomsPage() {
           </div>
         </div>
       </Dialog>
+
+      <RecordDeleteDialog
+        open={deleteRoomTarget !== null}
+        preview={deleteRoomPreview}
+        loading={deleteRoomLoading}
+        submitting={deleteRoomMut.isPending}
+        error={deleteRoomError}
+        onClose={() => { setDeleteRoomTarget(null); setDeleteRoomPreview(null); setDeleteRoomError(null); }}
+        onDeactivate={deleteRoomTarget ? () => { const t = deleteRoomTarget; setDeleteRoomTarget(null); toggleActiveMut.mutate(t); } : undefined}
+        onConfirmDelete={(cascade) => deleteRoomTarget && deleteRoomMut.mutate({ id: deleteRoomTarget.id, cascade })}
+      />
     </div>
   );
 }

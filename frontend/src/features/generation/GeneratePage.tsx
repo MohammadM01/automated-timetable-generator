@@ -10,6 +10,7 @@ import {
   RefreshCw,
   ShieldAlert,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 import { Badge, Card, Skeleton } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
@@ -25,6 +26,7 @@ import { dashboardApi } from "../dashboard/dashboardApi";
 import { rulesApi } from "../rules/rulesApi";
 import { lockedLessonsApi } from "../locked-lessons/lockedLessonsApi";
 import { generationApi, newIdempotencyKey } from "./generationApi";
+import { dataManagementApi } from "../data-management/dataManagementApi";
 import { formatDurationMs } from "./timetableTransform";
 import {
   isActiveJobStatus,
@@ -622,6 +624,26 @@ export default function GeneratePage() {
                         )}
                       </Button>
                     </Link>
+                    {!isActiveJobStatus(job.status) && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`Delete generation job ${job.jobId}`}
+                        className="text-[var(--ism-danger)]"
+                        onClick={() => {
+                          if (window.confirm("Permanently delete this generation job and its alternatives? Drafts and published timetables created from it remain intact.")) {
+                            void dataManagementApi.deleteGenerationJob(job.jobId)
+                              .then(() => {
+                                void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "generation-jobs"] });
+                                toast.notify({ title: "Generation job deleted", tone: "success" });
+                              })
+                              .catch((err) => toast.notify({ title: "Could not delete job", description: err instanceof ApiClientError ? err.message : "Please try again.", tone: "danger" }));
+                          }
+                        }}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
                     {job.status === "FAILED" && !activeJob && ready && (
                       <Button
                         variant="ghost"
