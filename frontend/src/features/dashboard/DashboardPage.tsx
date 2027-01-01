@@ -99,11 +99,14 @@ function categoryRoute(category: string): string | null {
       return "/app/classes";
     case "SUBJECTS":
       return "/app/subjects";
+    case "CURRICULUM_REQUIREMENTS":
     case "CURRICULUM":
     case "SUBJECT_REQUIREMENTS":
+      return "/app/curriculum";
+    case "TEACHER_ELIGIBILITIES":
     case "TEACHER_ELIGIBILITY":
     case "ELIGIBILITIES":
-      return "/app/curriculum";
+      return "/app/curriculum?tab=eligibility";
     case "TEACHING_ASSIGNMENTS":
     case "ASSIGNMENTS":
     case "COVERAGE":
@@ -141,7 +144,7 @@ export default function DashboardPage() {
   useEffect(() => {
     if (!yearsQuery.data) return;
     setYears(yearsQuery.data);
-    if (!selectedYearId && yearsQuery.data.length > 0) {
+    if (yearsQuery.data.length > 0 && !yearsQuery.data.some(year => year.id === selectedYearId)) {
       const active = yearsQuery.data.find((y) => y.status === "ACTIVE") ?? yearsQuery.data[0];
       setSelectedYearId(active.id);
     }
@@ -207,8 +210,9 @@ export default function DashboardPage() {
   const primaryError = yearsQuery.error ?? configStatusQuery.error;
   const errObj = primaryError instanceof ApiClientError ? primaryError : null;
 
+  const yearPending = !yearsQuery.isError && (!yearsQuery.data || (yearsQuery.data.length > 0 && !selectedYear));
   const showOnboarding =
-    !yearsQuery.isLoading &&
+    !yearPending && !yearsQuery.isError && (!selectedYear || principalQuery.isSuccess) &&
     (!selectedYear || principalQuery.data?.configured !== true);
 
   const coverage = coverageQuery.data;
@@ -225,7 +229,12 @@ export default function DashboardPage() {
     [coverage]
   );
 
-  const items = useMemo(() => status?.items ?? [], [status?.items]);
+  const waitingForCalendar = status?.weeklyTeachingCapacity === 0;
+  const items = useMemo(() => (status?.items ?? []).map(item =>
+    waitingForCalendar && item.category.startsWith("CURRICULUM") && /slot capacity|double-block capacity/i.test(item.message)
+      ? { ...item, status: "PENDING", message: "Set up the calendar to check subject hours and double periods." }
+      : item
+  ), [status?.items, waitingForCalendar]);
   const completeCount = items.filter((i) => i.status === "COMPLETE").length;
   const setupPct = items.length > 0 ? Math.round((completeCount / items.length) * 100) : 0;
   const coveragePct =
@@ -271,7 +280,7 @@ export default function DashboardPage() {
             School dashboard
           </h1>
           <p className="mt-0.5 text-[12.5px] text-[var(--ism-text-secondary)]">
-            {selectedYear ? `Academic year ${selectedYear.label} (${selectedYear.status})` : "No academic year created yet"}
+            {selectedYear ? `Academic year ${selectedYear.label} (${selectedYear.status})` : yearsQuery.isError ? "Could not load academic years" : yearPending ? "Loading academic year…" : "No academic year created yet"}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -351,11 +360,11 @@ export default function DashboardPage() {
       <section aria-label="School metrics" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         {[
           { label: "Teachers", value: teachersCountQuery.data, icon: Users, to: "/app/teachers", loading: teachersCountQuery.isLoading },
-          { label: "Classes", value: selectedYear ? classesCountQuery.data : 0, icon: GraduationCap, to: "/app/classes", loading: yearsQuery.isLoading || Boolean(selectedYear && classesCountQuery.isLoading) },
+          { label: "Classes", value: selectedYear ? classesCountQuery.data : 0, icon: GraduationCap, to: "/app/classes", loading: (yearPending || yearsQuery.isError) || Boolean(selectedYear && classesCountQuery.isLoading) },
           { label: "Subjects", value: subjectsCountQuery.data, icon: BookOpen, to: "/app/subjects", loading: subjectsCountQuery.isLoading },
-          { label: "Weekly periods", value: selectedYear ? coverage?.totalRequiredPeriods : 0, icon: CalendarClock, to: "/app/curriculum", loading: yearsQuery.isLoading || Boolean(selectedYear && coverageQuery.isLoading) },
-          { label: "Unassigned", value: selectedYear ? coverage?.totalUnassignedPeriods : 0, icon: AlertTriangle, to: "/app/assignments", loading: yearsQuery.isLoading || Boolean(selectedYear && coverageQuery.isLoading), warn: Boolean(coverage && coverage.totalUnassignedPeriods > 0) },
-          { label: "Today's absences", value: selectedYear ? subSummaryQuery.data?.teachersAbsentToday ?? 0 : 0, icon: Users, to: "/app/substitutions", loading: yearsQuery.isLoading || Boolean(selectedYear && subSummaryQuery.isLoading), warn: Boolean(subSummaryQuery.data && subSummaryQuery.data.uncoveredPeriods > 0) },
+          { label: "Weekly periods", value: selectedYear ? coverage?.totalRequiredPeriods : 0, icon: CalendarClock, to: "/app/curriculum", loading: (yearPending || yearsQuery.isError) || Boolean(selectedYear && coverageQuery.isLoading) },
+          { label: "Unassigned", value: selectedYear ? coverage?.totalUnassignedPeriods : 0, icon: AlertTriangle, to: "/app/assignments", loading: (yearPending || yearsQuery.isError) || Boolean(selectedYear && coverageQuery.isLoading), warn: Boolean(coverage && coverage.totalUnassignedPeriods > 0) },
+          { label: "Today's absences", value: selectedYear ? subSummaryQuery.data?.teachersAbsentToday ?? 0 : 0, icon: Users, to: "/app/substitutions", loading: (yearPending || yearsQuery.isError) || Boolean(selectedYear && subSummaryQuery.isLoading), warn: Boolean(subSummaryQuery.data && subSummaryQuery.data.uncoveredPeriods > 0) },
         ].map((m, idx) => {
           const Icon = m.icon;
           return (
@@ -599,7 +608,7 @@ export default function DashboardPage() {
             <Card className="p-4 sm:p-5">
               <h2 className="text-[14.5px] font-semibold text-[var(--ism-text)]">Action required</h2>
               <div className="mt-2.5 space-y-2">
-                {(status?.blockingIssues ?? []).slice(0, 4).map((msg) => (
+                {(status?.blockingIssues ?? []).filter(msg => !waitingForCalendar || !/infeasible curriculum or double-block demand/i.test(msg)).slice(0, 4).map((msg) => (
                   <div
                     key={msg}
                     className="flex items-start gap-2 rounded-md border border-[var(--ism-warning-border)] bg-[var(--ism-warning-bg)] p-2.5 text-[12px] text-[var(--ism-text)]"

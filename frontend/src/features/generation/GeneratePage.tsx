@@ -51,6 +51,7 @@ function jobStatusTone(status: GenerationJobStatus): "success" | "warning" | "da
 
 function blockerRoute(msg: string): string | null {
   const m = msg.toLowerCase();
+  if (m.includes("eligib")) return "/app/curriculum?tab=eligibility";
   if (m.includes("calendar") || m.includes("slot")) return "/app/calendar";
   if (m.includes("unassigned") || m.includes("assignment")) return "/app/assignments";
   if (m.includes("overloaded") || m.includes("teacher") || m.includes("exact target")) return "/app/teachers";
@@ -353,6 +354,9 @@ export default function GeneratePage() {
     teachersCountQuery.isLoading ||
     classesCountQuery.isLoading ||
     subjectsCountQuery.isLoading;
+  const eligibilityReady = status?.items.some(item =>
+    /^TEACHER_ELIGIBILIT(Y|IES)$|^ELIGIBILITIES$/.test(item.category) && item.status === "COMPLETE"
+  ) ?? false;
   const calendarMissing = Boolean(status && (status.weeklyTeachingCapacity ?? 0) === 0);
   const effectiveBlockers = useMemo(() => {
     const raw = status?.blockingIssues ?? [];
@@ -419,7 +423,7 @@ export default function GeneratePage() {
                     : "Complete required items below before generating."}
             </p>
           </div>
-          <span className="text-[11.5px] text-[var(--ism-text-muted)]">Required · Optional steps clearly marked</span>
+          <span className="text-[11.5px] text-[var(--ism-text-muted)]">Check each required step before generating</span>
         </div>
         {metricsLoading ? (
           <div className="flex flex-wrap gap-1.5">
@@ -437,18 +441,18 @@ export default function GeneratePage() {
               { label: `5. Classes (${classesCountQuery.data ?? 0})`, to: "/app/classes", ok: (classesCountQuery.data ?? 0) > 0, required: true },
               { label: `6. Subjects (${subjectsCountQuery.data ?? 0})`, to: "/app/subjects", ok: (subjectsCountQuery.data ?? 0) > 0, required: true },
               { label: "7. Curriculum", to: "/app/curriculum", ok: !calendarMissing && (coverage?.totalRequiredPeriods ?? 0) > 0, required: true },
-              { label: "8. Eligibility", to: "/app/teachers", ok: (teachersCountQuery.data ?? 0) > 0 && (subjectsCountQuery.data ?? 0) > 0, required: true },
+              { label: "8. Eligibility", to: "/app/curriculum?tab=eligibility", ok: eligibilityReady, required: true },
               {
                 label:
                   !calendarMissing && (coverage?.totalUnassignedPeriods ?? 0) > 0
-                    ? `9. Assignments (${coverage?.totalUnassignedPeriods} missing)`
+                    ? `9. Assignments (${coverage?.totalUnassignedPeriods} periods missing)`
                     : "9. Assignments",
                 to: "/app/assignments",
                 ok: !calendarMissing && Boolean(coverage?.coverageComplete),
                 required: true,
               },
               { label: "10. Rules", to: "/app/rules", ok: true, required: false },
-              { label: `11. Fixed periods (${locksQuery.data?.totalLockedPeriods ?? 0})`, to: "/app/locked-lessons", ok: true, required: false },
+              { label: `11. Fixed periods (optional, ${locksQuery.data?.totalLockedPeriods ?? 0})`, to: "/app/locked-lessons", ok: true, required: false },
               { label: "12. Generate", to: "/app/generate", ok: Boolean(status?.readyForGeneration), required: true },
               { label: "13. Review & edit", to: "/app/timetables", ok: (historyQuery.data?.totalElements ?? 0) > 0, required: false },
               { label: "14. Publish & export", to: "/app/reports", ok: false, required: false },
@@ -510,12 +514,17 @@ export default function GeneratePage() {
           )}
         </Card>
         <Card className="p-3.5">
-          <p className="text-[11.5px] text-[var(--ism-text-muted)]">Missing assignments</p>
+          <p className="text-[11.5px] text-[var(--ism-text-muted)]">Unassigned periods</p>
           {coverageQuery.isLoading || !selectedYearId ? (
             <Skeleton className="mt-1 h-7 w-12" />
           ) : (
             <p className={cn("text-[20px] font-semibold tabular-nums", (coverage?.totalUnassignedPeriods ?? 0) > 0 && "text-[var(--ism-warning)]")}>
               {formatNumber(coverage?.totalUnassignedPeriods ?? 0)}
+              {coverage?.unassignedRequirements && (
+                <span className="block text-xs font-normal">
+                  {formatNumber(coverage.unassignedRequirements.length)} class–subject pairs
+                </span>
+              )}
             </p>
           )}
         </Card>

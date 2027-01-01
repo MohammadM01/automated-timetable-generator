@@ -65,6 +65,27 @@ function defaultQuickConfig(): QuickSetupConfig {
   };
 }
 
+function quickSetupError(cfg: QuickSetupConfig): string | null {
+  const valid = (n: number, min: number, max: number) => Number.isInteger(n) && n >= min && n <= max;
+  if (!cfg.workingDays.length) return "Select at least one working day.";
+  const start = timeToMinutes(cfg.startTime);
+  if (start === null) return "Enter a valid start time.";
+  if (!valid(cfg.periodDurationMinutes, 20, 90)) return "Enter 20 to 90 whole minutes per period.";
+  if (!valid(cfg.recessAfterPeriod ?? 0, 0, 12) || !valid(cfg.lunchAfterPeriod ?? 0, 0, 12))
+    return "Choose a whole period number from 0 to 12 for each break.";
+  if (cfg.recessAfterPeriod && !valid(cfg.recessMinutes, 5, 60)) return "Enter 5 to 60 whole minutes for recess.";
+  if (cfg.lunchAfterPeriod && !valid(cfg.lunchMinutes, 10, 90)) return "Enter 10 to 90 whole minutes for lunch.";
+  const counts = cfg.workingDays.map(day => cfg.periodsByDay[day] ?? 0);
+  if (counts.some(n => !valid(n, 1, 18))) return "Enter 1 to 18 whole periods for each working day.";
+  const longest = Math.max(...counts);
+  if ((cfg.recessAfterPeriod ?? 0) >= longest || (cfg.lunchAfterPeriod ?? 0) >= longest)
+    return "Place each break before the last period of at least one day, or use 0 to omit it.";
+  const end = start + longest * cfg.periodDurationMinutes +
+    (cfg.includeAssembly ? cfg.assemblyMinutes : 0) +
+    (cfg.recessAfterPeriod ? cfg.recessMinutes : 0) + (cfg.lunchAfterPeriod ? cfg.lunchMinutes : 0);
+  return end >= 1440 ? "The school day must end before midnight." : null;
+}
+
 export default function CalendarPage() {
   const { user } = useAuth();
   const schoolId = user?.membership.schoolId ?? "";
@@ -262,7 +283,10 @@ export default function CalendarPage() {
     }));
   }
 
+  const quickError = quickSetupError(quickCfg);
+
   function applyQuickSetup() {
+    if (quickError || (dirty && !window.confirm("Replace your unsaved calendar changes with this draft?"))) return;
     const generated = generateDraftCalendar(quickCfg);
     setDraftDays(generated);
     setDirty(true);
@@ -340,6 +364,7 @@ export default function CalendarPage() {
             variant="outline"
             size="sm"
             onClick={() => {
+              if (dirty && !window.confirm("Discard unsaved calendar changes and reload?")) return;
               setDirty(false);
               setSaveError(null);
               void calendarQuery.refetch();
@@ -382,6 +407,7 @@ export default function CalendarPage() {
           }
           correlationId={saveError.correlationId}
           onRetry={() => {
+            if (dirty && !window.confirm("Discard unsaved calendar changes and reload?")) return;
             setDirty(false);
             setSaveError(null);
             void calendarQuery.refetch();
@@ -679,7 +705,7 @@ export default function CalendarPage() {
                   Unsaved draft changes. Existing slot IDs are preserved on save so teacher availability stays linked.
                 </p>
                 <div className="flex items-center gap-2">
-                  <Button variant="outline" size="sm" onClick={() => { setDirty(false); setSaveError(null); }}>
+                  <Button variant="outline" size="sm" onClick={() => { if (window.confirm("Discard unsaved calendar changes?")) { setDirty(false); setSaveError(null); } }}>
                     <Undo2 className="h-3.5 w-3.5" /> Discard edits
                   </Button>
                   <Button
@@ -759,7 +785,7 @@ export default function CalendarPage() {
                 min={20}
                 max={90}
                 value={quickCfg.periodDurationMinutes}
-                onChange={(e) => setQuickCfg((c) => ({ ...c, periodDurationMinutes: Number(e.target.value) || 40 }))}
+                onChange={(e) => setQuickCfg((c) => ({ ...c, periodDurationMinutes: Number(e.target.value) }))}
               />
             </Field>
           </div>
@@ -781,7 +807,7 @@ export default function CalendarPage() {
                       onChange={(e) =>
                         setQuickCfg((c) => ({
                           ...c,
-                          periodsByDay: { ...c.periodsByDay, [dow]: Number(e.target.value) || 1 },
+                          periodsByDay: { ...c.periodsByDay, [dow]: Number(e.target.value) },
                         }))
                       }
                       className="h-8 px-2 text-[13px] tabular-nums"
@@ -801,7 +827,7 @@ export default function CalendarPage() {
                 value={quickCfg.recessAfterPeriod ?? 0}
                 onChange={(e) => {
                   const v = Number(e.target.value);
-                  setQuickCfg((c) => ({ ...c, recessAfterPeriod: v > 0 ? v : null }));
+                  setQuickCfg((c) => ({ ...c, recessAfterPeriod: v === 0 ? null : v }));
                 }}
               />
             </Field>
@@ -812,7 +838,7 @@ export default function CalendarPage() {
                 min={5}
                 max={60}
                 value={quickCfg.recessMinutes}
-                onChange={(e) => setQuickCfg((c) => ({ ...c, recessMinutes: Number(e.target.value) || 15 }))}
+                onChange={(e) => setQuickCfg((c) => ({ ...c, recessMinutes: Number(e.target.value) }))}
               />
             </Field>
             <Field label="Lunch after period (0 = none)" htmlFor="qs-lunch">
@@ -824,7 +850,7 @@ export default function CalendarPage() {
                 value={quickCfg.lunchAfterPeriod ?? 0}
                 onChange={(e) => {
                   const v = Number(e.target.value);
-                  setQuickCfg((c) => ({ ...c, lunchAfterPeriod: v > 0 ? v : null }));
+                  setQuickCfg((c) => ({ ...c, lunchAfterPeriod: v === 0 ? null : v }));
                 }}
               />
             </Field>
@@ -835,7 +861,7 @@ export default function CalendarPage() {
                 min={10}
                 max={90}
                 value={quickCfg.lunchMinutes}
-                onChange={(e) => setQuickCfg((c) => ({ ...c, lunchMinutes: Number(e.target.value) || 30 }))}
+                onChange={(e) => setQuickCfg((c) => ({ ...c, lunchMinutes: Number(e.target.value) }))}
               />
             </Field>
           </div>
@@ -851,11 +877,12 @@ export default function CalendarPage() {
           </label>
 
           <div className="flex justify-end gap-2 pt-2">
+            {quickError && <p role="alert" className="mr-auto text-sm text-[var(--ism-danger)]">{quickError}</p>}
             <Button variant="outline" size="sm" onClick={() => setQuickOpen(false)}>Cancel</Button>
             <Button
               variant="primary"
               size="sm"
-              disabled={quickCfg.workingDays.length === 0}
+              disabled={Boolean(quickError)}
               onClick={applyQuickSetup}
             >
               Generate draft

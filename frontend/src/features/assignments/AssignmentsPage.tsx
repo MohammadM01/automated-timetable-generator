@@ -113,6 +113,9 @@ export default function AssignmentsPage() {
 
   const assignMut = useMutation({
     mutationFn: async (candidate: EligibleTeacherCandidateDto) => {
+      if (!candidate.assignable || candidate.blockingReasons.length > 0) {
+        throw new Error("Choose a teacher who meets the assignment requirements.");
+      }
       if (!selectedYearId || !pickerTarget) throw new Error("Missing assignment target.");
       if (pickerTarget.row.assignmentId) {
         const fresh = await assignmentsApi.getAssignment(selectedYearId, pickerTarget.row.assignmentId);
@@ -235,8 +238,10 @@ export default function AssignmentsPage() {
     );
   }
 
+  const filtered = standardFilter !== "ALL" || search.trim() !== "" || unassignedOnly;
+
   async function buildAutoAssignPreview() {
-    if (!selectedYearId) return;
+    if (!selectedYearId || filtered || autoApplying || autoLoading) return;
     setAutoOpen(true);
     setAutoLoading(true);
     setAutoError(null);
@@ -252,7 +257,7 @@ export default function AssignmentsPage() {
   }
 
   async function applyAutoAssignPlan() {
-    if (!selectedYearId || !autoPreview || autoPreview.proposals.length === 0) return;
+    if (!selectedYearId || filtered || autoApplying || !autoPreview || autoPreview.proposals.length === 0) return;
     setAutoApplying(true);
     setAutoError(null);
     try {
@@ -297,11 +302,18 @@ export default function AssignmentsPage() {
           <Button
             variant="primary"
             size="sm"
-            disabled={!coverage || coverage.totalUnassignedPeriods === 0}
+            disabled={filtered || !coverage || coverage.totalUnassignedPeriods === 0 || autoLoading || autoApplying}
             onClick={() => void buildAutoAssignPreview()}
           >
             <Sparkles className="h-3.5 w-3.5" /> Auto Assign Teachers
           </Button>
+          {filtered && (
+            <Button variant="outline" size="sm" onClick={() => {
+              setStandardFilter("ALL");
+              setSearch("");
+              setUnassignedOnly(false);
+            }}>Clear filters for whole-school auto-assign</Button>
+          )}
           <ExcelActionsBar
             scope="ASSIGNMENTS"
             title="Import teaching assignments from Excel"
@@ -656,7 +668,7 @@ export default function AssignmentsPage() {
                       </div>
                       <p className="mt-1 text-[12px] text-[var(--ism-text-secondary)] tabular-nums">
                         Load: {c.currentAssignedWeeklyPeriods}/{c.effectiveWeeklyUpperBound} (projected {c.projectedAssignedWeeklyPeriods}) ·
-                        Common slots: {c.commonAvailableSlots} · Disjoint dbl: {c.commonMaxDisjointDoubleBlocks}
+                        Common slots: {c.commonAvailableSlots} · Available double periods: {c.commonMaxDisjointDoubleBlocks}
                       </p>
                       {c.blockingReasons.length > 0 && (
                         <p className="mt-0.5 text-[11.5px] text-[var(--ism-danger)]">
@@ -672,7 +684,7 @@ export default function AssignmentsPage() {
                     <Button
                       size="sm"
                       variant={isCurrent ? "secondary" : "primary"}
-                      disabled={isCurrent || assignMut.isPending}
+                      disabled={isCurrent || !c.assignable || c.blockingReasons.length > 0 || assignMut.isPending || candidatesQuery.isFetching}
                       onClick={() => assignMut.mutate(c)}
                     >
                       <UserPlus className="h-3.5 w-3.5" /> {isCurrent ? "Assigned" : "Assign"}
@@ -690,7 +702,7 @@ export default function AssignmentsPage() {
         open={autoOpen}
         onClose={() => !autoApplying && setAutoOpen(false)}
         title="Preview automatic teacher assignments"
-        description="Uses global constraint-aware matching (fewest eligible teachers first, balanced load). Existing assignments are never overwritten and all changes apply atomically."
+        description="This preview covers all classes in the selected year. Existing assignments stay unchanged. Review the proposed teachers before confirming."
         maxWidthClass="max-w-4xl"
       >
         {autoLoading ? (
@@ -714,7 +726,7 @@ export default function AssignmentsPage() {
               {autoPreview.unresolvedCount > 0 && (
                 <Badge tone="warning">Unresolved: {autoPreview.unresolvedCount} ({autoPreview.unresolvedPeriods}p)</Badge>
               )}
-              <span className="text-[var(--ism-text-muted)]">Snapshot r{autoPreview.expectedConfigRevision}</span>
+
             </div>
 
             {autoPreview.proposals.length > 0 && (
@@ -769,7 +781,7 @@ export default function AssignmentsPage() {
 
             <div className="flex flex-wrap justify-between gap-2">
               <span className="text-[12.5px] text-[var(--ism-text-secondary)]">
-                Applies atomically — if configuration changed meanwhile, nothing is modified.
+                If school settings change, review a new preview before applying.
               </span>
               <div className="flex gap-2">
                 <Button variant="outline" size="sm" disabled={autoApplying} onClick={() => setAutoOpen(false)}>Cancel</Button>

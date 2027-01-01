@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
+import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -55,7 +55,17 @@ export default function CurriculumPage() {
     }
   }, [yearsQuery.data, selectedYearId, setSelectedYearId, setYears]);
 
-  const [tab, setTab] = useState<"curriculum" | "eligibility">("curriculum");
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") === "eligibility" ? "eligibility" : "curriculum";
+  function setTab(next: "curriculum" | "eligibility") {
+    if (next === tab || saveEligMut.isPending) return;
+    if (edited && !window.confirm("Discard unsaved teacher eligibility changes?")) return;
+    setEdit(null);
+    const updated = new URLSearchParams(params);
+    if (next === "eligibility") updated.set("tab", next);
+    else updated.delete("tab");
+    setParams(updated, { replace: true });
+  }
   const [scope, setScope] = useState<"standard" | "division">("standard");
   const [standardId, setStandardId] = useState("");
   const [classSectionId, setClassSectionId] = useState("");
@@ -79,11 +89,19 @@ export default function CurriculumPage() {
 
   // Teacher Eligibility tab
   const [selectedTeacherId, setSelectedTeacherId] = useState("");
-  const [eligDraft, setEligDraft] = useState<TeacherEligibilityItemDto[]>([]);
+  const [edit, setEdit] = useState<{
+    school: string; teacher: string; etag: string; rows: TeacherEligibilityItemDto[];
+  } | null>(null);
   const [eligSearch, setEligSearch] = useState("");
   const [eligScopeStdId, setEligScopeStdId] = useState<string>("");
   const [subjectSearch, setSubjectSearch] = useState("");
 
+  const setupQuery = useQuery({
+    queryKey: ["school", schoolId, "config-status", selectedYearId],
+    queryFn: ({ signal }) => dashboardApi.getConfigStatus(selectedYearId, signal),
+    enabled: Boolean(schoolId && selectedYearId),
+  });
+  const calendarMissing = setupQuery.data?.weeklyTeachingCapacity === 0;
   const standardsQuery = useQuery({
     queryKey: ["school", schoolId, "year", selectedYearId, "standards"],
     queryFn: ({ signal }) => classesApi.listStandards(selectedYearId!, undefined, signal),
@@ -170,10 +188,23 @@ export default function CurriculumPage() {
   const eligTeacherMatches = Boolean(selectedTeacherId) && eligQuery.data?.data.teacherId === selectedTeacherId;
   const currentEligEtag = eligTeacherMatches ? eligQuery.data?.etag ?? null : null;
 
+  // The original revision travels with the edits, even if the server refetches.
+  const edited = edit?.school === schoolId && edit.teacher === selectedTeacherId ? edit : null;
+  const eligDraft = edited?.rows ?? (eligTeacherMatches ? eligQuery.data?.data.eligibilities ?? [] : []);
+  const stale = Boolean(edited && currentEligEtag && edited.etag !== currentEligEtag);
+
   useEffect(() => {
-    if (!eligTeacherMatches || !eligQuery.data) return;
-    setEligDraft(eligQuery.data.data.eligibilities);
-  }, [eligTeacherMatches, eligQuery.data]);
+    if (!edited) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [edited]);
+
+  function setEligDraft(update: (prev: TeacherEligibilityItemDto[]) => TeacherEligibilityItemDto[]) {
+    if (!currentEligEtag || stale || saveEligMut.isPending) return;
+    const rows = update(eligDraft);
+    setEdit({ school: schoolId, teacher: selectedTeacherId, etag: edited?.etag ?? currentEligEtag, rows });
+  }
 
   const currentTeachers = useMemo(() => teachersQuery.data?.items ?? [], [teachersQuery.data]);
   useEffect(() => {
@@ -296,15 +327,17 @@ export default function CurriculumPage() {
       curriculumApi.replaceTeacherEligibilities(
         selectedTeacherId,
         { eligibilities: eligDraft },
-        currentEligEtag
+        edited?.etag ?? currentEligEtag
       ),
     onSuccess: (res) => {
       setActionError(null);
       queryClient.setQueryData(["school", schoolId, "teacher-elig", res.data.teacherId], res);
       if (res.data.teacherId === selectedTeacherId) {
-        setEligDraft(res.data.eligibilities);
+        setEdit(null);
       }
       void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "year", selectedYearId, "coverage"] });
+      void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "config-status"] });
+      void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "year", selectedYearId, "candidates"] });
       toast.notify({ title: "Teacher eligibilities saved", tone: "success" });
     },
     onError: (err) => setActionError(err instanceof ApiClientError ? err : null),
@@ -582,16 +615,16 @@ export default function CurriculumPage() {
               </div>
               <div className={cn(
                 "rounded-lg border p-3",
-                capacitySnap && capacitySnap.excessDemandPeriods > 0
+                !calendarMissing && capacitySnap && capacitySnap.excessDemandPeriods > 0
                   ? "border-[var(--ism-danger-border)] bg-[var(--ism-danger-bg)]"
                   : "border-[var(--ism-border)]"
               )}>
                 <p className="text-[12px] text-[var(--ism-text-muted)]">Periods remaining</p>
                 <p className={cn(
                   "text-[22px] font-semibold tabular-nums",
-                  capacitySnap && capacitySnap.excessDemandPeriods > 0 ? "text-[var(--ism-danger)]" : "text-[var(--ism-text)]"
+                  !calendarMissing && capacitySnap && capacitySnap.excessDemandPeriods > 0 ? "text-[var(--ism-danger)]" : "text-[var(--ism-text)]"
                 )}>
-                  {capacitySnap
+                  {calendarMissing ? "Pending calendar" : capacitySnap
                     ? capacitySnap.excessDemandPeriods > 0
                       ? `-${capacitySnap.excessDemandPeriods} over`
                       : capacitySnap.remainingUnallocatedPeriods
@@ -631,7 +664,10 @@ export default function CurriculumPage() {
               </div>
             )}
 
-            {capacitySnap && capacitySnap.diagnostics.length > 0 && (
+            {calendarMissing && (
+              <Link to="/app/calendar" className="underline">Set up the calendar to check weekly capacity and double periods</Link>
+            )}
+            {!calendarMissing && capacitySnap && capacitySnap.diagnostics.length > 0 && (
               <div className="space-y-1.5">
                 {capacitySnap.diagnostics.map((d) => (
                   <div
@@ -738,9 +774,11 @@ export default function CurriculumPage() {
                 <select
                   id="elig-teacher"
                   value={selectedTeacherId}
+                  disabled={saveEligMut.isPending}
                   onChange={(e) => {
+                    if (edited && !window.confirm("Discard unsaved changes for this teacher?")) return;
+                    setEdit(null);
                     setSelectedTeacherId(e.target.value);
-                    setEligDraft([]);
                     setActionError(null);
                   }}
                   className="h-10 min-w-[240px] rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface)] px-3 text-[13.5px]"
@@ -777,14 +815,28 @@ export default function CurriculumPage() {
             </div>
             <Button
               size="sm"
-              disabled={!selectedTeacherId || !eligTeacherMatches || eligQuery.isFetching || !currentEligEtag || saveEligMut.isPending}
+              disabled={!edited || stale || !selectedTeacherId || !eligTeacherMatches || eligQuery.isFetching || !currentEligEtag || saveEligMut.isPending}
               onClick={() => saveEligMut.mutate()}
             >
               <Save className="h-4 w-4" /> {saveEligMut.isPending ? "Saving…" : "Save eligibilities"}
             </Button>
           </div>
 
-          {!eligTeacherMatches || eligQuery.isLoading || eligQuery.isFetching ? (
+          {edited && (
+            <div role="status" className="flex items-center gap-3 text-sm">
+              {stale ? "This teacher changed elsewhere. Review your edits before discarding and reloading." : "Unsaved changes for this teacher. Save before leaving."}
+              <Button variant="outline" size="sm" disabled={saveEligMut.isPending}
+                onClick={() => {
+                  if (!window.confirm("Discard your unsaved eligibility changes?")) return;
+                  setEdit(null);
+                  setActionError(null);
+                  void eligQuery.refetch();
+                }}>Discard and reload</Button>
+            </div>
+          )}
+          {eligQuery.isError && !edited ? (
+            <Button variant="outline" onClick={() => void eligQuery.refetch()}>Could not load eligibility. Retry</Button>
+          ) : !eligTeacherMatches || eligQuery.isLoading || eligQuery.isFetching ? (
             <Skeleton className="h-40 w-full" />
           ) : (
             <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -806,6 +858,7 @@ export default function CurriculumPage() {
                     <span className="flex items-center gap-2.5 min-w-0">
                       <input
                         type="checkbox"
+                        disabled={!currentEligEtag || stale || saveEligMut.isPending}
                         checked={checked}
                         onChange={() => toggleEligibility(s.id)}
                       />
