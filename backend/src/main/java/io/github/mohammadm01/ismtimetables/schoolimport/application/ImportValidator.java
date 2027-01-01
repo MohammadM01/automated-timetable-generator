@@ -61,8 +61,22 @@ public class ImportValidator {
             Map<String, TeacherResponse> teachersByCode,
             Map<String, TeachingAssignmentResponse> assignmentsByKey,
             Map<String, Set<String>> existingTeacherEligCodes,
-            int existingCalendarDays
+            int existingCalendarDays,
+            boolean hasAcademicYear,
+            Map<String, Set<String>> existingTeacherEligScopedKeys
     ) {
+        public ExistingSnapshot(
+                Map<String, StandardResponse> standardsByCode,
+                Map<String, ClassSectionResponse> divisionsByKey,
+                Map<String, SubjectResponse> subjectsByCode,
+                Map<String, TeacherResponse> teachersByCode,
+                Map<String, TeachingAssignmentResponse> assignmentsByKey,
+                Map<String, Set<String>> existingTeacherEligCodes,
+                int existingCalendarDays
+        ) {
+            this(standardsByCode, divisionsByKey, subjectsByCode, teachersByCode, assignmentsByKey,
+                    existingTeacherEligCodes, existingCalendarDays, true, Map.of());
+        }
     }
 
     public record ValidationResult(
@@ -321,13 +335,23 @@ public class ImportValidator {
             }
         }
 
-        // 9. Teacher Eligibility
-        Map<String, Set<String>> eligByTeacher = new HashMap<>();
-        existing.existingTeacherEligCodes().forEach((k, v) -> eligByTeacher.put(k, new HashSet<>(v)));
+        // 9. Teacher Eligibility (validates standardCode, academic year, intra-file & DB duplicates, and exact scope!)
+        Map<String, Set<String>> eligScopedByTeacher = new HashMap<>();
+        existing.existingTeacherEligScopedKeys().forEach((k, v) -> eligScopedByTeacher.put(k, new HashSet<>(v)));
+        // Back-compat fallback for callers supplying only subject-only snapshot maps
+        if (existing.existingTeacherEligScopedKeys().isEmpty() && !existing.existingTeacherEligCodes().isEmpty()) {
+            existing.existingTeacherEligCodes().forEach((k, v) -> {
+                Set<String> set = eligScopedByTeacher.computeIfAbsent(k, x -> new HashSet<>());
+                for (String sj : v) set.add(sj + "::");
+            });
+        }
+        Set<String> seenEligInFile = new HashSet<>();
         for (EligibilityRow r : eligibilities) {
             bump(counts, ImportSheetType.ELIGIBILITY, 0);
             String tk = norm(r.teacherCode());
             String sjk = norm(r.subjectCode());
+            String rawStd = r.standardCode() == null ? "" : r.standardCode().trim();
+            String stdKey = rawStd.isEmpty() ? "" : norm(rawStd);
             if (!allTch.contains(tk)) {
                 err(issues, counts, ImportSheetType.ELIGIBILITY, r.rowNumber(), "Teacher Code", r.teacherCode(),
                         "UNKNOWN_TEACHER", "Teacher '" + r.teacherCode() + "' not found.", "Add the teacher first.");
@@ -338,11 +362,47 @@ public class ImportValidator {
                         "UNKNOWN_SUBJECT", "Subject '" + r.subjectCode() + "' not found.", "Add the subject first.");
                 continue;
             }
-            eligByTeacher.computeIfAbsent(tk, k -> new HashSet<>()).add(sjk);
+            if (!stdKey.isEmpty()) {
+                if (!existing.hasAcademicYear()) {
+                    err(issues, counts, ImportSheetType.ELIGIBILITY, r.rowNumber(), "Standard Code", rawStd,
+                            "ACADEMIC_YEAR_REQUIRED",
+                            "Standard-specific eligibility requires an active or selected academic year.",
+                            "Select an academic year before importing standard-specific eligibility, or leave Standard Code blank for school-wide eligibility.");
+                    continue;
+                }
+                if (!allStd.contains(stdKey)) {
+                    err(issues, counts, ImportSheetType.ELIGIBILITY, r.rowNumber(), "Standard Code", rawStd,
+                            "UNKNOWN_STANDARD",
+                            "Standard '" + rawStd + "' not found in this academic year.",
+                            "Add the standard first, fix the standard code, or leave blank for school-wide eligibility.");
+                    continue;
+                }
+            }
+            String scopedEntry = sjk + "::" + stdKey;
+            String fileKey = tk + ":" + scopedEntry;
+            if (!seenEligInFile.add(fileKey)) {
+                counts.get(ImportSheetType.ELIGIBILITY)[3] += 1;
+                issues.add(new ImportIssue(ImportSheetType.ELIGIBILITY.displayName(), r.rowNumber(), "Standard/Subject",
+                        r.teacherCode() + " / " + r.subjectCode() + (stdKey.isEmpty() ? "" : " / " + rawStd),
+                        IssueSeverity.WARNING, "DUPLICATE_ELIGIBILITY_SKIPPED",
+                        "Duplicate eligibility row in this workbook will be skipped.",
+                        "Remove the duplicate row."));
+                continue;
+            }
+            Set<String> teacherSet = eligScopedByTeacher.computeIfAbsent(tk, k -> new HashSet<>());
+            if (!teacherSet.add(scopedEntry)) {
+                counts.get(ImportSheetType.ELIGIBILITY)[3] += 1;
+                issues.add(new ImportIssue(ImportSheetType.ELIGIBILITY.displayName(), r.rowNumber(), "Standard/Subject",
+                        r.teacherCode() + " / " + r.subjectCode() + (stdKey.isEmpty() ? "" : " / " + rawStd),
+                        IssueSeverity.WARNING, "ALREADY_EXISTS_SKIPPED",
+                        "This teacher eligibility already exists and will be left unchanged.",
+                        "No action needed."));
+                continue;
+            }
             counts.get(ImportSheetType.ELIGIBILITY)[1] += 1;
         }
 
-        // 10. Teaching Assignments (duplicates, eligibility, workload cap)
+        // 10. Teaching Assignments (duplicates, exact standard/year eligibility scope, workload cap)
         Set<String> seenAssign = new HashSet<>();
         Map<String, String> assignTeacher = new HashMap<>();
         Map<String, Integer> teacherAssignedLoad = new HashMap<>();
@@ -373,11 +433,21 @@ public class ImportValidator {
                         "DUPLICATE_ASSIGNMENT", "Duplicate assignment for class and subject.", "Keep one teacher per class-subject.");
                 continue;
             }
-            Set<String> eligSet = eligByTeacher.getOrDefault(tk, Set.of());
-            if (!eligSet.isEmpty() && !eligSet.contains(sjk)) {
+            Set<String> eligSet = eligScopedByTeacher.getOrDefault(tk, Set.of());
+            boolean allowedByScope = eligSet.contains(sjk + "::") || eligSet.contains(sjk + "::" + sk);
+            if (!allowedByScope) {
+                String msg = eligSet.isEmpty()
+                        ? "Teacher '" + r.teacherCode() + "' has no subject eligibilities configured."
+                        : "Teacher '" + r.teacherCode() + "' is not marked eligible for '" + r.subjectCode()
+                                + "' in standard '" + r.standardCode() + "'.";
+                String fix = eligSet.isEmpty()
+                        ? "Add school-wide (blank Standard Code) or standard-specific eligibility for '"
+                                + r.subjectCode() + "' in the Teacher Eligibility sheet or on the Teachers page before assigning."
+                        : "Add school-wide (blank Standard Code) or standard-specific eligibility for '"
+                                + r.subjectCode() + "' (Standard " + r.standardCode()
+                                + ") in the Teacher Eligibility sheet, or choose an eligible teacher.";
                 err(issues, counts, ImportSheetType.ASSIGNMENTS, r.rowNumber(), "Teacher Code", r.teacherCode(),
-                        "TEACHER_INELIGIBLE", "Teacher '" + r.teacherCode() + "' is not marked eligible for '" + r.subjectCode() + "'.",
-                        "Add eligibility in Teacher Eligibility sheet or pick another teacher.");
+                        "TEACHER_INELIGIBLE", msg, fix);
                 continue;
             }
             Integer reqW = divSubjWeekly.getOrDefault(dk + ":" + sjk, stdSubjWeekly.get(sk + ":" + sjk));

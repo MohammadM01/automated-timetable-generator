@@ -502,7 +502,7 @@ public class ImportService {
                 for (CalendarSlotRow r : p.calendar()) byDay.computeIfAbsent(r.dayOfWeek(), k -> new ArrayList<>()).add(r);
                 List<WorkingDayLayoutDto> days = new ArrayList<>();
                 for (int dow = 1; dow <= 7; dow++) {
-                    List<CalendarSlotRow> rawSlots = byDay.getOrDefault(dow, List.of());
+                    List<CalendarSlotRow> rawSlots = new ArrayList<>(byDay.getOrDefault(dow, List.of()));
                     rawSlots.sort(Comparator.comparingInt(CalendarSlotRow::sequenceNo));
                     boolean working = rawSlots.stream().anyMatch(CalendarSlotRow::workingDay);
                     List<CalendarTimeSlotDto> slots = new ArrayList<>();
@@ -603,8 +603,9 @@ public class ImportService {
             tPage++;
             if (tPage >= tp.totalPages() || tp.items().isEmpty()) break;
         }
-        // Single bulk query instead of 1 query per teacher!
-        Map<String, Set<String>> eligCodes = bulkImportOps.loadEligibilityCodesByTeacherCode(auth).subjectCodesByTeacherCode();
+        // Single bulk query scoped strictly to school-wide + current academic year!
+        var eligSnap = bulkImportOps.loadEligibilityCodesByTeacherCode(auth, yearId);
+        Map<String, Set<String>> eligCodes = eligSnap.subjectCodesByTeacherCode();
         Map<String, TeachingAssignmentResponse> assignByKey = new HashMap<>();
         int existingCalDays = 0;
         if (yearId != null) {
@@ -620,7 +621,8 @@ public class ImportService {
             }
             existingCalDays = calendarOps.getCalendar(auth, yearId).body().weeklyTeachingCapacity();
         }
-        return new ExistingSnapshot(stdByCode, divByKey, subjByCode, tchByCode, assignByKey, eligCodes, existingCalDays);
+        return new ExistingSnapshot(stdByCode, divByKey, subjByCode, tchByCode, assignByKey, eligCodes, existingCalDays,
+                yearId != null, eligSnap.scopedKeysByTeacherCode());
     }
 
     private RawSheetData injectGeneratedTeacherCodes(AuthorizedSchool auth, RawSheetData raw) {

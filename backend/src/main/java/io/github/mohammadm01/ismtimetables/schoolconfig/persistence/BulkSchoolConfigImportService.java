@@ -9,6 +9,8 @@ import io.github.mohammadm01.ismtimetables.schoolconfig.domain.PreferenceType;
 import io.github.mohammadm01.ismtimetables.schoolconfig.domain.RequirementScope;
 import io.github.mohammadm01.ismtimetables.schoolconfig.domain.SlotType;
 import io.github.mohammadm01.ismtimetables.schoolconfig.domain.SubjectCategory;
+import io.github.mohammadm01.ismtimetables.schoolconfig.domain.TeachingCoverageResolver;
+import io.github.mohammadm01.ismtimetables.schoolconfig.domain.TeachingCoverageResolver.EligibilityInput;
 import io.github.mohammadm01.ismtimetables.shared.error.ApiException;
 import io.github.mohammadm01.ismtimetables.shared.security.AuthorizedSchool;
 import java.time.Clock;
@@ -90,7 +92,7 @@ class BulkSchoolConfigImportService implements BulkSchoolConfigImportOperations 
 
     @Override
     @Transactional(readOnly = true)
-    public EligibilitySnapshot loadEligibilityCodesByTeacherCode(AuthorizedSchool auth) {
+    public EligibilitySnapshot loadEligibilityCodesByTeacherCode(AuthorizedSchool auth, UUID academicYearId) {
         Map<UUID, String> teacherCodeById = new HashMap<>();
         for (TeacherEntity t : teacherRepository.findBySchoolIdOrderByDisplayNameAscIdAsc(auth.schoolId())) {
             if (t.getTeacherCode() != null && !t.getTeacherCode().isBlank()) {
@@ -101,15 +103,33 @@ class BulkSchoolConfigImportService implements BulkSchoolConfigImportOperations 
         for (SubjectEntity s : subjectRepository.findBySchoolIdOrderByNameAscIdAsc(auth.schoolId())) {
             subjectCodeById.put(s.getId(), norm(s.getCode()));
         }
-        Map<String, Set<String>> out = new HashMap<>();
-        for (TeacherSubjectEligibilityEntity e : eligibilityRepository.findBySchoolId(auth.schoolId())) {
-            String tk = teacherCodeById.get(e.getTeacherId());
-            String sk = subjectCodeById.get(e.getSubjectId());
-            if (tk != null && sk != null) {
-                out.computeIfAbsent(tk, k -> new HashSet<>()).add(sk);
+        Map<UUID, String> standardCodeById = new HashMap<>();
+        if (academicYearId != null) {
+            for (StandardEntity std : standardRepository.findBySchoolIdAndAcademicYearIdOrderBySortOrderAscIdAsc(auth.schoolId(), academicYearId)) {
+                standardCodeById.put(std.getId(), norm(std.getCode()));
             }
         }
-        return new EligibilitySnapshot(out);
+        Map<String, Set<String>> out = new HashMap<>();
+        Map<String, Set<String>> scoped = new HashMap<>();
+        for (TeacherSubjectEligibilityEntity e : eligibilityRepository.findBySchoolId(auth.schoolId())) {
+            // Strict academic-year isolation: include only school-wide (NULL year) or exact matching year!
+            if (e.getAcademicYearId() != null && (academicYearId == null || !e.getAcademicYearId().equals(academicYearId))) {
+                continue;
+            }
+            String tk = teacherCodeById.get(e.getTeacherId());
+            String sk = subjectCodeById.get(e.getSubjectId());
+            if (tk == null || sk == null) continue;
+            if (e.getStandardId() == null) {
+                out.computeIfAbsent(tk, k -> new HashSet<>()).add(sk);
+                scoped.computeIfAbsent(tk, k -> new HashSet<>()).add(sk + "::");
+            } else {
+                String stdCode = standardCodeById.get(e.getStandardId());
+                if (stdCode == null) continue;
+                out.computeIfAbsent(tk, k -> new HashSet<>()).add(sk);
+                scoped.computeIfAbsent(tk, k -> new HashSet<>()).add(sk + "::" + stdCode);
+            }
+        }
+        return new EligibilitySnapshot(out, scoped);
     }
 
     @Override
@@ -512,39 +532,78 @@ class BulkSchoolConfigImportService implements BulkSchoolConfigImportOperations 
             queries++;
         }
 
-        // 9. Teacher Eligibilities (single batch insert for all missing tuples)
-        if (!cmd.eligibilities().isEmpty()) {
+        // 9. Teacher Eligibilities (strict scope pair: both NULL = school-wide, both populated = exact year + standard!)
+        // Always prefetch existing eligibilities whenever eligibilities OR assignments are present so commit enforces
+        // the exact same strict eligibility rules as ImportValidator and TeachingAssignmentService (including zero-eligibility teachers).
+        Map<UUID, List<EligibilityInput>> eligInputsByTeacher = new HashMap<>();
+        if (!cmd.eligibilities().isEmpty() || !cmd.assignments().isEmpty()) {
             Set<String> existingEligKeys = new HashSet<>();
             for (TeacherSubjectEligibilityEntity el : eligibilityRepository.findBySchoolId(schoolId)) {
-                existingEligKeys.add(el.getTeacherId() + ":" + el.getSubjectId() + ":" + el.getStandardId());
+                existingEligKeys.add(el.getTeacherId() + ":" + el.getSubjectId() + ":" + el.getAcademicYearId() + ":" + el.getStandardId());
+                eligInputsByTeacher.computeIfAbsent(el.getTeacherId(), k -> new ArrayList<>())
+                        .add(new EligibilityInput(el.getTeacherId(), el.getSubjectId(), el.getAcademicYearId(), el.getStandardId()));
             }
             queries++;
             List<TeacherSubjectEligibilityEntity> newEligs = new ArrayList<>();
+            Map<UUID, TeacherEntity> touchedTeachers = new HashMap<>();
             for (EligibilityItem ei : cmd.eligibilities()) {
                 TeacherEntity te = tchByCode.get(norm(ei.teacherCode()));
                 SubjectEntity sj = subjByCode.get(norm(ei.subjectCode()));
-                UUID stdId = (ei.standardCode() == null || ei.standardCode().isBlank()) ? null : stdByCode.get(norm(ei.standardCode())).getId();
-                if (te == null || sj == null) continue;
-                String ek = te.getId() + ":" + sj.getId() + ":" + stdId;
+                if (te == null) {
+                    throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "UNKNOWN_TEACHER",
+                            "Teacher eligibility references unknown teacher '" + ei.teacherCode() + "'.");
+                }
+                if (sj == null) {
+                    throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "UNKNOWN_SUBJECT",
+                            "Teacher eligibility references unknown subject '" + ei.subjectCode() + "'.");
+                }
+                UUID eligYearId = null;
+                UUID stdId = null;
+                if (ei.standardCode() != null && !ei.standardCode().isBlank()) {
+                    if (yearId == null) {
+                        throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "ACADEMIC_YEAR_REQUIRED",
+                                "Select an academic year before importing standard-specific teacher eligibility for standard '"
+                                        + ei.standardCode() + "'.");
+                    }
+                    StandardEntity std = stdByCode.get(norm(ei.standardCode()));
+                    if (std == null) {
+                        throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "UNKNOWN_STANDARD",
+                                "Teacher eligibility references unknown standard '" + ei.standardCode() + "' for teacher '"
+                                        + ei.teacherCode() + "' and subject '" + ei.subjectCode() + "'.");
+                    }
+                    eligYearId = yearId;
+                    stdId = std.getId();
+                }
+                String ek = te.getId() + ":" + sj.getId() + ":" + eligYearId + ":" + stdId;
                 if (existingEligKeys.add(ek)) {
-                    newEligs.add(new TeacherSubjectEligibilityEntity(schoolId, te.getId(), sj.getId(), null, stdId, now));
+                    newEligs.add(new TeacherSubjectEligibilityEntity(schoolId, te.getId(), sj.getId(), eligYearId, stdId, now));
+                    eligInputsByTeacher.computeIfAbsent(te.getId(), k -> new ArrayList<>())
+                            .add(new EligibilityInput(te.getId(), sj.getId(), eligYearId, stdId));
+                    touchedTeachers.put(te.getId(), te);
+                } else {
+                    skipped++;
                 }
             }
             if (!newEligs.isEmpty()) {
-                eligibilityRepository.saveAll(newEligs);
+                eligibilityRepository.saveAllAndFlush(newEligs);
+                for (TeacherEntity te : touchedTeachers.values()) {
+                    te.bumpEligibilityRevision(now);
+                }
+                teacherRepository.saveAll(touchedTeachers.values());
                 created += newEligs.size();
                 perCreated.put("Teacher Eligibility", newEligs.size());
                 queries++;
             }
         }
 
-        // 10. Teaching Assignments (single batch prefetch + saveAll!)
+        // 10. Teaching Assignments (single batch prefetch + O(1) subject lookup + strict eligibility check + saveAll!)
+        Map<UUID, SubjectEntity> subjById = new HashMap<>();
+        for (SubjectEntity cand : subjByCode.values()) {
+            subjById.put(cand.getId(), cand);
+        }
         Map<String, TeachingAssignmentEntity> assignByKey = new HashMap<>();
         for (TeachingAssignmentEntity a : assignmentRepository.findBySchoolIdAndAcademicYearIdAndActiveTrue(schoolId, yearId)) {
-            SubjectEntity sj = null;
-            for (SubjectEntity cand : subjByCode.values()) {
-                if (a.getSubjectId().equals(cand.getId())) { sj = cand; break; }
-            }
+            SubjectEntity sj = subjById.get(a.getSubjectId());
             String dk = divKeyById.get(a.getClassSectionId());
             if (dk != null && sj != null) assignByKey.put(dk + ":" + norm(sj.getCode()), a);
         }
@@ -561,6 +620,17 @@ class BulkSchoolConfigImportService implements BulkSchoolConfigImportOperations 
             if (div == null || sj == null || te == null) {
                 throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "ASSIGNMENT_REFERENCE_INVALID",
                         "Assignment references missing class, subject, or teacher: " + ak);
+            }
+            List<EligibilityInput> teacherEligs = eligInputsByTeacher.getOrDefault(te.getId(), List.of());
+            if (!TeachingCoverageResolver.isEligible(teacherEligs, yearId, div.getStandardId(), sj.getId())) {
+                String msg = teacherEligs.isEmpty()
+                        ? "Teacher '" + ai.teacherCode() + "' has no subject eligibilities configured. "
+                                + "Add school-wide or standard-specific eligibility for '" + ai.subjectCode()
+                                + "' before importing assignment " + ai.standardCode() + " " + ai.divisionCode() + "."
+                        : "Teacher '" + ai.teacherCode() + "' is not eligible for '" + ai.subjectCode()
+                                + "' in standard '" + ai.standardCode() + "'. "
+                                + "Add school-wide or standard-specific eligibility or choose an eligible teacher.";
+                throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "TEACHER_INELIGIBLE", msg);
             }
             TeachingAssignmentEntity existing = assignByKey.get(ak);
             if (existing == null) {
@@ -581,13 +651,9 @@ class BulkSchoolConfigImportService implements BulkSchoolConfigImportOperations 
             for (TeachingAssignmentEntity saved : assignmentRepository.saveAll(newAssigns)) {
                 // Ensure generated IDs are populated before locked lessons reference them
                 String dk = divKeyById.get(saved.getClassSectionId());
-                if (dk != null) {
-                    for (SubjectEntity s : subjByCode.values()) {
-                        if (saved.getSubjectId().equals(s.getId())) {
-                            assignByKey.put(dk + ":" + norm(s.getCode()), saved);
-                            break;
-                        }
-                    }
+                SubjectEntity sj = subjById.get(saved.getSubjectId());
+                if (dk != null && sj != null) {
+                    assignByKey.put(dk + ":" + norm(sj.getCode()), saved);
                 }
             }
             created += newAssigns.size();

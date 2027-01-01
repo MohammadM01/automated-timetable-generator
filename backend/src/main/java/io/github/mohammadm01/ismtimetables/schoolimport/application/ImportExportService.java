@@ -485,9 +485,14 @@ public class ImportExportService {
         for (TeacherResponse t : listAllTeachers(auth)) {
             if (t.teacherCode() == null || t.teacherCode().isBlank()) continue;
             for (TeacherEligibilityItemDto e : eligibilityOps.getEligibilities(auth, t.id()).body().eligibilities()) {
+                // Only export school-wide eligibilities or rows belonging to the requested academic year.
+                if (e.academicYearId() != null && !e.academicYearId().equals(yearId)) {
+                    continue;
+                }
                 String subjCode = subjById.get(e.subjectId());
                 if (subjCode == null) continue;
                 String stdCode = e.standardId() == null ? "" : stdById.getOrDefault(e.standardId(), "");
+                if (e.standardId() != null && stdCode.isBlank()) continue;
                 writeTextRow(sh, r++, s.textCell, t.teacherCode(), subjCode, stdCode);
             }
         }

@@ -105,9 +105,20 @@ public interface BulkSchoolConfigImportOperations {
             int queryGroupsExecuted
     ) {}
 
-    record EligibilitySnapshot(Map<String, java.util.Set<String>> subjectCodesByTeacherCode) {}
+    record EligibilitySnapshot(
+            Map<String, java.util.Set<String>> subjectCodesByTeacherCode,
+            Map<String, java.util.Set<String>> scopedKeysByTeacherCode
+    ) {
+        public EligibilitySnapshot(Map<String, java.util.Set<String>> subjectCodesByTeacherCode) {
+            this(subjectCodesByTeacherCode, Map.of());
+        }
+    }
 
-    EligibilitySnapshot loadEligibilityCodesByTeacherCode(AuthorizedSchool auth);
+    default EligibilitySnapshot loadEligibilityCodesByTeacherCode(AuthorizedSchool auth) {
+        return loadEligibilityCodesByTeacherCode(auth, null);
+    }
+
+    EligibilitySnapshot loadEligibilityCodesByTeacherCode(AuthorizedSchool auth, UUID academicYearId);
 
     BulkImportOutcome applyBulkImport(AuthorizedSchool auth, BulkImportCommand command);
 }

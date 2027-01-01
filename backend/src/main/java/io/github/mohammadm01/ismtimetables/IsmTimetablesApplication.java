@@ -7,6 +7,7 @@ import io.github.mohammadm01.ismtimetables.scheduler.domain.SchedulingOptions;
 import io.github.mohammadm01.ismtimetables.scheduler.infrastructure.ortools.OrToolsRuntimeInitializer;
 import io.github.mohammadm01.ismtimetables.scheduler.infrastructure.ortools.OrToolsSmokeRunner;
 import java.time.Duration;
+import java.util.TimeZone;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
@@ -17,6 +18,13 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 @SpringBootApplication
 @ConfigurationPropertiesScan
 public class IsmTimetablesApplication {
+
+    static {
+        // Align JVM default timezone with hibernate.jdbc.time_zone=UTC so PostgreSQL
+        // TIME WITHOUT TIME ZONE columns (time_slots.start_time/end_time) never shift
+        // when running on non-UTC developer hosts. School business dates use SchoolEntity.timezone.
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+    }
 
     public static void main(String[] args) {
         // Explicit, disabled-by-default internal native-runtime packaging check (no HTTP endpoint, no DB).
