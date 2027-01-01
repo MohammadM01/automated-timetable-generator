@@ -173,4 +173,38 @@ public final class TeachingAssignmentDtos {
             List<TeacherAssignmentBreakdownItem> assignments
     ) {
     }
+
+    public record AutoAssignPreviewResponse(
+            UUID academicYearId,
+            long expectedConfigRevision,
+            int assignedCount,
+            int assignedPeriods,
+            int unresolvedCount,
+            int unresolvedPeriods,
+            List<io.github.mohammadm01.ismtimetables.schoolconfig.domain.AutoAssignmentPlanner.AssignmentProposal> proposals,
+            List<io.github.mohammadm01.ismtimetables.schoolconfig.domain.AutoAssignmentPlanner.UnresolvedDemand> unresolved,
+            List<io.github.mohammadm01.ismtimetables.schoolconfig.domain.AutoAssignmentPlanner.TeacherLoadProjection> teacherLoads
+    ) {
+    }
+
+    public record AutoAssignItemRequest(
+            @NotNull UUID classSectionId,
+            @NotNull UUID subjectId,
+            @NotNull UUID teacherId
+    ) {
+    }
+
+    public record ApplyAutoAssignRequest(
+            @NotNull Long expectedConfigRevision,
+            @NotNull List<AutoAssignItemRequest> assignments
+    ) {
+    }
+
+    public record ApplyAutoAssignResponse(
+            UUID academicYearId,
+            int appliedCount,
+            int appliedPeriods,
+            long newConfigRevision
+    ) {
+    }
 }

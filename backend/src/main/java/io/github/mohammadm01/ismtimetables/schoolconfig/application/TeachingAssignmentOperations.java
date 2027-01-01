@@ -1,7 +1,10 @@
 package io.github.mohammadm01.ismtimetables.schoolconfig.application;
 
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.VersionedResult;
+import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeachingAssignmentDtos.ApplyAutoAssignRequest;
+import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeachingAssignmentDtos.ApplyAutoAssignResponse;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeachingAssignmentDtos.AssignmentCoverageResponse;
+import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeachingAssignmentDtos.AutoAssignPreviewResponse;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeachingAssignmentDtos.CreateTeachingAssignmentRequest;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeachingAssignmentDtos.EligibleTeacherCandidateListResponse;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeachingAssignmentDtos.TeacherWorkloadDetailResponse;
@@ -69,5 +72,13 @@ public interface TeachingAssignmentOperations {
             AuthorizedSchool auth,
             UUID yearId,
             UUID teacherId
+    );
+
+    AutoAssignPreviewResponse previewAutoAssign(AuthorizedSchool auth, UUID yearId);
+
+    ApplyAutoAssignResponse applyAutoAssign(
+            AuthorizedSchool auth,
+            UUID yearId,
+            ApplyAutoAssignRequest request
     );
 }

@@ -351,11 +351,11 @@ export default function DashboardPage() {
       <section aria-label="School metrics" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         {[
           { label: "Teachers", value: teachersCountQuery.data, icon: Users, to: "/app/teachers", loading: teachersCountQuery.isLoading },
-          { label: "Classes", value: selectedYear ? classesCountQuery.data : 0, icon: GraduationCap, to: "/app/classes", loading: Boolean(selectedYear && classesCountQuery.isLoading) },
+          { label: "Classes", value: selectedYear ? classesCountQuery.data : 0, icon: GraduationCap, to: "/app/classes", loading: yearsQuery.isLoading || Boolean(selectedYear && classesCountQuery.isLoading) },
           { label: "Subjects", value: subjectsCountQuery.data, icon: BookOpen, to: "/app/subjects", loading: subjectsCountQuery.isLoading },
-          { label: "Weekly periods", value: selectedYear ? coverage?.totalRequiredPeriods : 0, icon: CalendarClock, to: "/app/curriculum", loading: Boolean(selectedYear && coverageQuery.isLoading) },
-          { label: "Unassigned", value: selectedYear ? coverage?.totalUnassignedPeriods : 0, icon: AlertTriangle, to: "/app/assignments", loading: Boolean(selectedYear && coverageQuery.isLoading), warn: Boolean(coverage && coverage.totalUnassignedPeriods > 0) },
-          { label: "Today's absences", value: selectedYear ? subSummaryQuery.data?.teachersAbsentToday ?? 0 : 0, icon: Users, to: "/app/substitutions", loading: Boolean(selectedYear && subSummaryQuery.isLoading), warn: Boolean(subSummaryQuery.data && subSummaryQuery.data.uncoveredPeriods > 0) },
+          { label: "Weekly periods", value: selectedYear ? coverage?.totalRequiredPeriods : 0, icon: CalendarClock, to: "/app/curriculum", loading: yearsQuery.isLoading || Boolean(selectedYear && coverageQuery.isLoading) },
+          { label: "Unassigned", value: selectedYear ? coverage?.totalUnassignedPeriods : 0, icon: AlertTriangle, to: "/app/assignments", loading: yearsQuery.isLoading || Boolean(selectedYear && coverageQuery.isLoading), warn: Boolean(coverage && coverage.totalUnassignedPeriods > 0) },
+          { label: "Today's absences", value: selectedYear ? subSummaryQuery.data?.teachersAbsentToday ?? 0 : 0, icon: Users, to: "/app/substitutions", loading: yearsQuery.isLoading || Boolean(selectedYear && subSummaryQuery.isLoading), warn: Boolean(subSummaryQuery.data && subSummaryQuery.data.uncoveredPeriods > 0) },
         ].map((m, idx) => {
           const Icon = m.icon;
           return (

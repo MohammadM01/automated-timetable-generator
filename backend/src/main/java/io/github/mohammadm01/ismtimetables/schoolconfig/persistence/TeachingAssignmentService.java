@@ -4,7 +4,12 @@ import io.github.mohammadm01.ismtimetables.audit.application.AuditCommand;
 import io.github.mohammadm01.ismtimetables.audit.application.AuditService;
 import io.github.mohammadm01.ismtimetables.audit.domain.AuditOutcome;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.VersionedResult;
+import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeachingAssignmentDtos.ApplyAutoAssignRequest;
+import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeachingAssignmentDtos.ApplyAutoAssignResponse;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeachingAssignmentDtos.AssignmentCoverageResponse;
+import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeachingAssignmentDtos.AutoAssignItemRequest;
+import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeachingAssignmentDtos.AutoAssignPreviewResponse;
+import io.github.mohammadm01.ismtimetables.schoolconfig.domain.AutoAssignmentPlanner;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeachingAssignmentDtos.CreateTeachingAssignmentRequest;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeachingAssignmentDtos.EligibleTeacherCandidateDto;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeachingAssignmentDtos.EligibleTeacherCandidateListResponse;
@@ -605,6 +610,204 @@ class TeachingAssignmentService implements TeachingAssignmentOperations {
                 tr.assignedClassCount(), tr.assignedSubjectCount(), tr.assignedDoubleBlocks(),
                 tr.overloaded(), tr.exactTargetUnmet(), tr.diagnostics(), items
         );
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AutoAssignPreviewResponse previewAutoAssign(AuthorizedSchool auth, UUID yearId) {
+        SchoolEntity school = schoolRepository.findById(auth.schoolId()).orElseThrow(TeachingAssignmentService::notFound);
+        yearRepository.findBySchoolIdAndId(auth.schoolId(), yearId).orElseThrow(TeachingAssignmentService::notFound);
+
+        YearContext ctx = batchLoader.load(auth.schoolId(), yearId);
+        Map<UUID, List<TeachingCoverageResolver.EligibilityInput>> eligByTeacher = new HashMap<>();
+        for (var e : ctx.eligInputs()) {
+            eligByTeacher.computeIfAbsent(e.teacherId(), k -> new ArrayList<>()).add(e);
+        }
+
+        List<AutoAssignmentPlanner.TeacherCapacity> teacherCaps = new ArrayList<>();
+        for (TeacherWorkloadReconciliation tr : ctx.coverage().teacherReconciliations()) {
+            if (!tr.active() || !tr.policyConfigured() || !tr.teachingEnabled()) continue;
+            int bound = tr.effectiveWeeklyUpperBound();
+            if (tr.exactWeeklyTarget() != null) bound = Math.min(bound, tr.exactWeeklyTarget());
+            teacherCaps.add(new AutoAssignmentPlanner.TeacherCapacity(
+                    tr.teacherId(), tr.teacherCode(), tr.displayName(), tr.principalProfile(),
+                    tr.assignedWeeklyPeriods(), bound
+            ));
+        }
+
+        List<AutoAssignmentPlanner.RequirementDemand> demands = new ArrayList<>();
+        Map<Integer, List<UUID>> candsByIdx = new HashMap<>();
+        for (var ur : ctx.coverage().unassignedRequirements()) {
+            ClassSectionEntity section = ctx.classById().get(ur.classSectionId());
+            SubjectInfo subject = ctx.subjectById().get(ur.subjectId());
+            if (section == null || subject == null || !section.isActive() || !subject.active()) continue;
+            if (ur.requiredPeriods() <= 0) continue;
+
+            int idx = demands.size();
+            demands.add(new AutoAssignmentPlanner.RequirementDemand(
+                    ur.classSectionId(), ctx.classDisplayName(ur.classSectionId()),
+                    section.getStandardId(), ur.subjectId(), subject.code(), subject.name(),
+                    ur.requiredPeriods(), ur.doubleBlocks()
+            ));
+
+            List<UUID> feasible = new ArrayList<>();
+            for (AutoAssignmentPlanner.TeacherCapacity tc : teacherCaps) {
+                boolean eligible = TeachingCoverageResolver.isEligible(
+                        eligByTeacher.getOrDefault(tc.teacherId(), List.of()),
+                        yearId, section.getStandardId(), ur.subjectId());
+                if (!eligible) continue;
+                PolicyInput pi = ctx.policyInputByTeacher().get(tc.teacherId());
+                if (pi == null) continue;
+                IntersectionResult inter = ctx.intersectionProvider().get(tc.teacherId(), ur.classSectionId());
+                boolean hasBlocking = AssignmentFeasibilityCalculator.checkRequirement(
+                                inter, ur.requiredPeriods(), ur.doubleBlocks(), pi.maxConsecutivePeriods())
+                        .stream().anyMatch(FeasibilityDiagnostic::blocking);
+                if (!hasBlocking) {
+                    feasible.add(tc.teacherId());
+                }
+            }
+            candsByIdx.put(idx, feasible);
+        }
+
+        AutoAssignmentPlanner.PlanResult plan = AutoAssignmentPlanner.plan(demands, teacherCaps, candsByIdx);
+        return new AutoAssignPreviewResponse(
+                yearId,
+                school.getSchedulingConfigRevision(),
+                plan.assignedCount(),
+                plan.assignedPeriods(),
+                plan.unresolvedCount(),
+                plan.unresolvedPeriods(),
+                plan.proposals(),
+                plan.unresolved(),
+                plan.teacherLoads()
+        );
+    }
+
+    @Override
+    @Transactional
+    public ApplyAutoAssignResponse applyAutoAssign(
+            AuthorizedSchool auth,
+            UUID yearId,
+            ApplyAutoAssignRequest request
+    ) {
+        if (request.assignments().isEmpty()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "EMPTY_ASSIGNMENTS",
+                    "No proposed assignments were provided to apply.");
+        }
+        // Global lock hierarchy: schools -> academic_years
+        SchoolEntity school = schoolRepository.findByIdForUpdate(auth.schoolId())
+                .orElseThrow(TeachingAssignmentService::notFound);
+        AcademicYearEntity year = yearRepository.findBySchoolIdAndIdForUpdate(auth.schoolId(), yearId)
+                .orElseThrow(TeachingAssignmentService::notFound);
+        if (year.getStatus() == AcademicYearStatus.ARCHIVED) {
+            throw conflict("Cannot modify teaching assignments in an archived academic year.");
+        }
+        if (school.getSchedulingConfigRevision() != request.expectedConfigRevision()) {
+            throw new ApiException(HttpStatus.CONFLICT, "STALE_CONFIGURATION",
+                    "School configuration changed since the auto-assign preview was generated "
+                            + "(expected r" + request.expectedConfigRevision()
+                            + ", current r" + school.getSchedulingConfigRevision()
+                            + "). Please regenerate the preview.");
+        }
+
+        YearContext ctx = batchLoader.load(auth.schoolId(), yearId);
+        Map<UUID, List<TeachingCoverageResolver.EligibilityInput>> eligByTeacher = new HashMap<>();
+        for (var e : ctx.eligInputs()) {
+            eligByTeacher.computeIfAbsent(e.teacherId(), k -> new ArrayList<>()).add(e);
+        }
+        Map<UUID, Integer> remByTeacher = new HashMap<>();
+        Map<UUID, TeacherWorkloadReconciliation> trById = new HashMap<>();
+        for (TeacherWorkloadReconciliation tr : ctx.coverage().teacherReconciliations()) {
+            int bound = tr.effectiveWeeklyUpperBound();
+            if (tr.exactWeeklyTarget() != null) bound = Math.min(bound, tr.exactWeeklyTarget());
+            remByTeacher.put(tr.teacherId(), Math.max(0, bound - tr.assignedWeeklyPeriods()));
+            trById.put(tr.teacherId(), tr);
+        }
+
+        Instant now = Instant.now(clock);
+        java.util.Set<String> seenPairs = new java.util.HashSet<>();
+        int appliedCount = 0;
+        int appliedPeriods = 0;
+
+        for (AutoAssignItemRequest item : request.assignments()) {
+            String pairKey = item.classSectionId() + ":" + item.subjectId();
+            if (!seenPairs.add(pairKey)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "DUPLICATE_PAIR",
+                        "Duplicate class-subject pair found in auto-assign request.");
+            }
+            ClassSectionEntity section = ctx.classById().get(item.classSectionId());
+            SubjectInfo subject = ctx.subjectById().get(item.subjectId());
+            TeacherWorkloadReconciliation tr = trById.get(item.teacherId());
+            if (section == null || subject == null || tr == null) {
+                throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED",
+                        "One or more referenced classes, subjects, or teachers no longer exist in this school.");
+            }
+            if (assignmentRepository.findBySchoolIdAndAcademicYearIdAndClassSectionIdAndSubjectIdAndActiveTrue(
+                    auth.schoolId(), yearId, item.classSectionId(), item.subjectId()).isPresent()) {
+                throw new ApiException(HttpStatus.CONFLICT, "DUPLICATE_RESOURCE",
+                        "A teacher is already assigned to " + ctx.classDisplayName(item.classSectionId())
+                                + " " + subject.name() + ". Existing assignments are never overwritten.");
+            }
+            EffectiveRequirement req = findEffectiveRequirement(ctx, item.classSectionId(), item.subjectId());
+            if (req == null || req.weeklyPeriods() <= 0) {
+                throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED",
+                        "No active curriculum requirement found for " + ctx.classDisplayName(item.classSectionId())
+                                + " " + subject.name() + ".");
+            }
+            if (!tr.active() || !tr.policyConfigured() || !tr.teachingEnabled()) {
+                throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED",
+                        "Teacher " + tr.displayName() + " is not eligible for active teaching.");
+            }
+            boolean eligible = TeachingCoverageResolver.isEligible(
+                    eligByTeacher.getOrDefault(item.teacherId(), List.of()),
+                    yearId, section.getStandardId(), item.subjectId());
+            if (!eligible) {
+                throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED",
+                        "Teacher " + tr.displayName() + " is not eligible to teach " + subject.name() + ".");
+            }
+            int remaining = remByTeacher.getOrDefault(item.teacherId(), 0);
+            if (remaining < req.weeklyPeriods()) {
+                throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "WORKLOAD_EXCEEDED",
+                        "Teacher " + tr.displayName() + " does not have enough remaining weekly capacity for "
+                                + ctx.classDisplayName(item.classSectionId()) + " " + subject.name() + ".");
+            }
+            PolicyInput pi = ctx.policyInputByTeacher().get(item.teacherId());
+            IntersectionResult inter = ctx.intersectionProvider().get(item.teacherId(), item.classSectionId());
+            boolean hasBlocking = AssignmentFeasibilityCalculator.checkRequirement(
+                            inter, req.weeklyPeriods(), req.doubleBlocks(), pi.maxConsecutivePeriods())
+                    .stream().anyMatch(FeasibilityDiagnostic::blocking);
+            if (hasBlocking) {
+                throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "AVAILABILITY_CONFLICT",
+                        "Teacher " + tr.displayName() + " has insufficient common availability with "
+                                + ctx.classDisplayName(item.classSectionId()) + ".");
+            }
+
+            assignmentRepository.save(new TeachingAssignmentEntity(
+                    auth.schoolId(), yearId, item.classSectionId(), item.subjectId(), item.teacherId(), now));
+            remByTeacher.put(item.teacherId(), remaining - req.weeklyPeriods());
+            appliedCount++;
+            appliedPeriods += req.weeklyPeriods();
+        }
+
+        assignmentRepository.flush();
+        school.bumpSchedulingConfigRevision(now);
+        schoolRepository.saveAndFlush(school);
+
+        auditService.record(new AuditCommand(
+                auth.schoolId(),
+                auth.userId(),
+                "TEACHING_ASSIGNMENTS_AUTO_APPLIED",
+                "academic_year",
+                yearId,
+                AuditOutcome.SUCCESS,
+                Map.of(
+                        "appliedCount", appliedCount,
+                        "appliedPeriods", appliedPeriods,
+                        "schedulingConfigRevision", school.getSchedulingConfigRevision()
+                )
+        ));
+
+        return new ApplyAutoAssignResponse(yearId, appliedCount, appliedPeriods, school.getSchedulingConfigRevision());
     }
 
     private EffectiveRequirement validateAllocationTarget(

@@ -28,7 +28,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const notify = useCallback((toast: Omit<ToastItem, "id">) => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
     setItems((prev) => [...prev.slice(-1), { ...toast, id }]);
-    window.setTimeout(() => dismiss(id), 2800);
+    window.setTimeout(() => dismiss(id), 2600);
   }, [dismiss]);
 
   return (
@@ -36,17 +36,17 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       {children}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed top-16 left-1/2 z-[60] flex w-[min(360px,calc(100vw-1.5rem))] -translate-x-1/2 flex-col gap-2 sm:top-auto sm:bottom-5 sm:left-1/2 sm:-translate-x-1/2"
+        className="pointer-events-none fixed bottom-3 right-3 left-3 z-[60] flex flex-col items-center gap-2 md:top-2 md:bottom-auto md:left-1/2 md:right-auto md:w-[min(340px,38vw)] md:-translate-x-1/2"
       >
         <AnimatePresence>
           {items.map((t) => (
             <motion.div
               key={t.id}
-              initial={{ opacity: 0, y: 12, scale: 0.97 }}
+              initial={{ opacity: 0, y: -6, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 8, scale: 0.97 }}
-              transition={{ duration: 0.18 }}
-              className="pointer-events-auto flex items-start gap-3 rounded-xl border border-[var(--ism-border)] bg-[var(--ism-surface-raised)] p-3.5 shadow-[var(--ism-shadow-md)]"
+              exit={{ opacity: 0, y: -4, scale: 0.98 }}
+              transition={{ duration: 0.16 }}
+              className="pointer-events-auto flex w-full items-center gap-2 rounded-lg border border-[var(--ism-border-strong)] bg-[var(--ism-surface-raised)] px-3 py-2 shadow-[var(--ism-shadow-md)]"
             >
               {t.tone === "success" ? (
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ism-success)]" />

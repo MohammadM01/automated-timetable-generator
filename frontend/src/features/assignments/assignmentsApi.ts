@@ -9,6 +9,61 @@ import type {
   UpdateTeachingAssignmentRequest,
 } from "../../types/schoolConfigApi";
 
+export interface AutoAssignProposal {
+  classSectionId: string;
+  classDisplayName: string;
+  subjectId: string;
+  subjectCode: string;
+  subjectName: string;
+  requiredPeriods: number;
+  teacherId: string;
+  teacherCode: string;
+  teacherName: string;
+  currentWorkload: number;
+  proposedWorkload: number;
+  remainingCapacity: number;
+}
+
+export interface AutoAssignUnresolved {
+  classSectionId: string;
+  classDisplayName: string;
+  subjectId: string;
+  subjectCode: string;
+  subjectName: string;
+  requiredPeriods: number;
+  reason: string;
+}
+
+export interface AutoAssignTeacherLoad {
+  teacherId: string;
+  teacherCode: string;
+  displayName: string;
+  principalProfile: boolean;
+  currentWorkload: number;
+  proposedWorkload: number;
+  effectiveUpperBound: number;
+  remainingCapacity: number;
+}
+
+export interface AutoAssignPreviewResponse {
+  academicYearId: string;
+  expectedConfigRevision: number;
+  assignedCount: number;
+  assignedPeriods: number;
+  unresolvedCount: number;
+  unresolvedPeriods: number;
+  proposals: AutoAssignProposal[];
+  unresolved: AutoAssignUnresolved[];
+  teacherLoads: AutoAssignTeacherLoad[];
+}
+
+export interface ApplyAutoAssignResponse {
+  academicYearId: string;
+  appliedCount: number;
+  appliedPeriods: number;
+  newConfigRevision: number;
+}
+
 export const assignmentsApi = {
   async listAssignments(
     yearId: string,
@@ -82,5 +137,27 @@ export const assignmentsApi = {
       `/api/v1/academic-years/${yearId}/teaching-assignments/${assignmentId}`,
       etag
     );
+  },
+
+  async previewAutoAssign(yearId: string): Promise<AutoAssignPreviewResponse> {
+    const res = await http.post<AutoAssignPreviewResponse>(
+      `/api/v1/academic-years/${yearId}/teaching-assignments/auto-assign/preview`,
+      {}
+    );
+    return res.data;
+  },
+
+  async applyAutoAssign(
+    yearId: string,
+    body: {
+      expectedConfigRevision: number;
+      assignments: Array<{ classSectionId: string; subjectId: string; teacherId: string }>;
+    }
+  ): Promise<ApplyAutoAssignResponse> {
+    const res = await http.post<ApplyAutoAssignResponse>(
+      `/api/v1/academic-years/${yearId}/teaching-assignments/auto-assign/apply`,
+      body
+    );
+    return res.data;
   },
 };

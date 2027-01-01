@@ -302,7 +302,7 @@ export default function SubstitutionsPage() {
               >
                 {sortedTeachers.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.teacherCode ? `${t.teacherCode} · ` : ""}{t.displayName}
+                    {t.displayName}
                   </option>
                 ))}
               </select>
@@ -576,7 +576,7 @@ export default function SubstitutionsPage() {
                   <tbody className="divide-y divide-[var(--ism-border)]">
                     {(workloadQuery.data ?? []).map((w) => (
                       <tr key={w.teacherId}>
-                        <td className="px-3 py-2 font-mono">{w.teacherCode}</td>
+                        <td className="px-3 py-2 font-medium">{w.teacherName}</td>
                         <td className="px-2 py-2 font-medium">{w.teacherName}</td>
                         <td className="px-2 py-2 tabular-nums">{w.confirmedPeriods}</td>
                         <td className="px-3 py-2 tabular-nums">{w.totalDaysCovered}</td>

@@ -3,6 +3,7 @@ import { LockKeyhole } from "lucide-react";
 import { cn } from "../../lib/utilities/cn";
 import { DAY_SHORT } from "../../lib/schoolConfig/helpers";
 import type { ScheduledLesson } from "../../types/generationApi";
+import { formatTeacherLabel, type TeacherDisplayMode } from "../timetables/teacherDisplay";
 import type { IndexedSchedule } from "./timetableTransform";
 
 interface ConsolidatedTimetableMatrixProps {
@@ -12,6 +13,7 @@ interface ConsolidatedTimetableMatrixProps {
   standardFilter?: string;
   search?: string;
   changedKeys?: Set<string> | null;
+  teacherDisplayMode?: TeacherDisplayMode;
   onSelectEntity?: (id: string) => void;
 }
 
@@ -26,6 +28,7 @@ export function ConsolidatedTimetableMatrix({
   standardFilter = "ALL",
   search = "",
   changedKeys = null,
+  teacherDisplayMode = "FULL_NAMES",
   onSelectEntity,
 }: ConsolidatedTimetableMatrixProps) {
   const [dayFilter, setDayFilter] = useState<string>("ALL");
@@ -47,11 +50,11 @@ export function ConsolidatedTimetableMatrix({
       .filter((t) => !q || `${t.displayName} ${t.teacherCode}`.toLowerCase().includes(q))
       .map((t) => ({
         id: t.teacherId,
-        label: t.displayName,
-        sublabel: t.principalProfile ? `${t.teacherCode} · Principal` : t.teacherCode,
+        label: formatTeacherLabel(t.displayName, t.teacherCode, teacherDisplayMode),
+        sublabel: t.principalProfile ? "Principal" : "",
         isPrincipal: t.principalProfile,
       }));
-  }, [indexed, mode, standardFilter, search]);
+  }, [indexed, mode, standardFilter, search, teacherDisplayMode]);
 
   const rows = useMemo(() => {
     const out: Array<{
@@ -131,7 +134,7 @@ export function ConsolidatedTimetableMatrix({
                   key={col.id}
                   className={cn(
                     "px-2 py-2 font-semibold border-r border-[var(--ism-border)] align-top",
-                    compact ? "min-w-[82px]" : "min-w-[116px]",
+                    compact ? "min-w-[96px]" : "min-w-[148px] max-w-[200px]",
                     col.isPrincipal ? "bg-[var(--ism-primary-soft)]/50 text-[var(--ism-primary-text)]" : "text-[var(--ism-text)]"
                   )}
                 >
@@ -139,16 +142,16 @@ export function ConsolidatedTimetableMatrix({
                     <button
                       type="button"
                       onClick={() => onSelectEntity(col.id)}
-                      className="block w-full truncate text-left hover:underline cursor-pointer"
+                      className="block w-full whitespace-normal break-words text-left leading-snug hover:underline cursor-pointer"
                       title={`Open ${col.label} timetable`}
                     >
                       {col.label}
                     </button>
                   ) : (
-                    <span className="block truncate" title={col.label}>{col.label}</span>
+                    <span className="block whitespace-normal break-words leading-snug">{col.label}</span>
                   )}
-                  {!compact && (
-                    <span className="block truncate text-[10px] font-normal text-[var(--ism-text-muted)]">
+                  {!compact && col.sublabel && (
+                    <span className="block text-[10px] font-normal text-[var(--ism-text-muted)]">
                       {col.sublabel}
                     </span>
                   )}
@@ -201,9 +204,10 @@ export function ConsolidatedTimetableMatrix({
 
                     if (lesson) {
                       const subj = indexed.subjectById.get(lesson.subjectId);
+                      const teacherObj = indexed.teacherById.get(lesson.teacherId);
                       const partner =
                         mode === "classes"
-                          ? indexed.teacherById.get(lesson.teacherId)?.teacherCode ?? ""
+                          ? formatTeacherLabel(teacherObj?.displayName, teacherObj?.teacherCode, teacherDisplayMode)
                           : indexed.classById.get(lesson.classSectionId)?.displayName ?? "";
                       return (
                         <td
@@ -216,18 +220,18 @@ export function ConsolidatedTimetableMatrix({
                           )}
                           title={`${subj?.name ?? ""} · ${partner}${lesson.locked ? " (Locked)" : ""}${lesson.durationPeriods === 2 ? " (Double)" : ""}`}
                         >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="truncate font-semibold text-[var(--ism-text)]">
+                          <div className="flex items-start justify-between gap-1">
+                            <span className="break-words font-bold leading-snug text-[var(--ism-text)]">
                               {compact ? subj?.code ?? "—" : subj?.name ?? subj?.code ?? "—"}
                             </span>
                             {lesson.locked && (
-                              <LockKeyhole className="h-2.5 w-2.5 shrink-0 opacity-75" aria-label="Locked" />
+                              <LockKeyhole className="mt-0.5 h-2.5 w-2.5 shrink-0 opacity-75" aria-label="Locked" />
                             )}
                           </div>
                           {!compact && (
-                            <span className="block truncate text-[10px] text-[var(--ism-text-secondary)]">
+                            <span className="mt-0.5 block whitespace-normal break-words text-[10.5px] leading-snug text-[var(--ism-text-secondary)]">
                               {partner}
-                              {lesson.durationPeriods === 2 ? " · 2P" : ""}
+                              {lesson.durationPeriods === 2 ? " · Double" : ""}
                             </span>
                           )}
                         </td>

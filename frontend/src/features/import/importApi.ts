@@ -135,7 +135,7 @@ export const importApi = {
     downloadXlsx("/api/v1/imports/templates/blank", "ism-timetables-blank-template.xlsx"),
   downloadSampleTemplate: () =>
     downloadXlsx("/api/v1/imports/templates/sample", "ism-timetables-sample-school.xlsx"),
-  downloadModuleTemplate: (scope: ImportScope, sample = false) => {
+  downloadModuleTemplate: (scope: ImportScope, sample = false, academicYearId?: string) => {
     const fileMap: Record<ImportScope, string> = {
       FULL_SCHOOL: sample ? "iSM-Sample-School.xlsx" : "iSM-School-Template.xlsx",
       TEACHERS: sample ? "iSM-Teachers-Sample.xlsx" : "iSM-Teachers-Template.xlsx",
@@ -150,7 +150,12 @@ export const importApi = {
       ELIGIBILITY: sample ? "iSM-Teacher-Eligibility-Sample.xlsx" : "iSM-Teacher-Eligibility-Template.xlsx",
       LOCKED_LESSONS: sample ? "iSM-Fixed-Periods-Sample.xlsx" : "iSM-Fixed-Periods-Template.xlsx",
     };
-    return downloadXlsx(`/api/v1/imports/templates/${scope}?sample=${sample}`, fileMap[scope]);
+    const qs = new URLSearchParams({ sample: String(sample) });
+    if (!sample && scope !== "FULL_SCHOOL") {
+      qs.set("prefill", "true");
+      if (academicYearId) qs.set("academicYearId", academicYearId);
+    }
+    return downloadXlsx(`/api/v1/imports/templates/${scope}?${qs.toString()}`, fileMap[scope]);
   },
   exportModuleExcel: (scope: ImportScope, academicYearId?: string) => {
     const qs = academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : "";

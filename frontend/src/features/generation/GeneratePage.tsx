@@ -92,36 +92,91 @@ export default function GeneratePage() {
   const [historyPage, setHistoryPage] = useState(0);
   const [cancelTarget, setCancelTarget] = useState<GenerationJobResponse | null>(null);
   const [submitError, setSubmitError] = useState<ApiClientError | null>(null);
+  const [executeError, setExecuteError] = useState<{ jobId: string; message: string; correlationId?: string | null } | null>(null);
+  const [executingJobId, setExecutingJobId] = useState<string | null>(null);
 
   // Idempotency key retained across retries of an uncertain submission; rotated on confirmed success or parameter change!
   const pendingKeyRef = useRef<string | null>(null);
   const executingJobIdsRef = useRef<Set<string>>(new Set());
+  const autoResumedRef = useRef<Set<string>>(new Set());
+  const retryCountsRef = useRef<Map<string, number>>(new Map());
+  const retryTimerRef = useRef<number | null>(null);
 
-  function triggerExecute(jobId: string) {
+  useEffect(() => {
+    return () => {
+      if (retryTimerRef.current !== null) {
+        window.clearTimeout(retryTimerRef.current);
+      }
+    };
+  }, []);
+
+  function triggerExecute(jobId: string, opts?: { isAutoRetry?: boolean }) {
     if (executingJobIdsRef.current.has(jobId)) return;
     executingJobIdsRef.current.add(jobId);
+    setExecutingJobId(jobId);
+    if (!opts?.isAutoRetry) {
+      setExecuteError(null);
+    }
     void generationApi
       .executeJob(jobId)
       .then((updated) => {
         invalidateJobs();
         if (updated.status === "SUCCEEDED" || updated.status === "PARTIALLY_SUCCEEDED") {
+          retryCountsRef.current.delete(jobId);
+          setExecuteError(null);
           toast.notify({
             title: `Timetable ready (${updated.returnedAlternatives}/${updated.requestedAlternatives} options)`,
             tone: "success",
           });
         } else if (updated.status === "INFEASIBLE" || updated.status === "TIMED_OUT" || updated.status === "FAILED") {
+          retryCountsRef.current.delete(jobId);
+          setExecuteError({
+            jobId,
+            message: updated.safeMessage ?? "Generation did not complete. Review details or adjust time limit and retry.",
+          });
           toast.notify({
             title: updated.safeMessage ?? "Generation did not complete",
             tone: "danger",
           });
+        } else if (updated.status === "QUEUED") {
+          const attempts = (retryCountsRef.current.get(jobId) ?? 0) + 1;
+          retryCountsRef.current.set(jobId, attempts);
+          if (attempts <= 2 && updated.failureCode === "WORKER_BUSY") {
+            setExecuteError({
+              jobId,
+              message: "Another timetable generation is running. Retrying automatically shortly…",
+            });
+            retryTimerRef.current = window.setTimeout(() => {
+              triggerExecute(jobId, { isAutoRetry: true });
+            }, 3000);
+          } else {
+            setExecuteError({
+              jobId,
+              message:
+                updated.safeMessage ??
+                "This generation job is still queued and waiting to run. Click Resume generation to continue.",
+            });
+          }
         }
       })
-      .catch(() => {
-        // Polling & on-demand lease recovery will reconcile server state cleanly.
+      .catch((err) => {
+        const apiErr = err instanceof ApiClientError ? err : null;
+        setExecuteError({
+          jobId,
+          message:
+            apiErr?.message ??
+            "Connection interrupted while running generation. Click Resume generation to check status and continue safely.",
+          correlationId: apiErr?.correlationId ?? null,
+        });
+        toast.notify({
+          title: apiErr?.message ?? "Generation execution interrupted",
+          tone: "danger",
+        });
         invalidateJobs();
       })
       .finally(() => {
         executingJobIdsRef.current.delete(jobId);
+        setExecutingJobId((cur) => (cur === jobId ? null : cur));
       });
   }
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -199,6 +254,16 @@ export default function GeneratePage() {
     const t = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(t);
   }, [activeJob]);
+
+  // Safe bounded recovery: if user refreshes/returns to a QUEUED job, attempt execution once automatically.
+  useEffect(() => {
+    if (!activeJob || activeJob.status !== "QUEUED") return;
+    if (autoResumedRef.current.has(activeJob.jobId)) return;
+    if (executingJobIdsRef.current.has(activeJob.jobId)) return;
+    autoResumedRef.current.add(activeJob.jobId);
+    triggerExecute(activeJob.jobId, { isAutoRetry: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeJob?.jobId, activeJob?.status]);
 
   function resetPendingKey() {
     pendingKeyRef.current = null;
@@ -281,6 +346,23 @@ export default function GeneratePage() {
   const coverage = coverageQuery.data;
   const ready = Boolean(status?.readyForGeneration);
   const canGenerate = Boolean(selectedYearId && ready && !activeJob && !submitMut.isPending);
+  const metricsLoading =
+    yearsQuery.isLoading ||
+    configStatusQuery.isLoading ||
+    coverageQuery.isLoading ||
+    teachersCountQuery.isLoading ||
+    classesCountQuery.isLoading ||
+    subjectsCountQuery.isLoading;
+  const calendarMissing = Boolean(status && (status.weeklyTeachingCapacity ?? 0) === 0);
+  const effectiveBlockers = useMemo(() => {
+    const raw = status?.blockingIssues ?? [];
+    if (!calendarMissing) return raw;
+    // Suppress cascading curriculum/assignment messages caused purely by missing calendar slots!
+    return raw.filter((m) => {
+      const lower = m.toLowerCase();
+      return lower.includes("calendar") || lower.includes("teaching slot") || lower.includes("working day");
+    });
+  }, [status?.blockingIssues, calendarMissing]);
 
   const elapsedActiveSec = activeJob
     ? Math.max(0, Math.floor((nowMs - new Date(activeJob.startedAt ?? activeJob.createdAt).getTime()) / 1000))
@@ -322,50 +404,166 @@ export default function GeneratePage() {
         </Button>
       </div>
 
-      {/* Real Readiness Metrics */}
+      {/* Clear 14-Step Setup Journey (Required vs Optional, never flashes warnings while loading!) */}
+      <Card className="p-4 sm:p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-[14px] font-semibold text-[var(--ism-text)]">Setup journey</h2>
+            <p className="text-[12px] text-[var(--ism-text-secondary)]">
+              {metricsLoading
+                ? "Checking school setup status…"
+                : status?.readyForGeneration
+                  ? "All required steps are complete. Ready to generate timetables."
+                  : calendarMissing
+                    ? "Start by configuring your academic calendar (working days and periods)."
+                    : "Complete required items below before generating."}
+            </p>
+          </div>
+          <span className="text-[11.5px] text-[var(--ism-text-muted)]">Required · Optional steps clearly marked</span>
+        </div>
+        {metricsLoading ? (
+          <div className="flex flex-wrap gap-1.5">
+            {Array.from({ length: 10 }).map((_, i) => (
+              <Skeleton key={i} className="h-7 w-28 rounded-full" />
+            ))}
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-1.5 text-[12px]">
+            {[
+              { label: "1. School details", to: "/app/school-settings", ok: true, required: true },
+              { label: "2. Academic year", to: "/app/school-settings", ok: Boolean(selectedYearId), required: true },
+              { label: "3. Calendar", to: "/app/calendar", ok: !calendarMissing && (status?.weeklyTeachingCapacity ?? 0) > 0, required: true },
+              { label: `4. Teachers (${teachersCountQuery.data ?? 0})`, to: "/app/teachers", ok: (teachersCountQuery.data ?? 0) > 0, required: true },
+              { label: `5. Classes (${classesCountQuery.data ?? 0})`, to: "/app/classes", ok: (classesCountQuery.data ?? 0) > 0, required: true },
+              { label: `6. Subjects (${subjectsCountQuery.data ?? 0})`, to: "/app/subjects", ok: (subjectsCountQuery.data ?? 0) > 0, required: true },
+              { label: "7. Curriculum", to: "/app/curriculum", ok: !calendarMissing && (coverage?.totalRequiredPeriods ?? 0) > 0, required: true },
+              { label: "8. Eligibility", to: "/app/teachers", ok: (teachersCountQuery.data ?? 0) > 0 && (subjectsCountQuery.data ?? 0) > 0, required: true },
+              {
+                label:
+                  !calendarMissing && (coverage?.totalUnassignedPeriods ?? 0) > 0
+                    ? `9. Assignments (${coverage?.totalUnassignedPeriods} missing)`
+                    : "9. Assignments",
+                to: "/app/assignments",
+                ok: !calendarMissing && Boolean(coverage?.coverageComplete),
+                required: true,
+              },
+              { label: "10. Rules", to: "/app/rules", ok: true, required: false },
+              { label: `11. Fixed periods (${locksQuery.data?.totalLockedPeriods ?? 0})`, to: "/app/locked-lessons", ok: true, required: false },
+              { label: "12. Generate", to: "/app/generate", ok: Boolean(status?.readyForGeneration), required: true },
+              { label: "13. Review & edit", to: "/app/timetables", ok: (historyQuery.data?.totalElements ?? 0) > 0, required: false },
+              { label: "14. Publish & export", to: "/app/reports", ok: false, required: false },
+            ].map((step) => (
+              <Link
+                key={step.label}
+                to={step.to}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-medium transition hover:opacity-85",
+                  step.ok
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/35 dark:text-emerald-300"
+                    : step.required
+                      ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                      : "border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/60 text-[var(--ism-text-secondary)]"
+                )}
+              >
+                <span>{step.ok ? "✓" : step.required ? "!" : "○"}</span>
+                <span>{step.label}</span>
+              </Link>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      {/* Real Readiness Metrics (skeleton while loading — never flashes fake 0s!) */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <Card className="p-3.5">
           <p className="text-[11.5px] text-[var(--ism-text-muted)]">Teachers</p>
-          <p className="text-[20px] font-semibold tabular-nums">{formatNumber(teachersCountQuery.data ?? 0)}</p>
+          {teachersCountQuery.isLoading ? (
+            <Skeleton className="mt-1 h-7 w-12" />
+          ) : (
+            <p className="text-[20px] font-semibold tabular-nums">{formatNumber(teachersCountQuery.data ?? 0)}</p>
+          )}
         </Card>
         <Card className="p-3.5">
-          <p className="text-[11.5px] text-[var(--ism-text-muted)]">Classes</p>
-          <p className="text-[20px] font-semibold tabular-nums">{formatNumber(classesCountQuery.data ?? 0)}</p>
+          <p className="text-[11.5px] text-[var(--ism-text-muted)]">Divisions</p>
+          {classesCountQuery.isLoading || !selectedYearId ? (
+            <Skeleton className="mt-1 h-7 w-12" />
+          ) : (
+            <p className="text-[20px] font-semibold tabular-nums">{formatNumber(classesCountQuery.data ?? 0)}</p>
+          )}
         </Card>
         <Card className="p-3.5">
-          <p className="text-[11.5px] text-[var(--ism-text-muted)]">Subjects</p>
-          <p className="text-[20px] font-semibold tabular-nums">{formatNumber(subjectsCountQuery.data ?? 0)}</p>
+          <p className="text-[11.5px] text-[var(--ism-text-muted)]">Calendar capacity</p>
+          {configStatusQuery.isLoading || !selectedYearId ? (
+            <Skeleton className="mt-1 h-7 w-14" />
+          ) : (
+            <p className="text-[20px] font-semibold tabular-nums">{formatNumber(status?.weeklyTeachingCapacity ?? 0)}p</p>
+          )}
         </Card>
         <Card className="p-3.5">
-          <p className="text-[11.5px] text-[var(--ism-text-muted)]">Required periods</p>
-          <p className="text-[20px] font-semibold tabular-nums">{formatNumber(coverage?.totalRequiredPeriods ?? 0)}</p>
+          <p className="text-[11.5px] text-[var(--ism-text-muted)]">Required / Assigned</p>
+          {coverageQuery.isLoading || !selectedYearId ? (
+            <Skeleton className="mt-1 h-7 w-24" />
+          ) : (
+            <p className="text-[20px] font-semibold tabular-nums">
+              {formatNumber(coverage?.totalRequiredPeriods ?? 0)} / {formatNumber(coverage?.totalValidAssignedPeriods ?? 0)}
+            </p>
+          )}
         </Card>
         <Card className="p-3.5">
-          <p className="text-[11.5px] text-[var(--ism-text-muted)]">Assigned periods</p>
-          <p className="text-[20px] font-semibold tabular-nums">{formatNumber(coverage?.totalValidAssignedPeriods ?? 0)}</p>
+          <p className="text-[11.5px] text-[var(--ism-text-muted)]">Missing assignments</p>
+          {coverageQuery.isLoading || !selectedYearId ? (
+            <Skeleton className="mt-1 h-7 w-12" />
+          ) : (
+            <p className={cn("text-[20px] font-semibold tabular-nums", (coverage?.totalUnassignedPeriods ?? 0) > 0 && "text-[var(--ism-warning)]")}>
+              {formatNumber(coverage?.totalUnassignedPeriods ?? 0)}
+            </p>
+          )}
         </Card>
         <Card className="p-3.5">
-          <p className="text-[11.5px] text-[var(--ism-text-muted)]">Locked periods</p>
-          <p className="text-[20px] font-semibold tabular-nums">{formatNumber(locksQuery.data?.totalLockedPeriods ?? 0)}</p>
+          <p className="text-[11.5px] text-[var(--ism-text-muted)]">Overloaded teachers</p>
+          {coverageQuery.isLoading || !selectedYearId ? (
+            <Skeleton className="mt-1 h-7 w-12" />
+          ) : (
+            <p className={cn("text-[20px] font-semibold tabular-nums", (coverage?.overloadedTeacherCount ?? 0) > 0 && "text-[var(--ism-danger)]")}>
+              {formatNumber(coverage?.overloadedTeacherCount ?? 0)}
+            </p>
+          )}
         </Card>
       </div>
 
-      {/* Blocking Issues */}
-      {status && status.blockingIssues.length > 0 && (
+      {/* Calendar-First Guidance or Blocking Issues */}
+      {calendarMissing && (
+        <Card className="border-[var(--ism-warning-border)] bg-[var(--ism-warning-bg)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-[var(--ism-warning)]" />
+            <div>
+              <p className="font-semibold text-[var(--ism-text)]">Configure your academic calendar first</p>
+              <p className="text-[13px] text-[var(--ism-text-secondary)]">
+                Your school currently has zero weekly teaching slots. Add working days and periods before validating curriculum, teacher assignments, and timetable generation.
+              </p>
+            </div>
+          </div>
+          <Link to="/app/calendar">
+            <Button size="sm" variant="primary">Fix now</Button>
+          </Link>
+        </Card>
+      )}
+
+      {!calendarMissing && status && effectiveBlockers.length > 0 && (
         <Card className="border-[var(--ism-warning-border)] bg-[var(--ism-warning-bg)] p-4 sm:p-5 space-y-2.5">
           <div className="flex items-center gap-2 font-semibold text-[var(--ism-text)]">
             <ShieldAlert className="h-4 w-4 text-[var(--ism-warning)]" />
             Resolve blocking issues before generating
           </div>
           <ul className="space-y-1.5 text-[13px]">
-            {status.blockingIssues.map((msg) => {
+            {effectiveBlockers.map((msg) => {
               const route = blockerRoute(msg);
               return (
                 <li key={msg} className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[var(--ism-text-secondary)]">{msg}</span>
                   {route && (
                     <Link to={route} className="inline-flex items-center gap-1 font-medium text-[var(--ism-primary-text)] hover:underline">
-                      Fix <ArrowRight className="h-3.5 w-3.5" />
+                      Fix now <ArrowRight className="h-3.5 w-3.5" />
                     </Link>
                   )}
                 </li>
@@ -373,6 +571,15 @@ export default function GeneratePage() {
             })}
           </ul>
         </Card>
+      )}
+
+      {executeError && (
+        <ErrorPanel
+          title="Generation needs attention"
+          message={executeError.message}
+          correlationId={executeError.correlationId}
+          onRetry={() => triggerExecute(executeError.jobId)}
+        />
       )}
 
       {submitError && (
@@ -598,9 +805,10 @@ export default function GeneratePage() {
                       <Button
                         variant="outline"
                         size="sm"
+                        loading={executingJobId === job.jobId}
                         onClick={() => triggerExecute(job.jobId)}
                       >
-                        Resume
+                        Resume generation
                       </Button>
                     )}
                     {isActiveJobStatus(job.status) && (

@@ -113,6 +113,9 @@ public class GenerationJobService {
             }
         }
 
+        // 1b. Never silently accept queued jobs when generation is intentionally disabled!
+        ensureGenerationEnabled();
+
         // 2. Global queue overload protection (bounded queue)
         if (store.countActiveGlobal() >= props.maxQueuedGlobal()) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "QUEUE_FULL",
@@ -205,18 +208,52 @@ public class GenerationJobService {
      */
     public GenerationJobResponse executeJob(AuthorizedSchool auth, UUID jobId) {
         // Confirm tenant ownership first (never leak cross-school existence!)
-        store.findJobByIdForSchool(auth.schoolId(), jobId)
+        JobRecord existing = store.findJobByIdForSchool(auth.schoolId(), jobId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "JOB_NOT_FOUND",
                         "Generation job was not found."));
-        if (props.executionMode() == JobExecutionMode.REQUEST_BOUND && props.enabled()) {
-            workerManager.executeSpecificJob(auth.schoolId(), jobId);
+        if (existing.status().isTerminal()) {
+            return toResponse(existing, store.currentConfigRevision(auth.schoolId()));
+        }
+        ensureGenerationEnabled();
+        boolean executed = false;
+        if (props.executionMode() == JobExecutionMode.REQUEST_BOUND) {
+            executed = workerManager.executeSpecificJob(auth.schoolId(), jobId);
         } else {
             store.recoverExpiredLeasesForSchool(auth.schoolId(), Instant.now(clock));
         }
         JobRecord updated = store.findJobByIdForSchool(auth.schoolId(), jobId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "JOB_NOT_FOUND",
                         "Generation job was not found."));
-        return toResponse(updated, store.currentConfigRevision(auth.schoolId()));
+        GenerationJobResponse resp = toResponse(updated, store.currentConfigRevision(auth.schoolId()));
+        if (props.executionMode() == JobExecutionMode.REQUEST_BOUND
+                && !executed
+                && updated.status() == GenerationJobStatus.QUEUED
+                && (updated.safeMessage() == null || updated.safeMessage().isBlank())) {
+            return new GenerationJobResponse(
+                    resp.jobId(), resp.academicYearId(), resp.status(), resp.terminationReason(), resp.stage(),
+                    resp.executionMode(), resp.requestedAlternatives(), resp.returnedAlternatives(),
+                    resp.timeBudgetSeconds(), resp.randomSeed(),
+                    resp.snapshotConfigRevision(), resp.snapshotCalendarRevision(), resp.currentConfigRevision(),
+                    resp.stale(), resp.attemptCount(), resp.maxAttempts(),
+                    resp.duplicatesRejected(), resp.invalidCandidatesRejected(),
+                    resp.timeToFirstFeasibleMs(), resp.totalDurationMs(),
+                    resp.avgPairwiseDiversityPct(), resp.minPairwiseDiversityPct(),
+                    "WORKER_BUSY",
+                    "Another timetable generation is currently running. Please wait a moment or click Resume generation.",
+                    resp.cancelRequestedAt(), resp.startedAt(), resp.completedAt(), resp.createdAt(), resp.updatedAt()
+            );
+        }
+        return resp;
+    }
+
+    private void ensureGenerationEnabled() {
+        // In BACKGROUND_WORKER mode, web nodes may intentionally set enabled=false while separate workers drain PostgreSQL.
+        // In REQUEST_BOUND mode, the web node IS the executor, so enabled=false means no executor exists at all.
+        if (!props.enabled() && props.executionMode() == JobExecutionMode.REQUEST_BOUND) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "GENERATION_DISABLED",
+                    "Timetable generation is currently disabled by your administrator. "
+                            + "Set GENERATION_WORKER_ENABLED=true before running schedules.", 30L);
+        }
     }
 
     public GenerationJobPageResponse listJobs(

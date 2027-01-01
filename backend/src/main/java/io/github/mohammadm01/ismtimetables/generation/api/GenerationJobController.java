@@ -79,7 +79,13 @@ public class GenerationJobController {
     public ResponseEntity<GenerationJobResponse> executeJob(@PathVariable UUID jobId) {
         AuthorizedSchool auth = tenantPrincipalPort.requireActivePrincipal();
         GenerationJobResponse job = service.executeJob(auth, jobId);
-        return (job.status().isTerminal() ? ResponseEntity.ok() : ResponseEntity.accepted())
+        if (job.status().isTerminal()) {
+            return ResponseEntity.ok()
+                    .cacheControl(CacheControl.noStore())
+                    .body(job);
+        }
+        return ResponseEntity.accepted()
+                .header("Retry-After", "3")
                 .cacheControl(CacheControl.noStore())
                 .body(job);
     }

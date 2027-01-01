@@ -214,6 +214,55 @@ public class ImportExportService {
         }
     }
 
+    /**
+     * Appends a read-only "School Reference" tab containing the school's existing teacher codes/full names,
+     * subject codes/names, and (when an academic year is supplied) standard/division codes so principals
+     * never need to retype existing directory entries when completing missing eligibility or assignments.
+     * Never includes UUIDs, passwords, emails, or credentials.
+     */
+    public byte[] appendSchoolReferenceSheet(
+            AuthorizedSchool auth,
+            byte[] templateBytes,
+            UUID academicYearId
+    ) {
+        try (XSSFWorkbook wb = new XSSFWorkbook(new java.io.ByteArrayInputStream(templateBytes));
+             ByteArrayOutputStream out = new ByteArrayOutputStream(templateBytes.length + 16_384)) {
+            ExportStyles styles = new ExportStyles(wb);
+            Sheet ref = startSheet(wb, "School Reference",
+                    List.of("Type", "Code", "Full Name / Label", "Details"),
+                    styles);
+            int r = 1;
+            for (TeacherResponse t : listAllTeachers(auth)) {
+                writeTextRow(ref, r++, styles.textCell,
+                        "TEACHER",
+                        t.teacherCode() == null ? "" : t.teacherCode(),
+                        t.displayName(),
+                        t.isPrincipalProfile() ? "Principal" : (t.active() ? "Active" : "Inactive"));
+            }
+            for (SubjectResponse s : listAllSubjects(auth)) {
+                writeTextRow(ref, r++, styles.textCell,
+                        "SUBJECT", s.code(), s.name(), s.category().name());
+            }
+            if (academicYearId != null) {
+                calendarOps.getAcademicYear(auth, academicYearId);
+                for (StandardResponse std : standardOps.listStandards(auth, academicYearId, null).items()) {
+                    writeTextRow(ref, r++, styles.textCell,
+                            "STANDARD", std.code(), std.name(), "");
+                }
+                for (ClassSectionResponse cs : classOps.listClassSections(auth, academicYearId, null, null).items()) {
+                    writeTextRow(ref, r++, styles.textCell,
+                            "DIVISION", cs.divisionLabel(), cs.displayName(), "Standard " + cs.standardCode());
+                }
+            }
+            finishSheet(ref, 4);
+            wb.write(out);
+            return out.toByteArray();
+        } catch (IOException ex) {
+            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "EXPORT_FAILED",
+                    "Could not append school reference sheet to template.");
+        }
+    }
+
     public byte[] exportRooms(AuthorizedSchool auth, UUID academicYearId) {
         if (academicYearId != null) {
             calendarOps.getAcademicYear(auth, academicYearId);

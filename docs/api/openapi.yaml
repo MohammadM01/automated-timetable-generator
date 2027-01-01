@@ -1863,6 +1863,66 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+  /academic-years/{yearId}/teaching-assignments/auto-assign/preview:
+    post:
+      tags: [Teaching Assignments & Rules]
+      operationId: previewAutoAssignTeachers
+      summary: Compute a constraint-aware MRV assignment proposal for unassigned class-subject requirements without mutating data
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+      responses:
+        "200":
+          description: Auto-assign preview with cumulative teacher loads, unresolved items, and expectedConfigRevision
+          content:
+            application/json:
+              schema:
+                type: object
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /academic-years/{yearId}/teaching-assignments/auto-assign/apply:
+    post:
+      tags: [Teaching Assignments & Rules]
+      operationId: applyAutoAssignTeachers
+      summary: Atomically apply a previewed auto-assignment plan guarded by expectedConfigRevision
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedConfigRevision, assignments]
+              properties:
+                expectedConfigRevision: { type: integer, format: int64 }
+                assignments:
+                  type: array
+                  items:
+                    type: object
+                    required: [classSectionId, subjectId, teacherId]
+                    properties:
+                      classSectionId: { type: string, format: uuid }
+                      subjectId: { type: string, format: uuid }
+                      teacherId: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Assignments applied atomically in a single transaction
+          content:
+            application/json:
+              schema:
+                type: object
+        "409":
+          description: Stale configuration revision or existing assignment conflict (zero rows modified)
+        "422":
+          description: Eligibility, capacity, or availability validation failed (entire transaction rolled back)
   /academic-years/{yearId}/teaching-assignments/candidates:
     get:
       tags: [Teaching Assignments & Rules]
@@ -3550,6 +3610,14 @@ paths:
         - name: sample
           in: query
           schema: { type: boolean, default: false }
+        - name: prefill
+          in: query
+          description: When true (and sample=false), appends a read-only School Reference sheet containing existing teacher codes/full names, subject codes, standards, and divisions (zero UUIDs or credentials).
+          schema: { type: boolean, default: false }
+        - name: academicYearId
+          in: query
+          description: Optional academic year ID used to include standard and division codes in the School Reference sheet.
+          schema: { type: string, format: uuid }
       responses:
         "200":
           description: Standalone module XLSX template

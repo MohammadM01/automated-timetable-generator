@@ -462,8 +462,23 @@ public class ExcelReportRenderer {
         Sheet s = wb.createSheet(sheetName);
         List<MasterCol> cols = buildMasterColumns(m);
         int totalCols = 1 + cols.size() + 1;
-        s.setColumnWidth(0, 14 * 256);
-        for (int i = 0; i < cols.size(); i++) s.setColumnWidth(i + 1, 10 * 256);
+        int maxClassLabel = classes.stream().mapToInt(c -> c.displayName().length()).max().orElse(12);
+        s.setColumnWidth(0, Math.min(26, Math.max(14, maxClassLabel + 3)) * 256);
+        int[] colMaxLen = new int[cols.size()];
+        for (int k = 0; k < cols.size(); k++) colMaxLen[k] = 14;
+        for (ClassScheduleTable c : classes) {
+            for (int k = 0; k < cols.size(); k++) {
+                MasterCol mc = cols.get(k);
+                ReportCell rc = c.rows().get(mc.rowIdx()).get(mc.dayIdx());
+                if (rc.state() == CellState.OCCUPIED) {
+                    int len = Math.max(rc.primaryText().length(), rc.secondaryText().length());
+                    // Aim for 2 wrapped lines on long names without making columns impossibly wide
+                    int desired = len > 18 ? Math.min(24, (int) Math.ceil(len / 2.0) + 4) : Math.max(14, len + 2);
+                    colMaxLen[k] = Math.max(colMaxLen[k], desired);
+                }
+            }
+        }
+        for (int i = 0; i < cols.size(); i++) s.setColumnWidth(i + 1, colMaxLen[i] * 256);
         s.setColumnWidth(totalCols - 1, 10 * 256);
 
         int r = 0;
@@ -501,14 +516,17 @@ public class ExcelReportRenderer {
 
         for (ClassScheduleTable c : classes) {
             Row row = s.createRow(r++);
-            row.setHeightInPoints(28);
+            int maxLines = 2;
             writeCell(row, 0, ReportSanitizers.safeExcelText(c.displayName()), st.metricLabel);
             for (int k = 0; k < cols.size(); k++) {
                 MasterCol mc = cols.get(k);
                 ReportCell rc = c.rows().get(mc.rowIdx()).get(mc.dayIdx());
                 Cell cell = row.createCell(k + 1);
                 if (rc.state() == CellState.OCCUPIED) {
-                    cell.setCellValue(ReportSanitizers.safeExcelText(rc.compactLine1() + "\n" + rc.compactLine2()));
+                    int cw = Math.max(10, colMaxLen[k] - 2);
+                    int lines = wrappedLineCount(rc.primaryText(), cw) + wrappedLineCount(rc.secondaryText(), cw);
+                    if (lines > maxLines) maxLines = lines;
+                    cell.setCellValue(ReportSanitizers.safeExcelText(rc.primaryText() + "\n" + rc.secondaryText()));
                     cell.setCellStyle(st.compactSubjectStyle(rc.colorHex(), rc.locked()));
                 } else if (rc.state() == CellState.UNAVAILABLE) {
                     cell.setCellValue("N/A");
@@ -521,6 +539,7 @@ public class ExcelReportRenderer {
                     cell.setCellStyle(st.nonExistentStyle);
                 }
             }
+            row.setHeightInPoints(Math.max(36f, maxLines * 13f + 8f));
             writeNum(row, totalCols - 1, c.occupiedPeriods(), st.cellCenterBold);
         }
 
@@ -540,9 +559,11 @@ public class ExcelReportRenderer {
         Sheet s = wb.createSheet(sheetName);
         List<MasterCol> cols = buildMasterColumns(m);
         int totalCols = 2 + cols.size() + 2;
-        s.setColumnWidth(0, 8 * 256);
-        s.setColumnWidth(1, 20 * 256);
-        for (int i = 0; i < cols.size(); i++) s.setColumnWidth(i + 2, 10 * 256);
+        int maxTeacherLen = teachers.stream().mapToInt(t -> t.displayName().length()).max().orElse(20);
+        int nameColW = Math.min(34, Math.max(22, maxTeacherLen + 3));
+        s.setColumnWidth(0, 9 * 256);
+        s.setColumnWidth(1, nameColW * 256);
+        for (int i = 0; i < cols.size(); i++) s.setColumnWidth(i + 2, 16 * 256);
         s.setColumnWidth(totalCols - 2, 9 * 256);
         s.setColumnWidth(totalCols - 1, 9 * 256);
 
@@ -584,7 +605,7 @@ public class ExcelReportRenderer {
 
         for (TeacherScheduleTable t : teachers) {
             Row row = s.createRow(r++);
-            row.setHeightInPoints(28);
+            int maxLines = Math.max(2, wrappedLineCount(t.displayName(), nameColW - 2));
             writeCell(row, 0, ReportSanitizers.safeExcelText(t.teacherCode()), st.cellCenterBold);
             writeCell(row, 1, ReportSanitizers.safeExcelText(t.displayName() + (t.principalProfile() ? " ★" : "")), st.cellLeft);
             for (int k = 0; k < cols.size(); k++) {
@@ -592,7 +613,9 @@ public class ExcelReportRenderer {
                 ReportCell rc = t.rows().get(mc.rowIdx()).get(mc.dayIdx());
                 Cell cell = row.createCell(k + 2);
                 if (rc.state() == CellState.OCCUPIED) {
-                    cell.setCellValue(ReportSanitizers.safeExcelText(rc.compactLine1() + "\n" + rc.compactLine2()));
+                    int lines = wrappedLineCount(rc.primaryText(), 14) + wrappedLineCount(rc.secondaryText(), 14);
+                    if (lines > maxLines) maxLines = lines;
+                    cell.setCellValue(ReportSanitizers.safeExcelText(rc.primaryText() + "\n" + rc.secondaryText()));
                     cell.setCellStyle(st.compactSubjectStyle(rc.colorHex(), rc.locked()));
                 } else if (rc.state() == CellState.UNAVAILABLE) {
                     cell.setCellValue("UNAV");
@@ -605,6 +628,7 @@ public class ExcelReportRenderer {
                     cell.setCellStyle(st.nonExistentStyle);
                 }
             }
+            row.setHeightInPoints(Math.max(38f, maxLines * 13f + 8f));
             writeNum(row, totalCols - 2, t.occupiedPeriods(), st.cellCenterBold);
             writeNum(row, totalCols - 1, t.freePeriods(), st.cellCenter);
         }
@@ -832,6 +856,16 @@ public class ExcelReportRenderer {
     private static void writeAny(Row row, int col, Object value, CellStyle style) {
         if (value instanceof Number n) writeNum(row, col, n.doubleValue(), style);
         else writeCell(row, col, ReportSanitizers.safeExcelText(String.valueOf(value)), style);
+    }
+
+    private static int wrappedLineCount(String text, int charsPerLine) {
+        if (text == null || text.isEmpty()) return 0;
+        int cpl = Math.max(8, charsPerLine);
+        int lines = 0;
+        for (String part : text.split("\\n")) {
+            lines += Math.max(1, (int) Math.ceil((double) part.length() / cpl));
+        }
+        return lines;
     }
 
     private static void autoSizeFixed(Sheet s, int[] widths, int totalCols, int def) {

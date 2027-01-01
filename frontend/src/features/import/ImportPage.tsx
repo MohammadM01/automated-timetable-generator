@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useOutletContext } from "react-router-dom";
 import {
@@ -27,6 +27,7 @@ import { useToast } from "../../components/ui/Feedback";
 import { ApiClientError } from "../../lib/api/client";
 import type { AppShellContext } from "../../app/layouts/AppShell";
 import { useAuth } from "../auth/AuthProvider";
+import { dashboardApi } from "../dashboard/dashboardApi";
 import {
   type ConflictMode,
   importApi,
@@ -138,9 +139,23 @@ const INDIVIDUAL_CARDS: ModuleCardConfig[] = [
 export default function ImportPage() {
   const { user } = useAuth();
   const schoolId = user?.membership.schoolId ?? "";
-  const { selectedYearId, years } = useOutletContext<AppShellContext>();
+  const { selectedYearId, setSelectedYearId, years, setYears } = useOutletContext<AppShellContext>();
   const qc = useQueryClient();
   const { notify } = useToast();
+
+  const yearsQuery = useQuery({
+    queryKey: ["school", schoolId, "academic-years"],
+    queryFn: ({ signal }) => dashboardApi.listAcademicYears(signal),
+    enabled: Boolean(schoolId),
+  });
+
+  useEffect(() => {
+    if (!yearsQuery.data) return;
+    setYears(yearsQuery.data);
+    if (!selectedYearId && yearsQuery.data.length > 0) {
+      setSelectedYearId((yearsQuery.data.find((y) => y.status === "ACTIVE") ?? yearsQuery.data[0]).id);
+    }
+  }, [yearsQuery.data, selectedYearId, setSelectedYearId, setYears]);
 
   const [section, setSection] = useState<"individual" | "full">("individual");
   const [wizardCard, setWizardCard] = useState<ModuleCardConfig | null>(null);
@@ -307,7 +322,7 @@ export default function ImportPage() {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => void importApi.downloadModuleTemplate(card.scope, false)}
+                    onClick={() => void importApi.downloadModuleTemplate(card.scope, false, selectedYearId || undefined)}
                   >
                     <Download className="h-3.5 w-3.5" /> Template
                   </Button>
@@ -352,8 +367,16 @@ export default function ImportPage() {
           <div>
             <h2 className="text-[17px] font-semibold text-[var(--ism-text)]">Complete school workbook (12 or 16 sheets)</h2>
             <p className="mt-1 text-[13px] text-[var(--ism-text-secondary)]">
-              Use this when setting up an entire school in one upload — includes calendar, standards, classes, subjects, teachers, curriculum, eligibility, assignments, and fixed periods (plus optional rooms).
+              Use this when setting up an entire school in one upload — imports the 12 core sheets (calendar, standards, classes, subjects, teachers, workload, availability, curriculum, eligibility, assignments, and fixed periods).
             </p>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-[12.5px] text-sky-950 dark:border-sky-900/60 dark:bg-sky-950/35 dark:text-sky-100">
+              <span>
+                <strong>Optional 4 room sheets:</strong> If your workbook includes Rooms, Room Availability, Class Room Policies, or Subject Room Requirements, import them explicitly after core setup so room activation stays under your control.
+              </span>
+              <Link to="/app/rooms" className="shrink-0 font-semibold text-sky-800 hover:underline dark:text-sky-300">
+                Open Rooms import →
+              </Link>
+            </div>
           </div>
 
           <div className="flex flex-wrap gap-2">

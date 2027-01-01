@@ -467,9 +467,9 @@ export function AppShell() {
               type="button"
               onClick={() => setPaletteOpen(true)}
               aria-label="Open command palette"
-              className="hidden h-8 items-center gap-2 rounded-md border border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/60 px-2.5 text-[12px] text-[var(--ism-text-muted)] hover:border-[var(--ism-border-strong)] hover:text-[var(--ism-text)] transition-colors sm:inline-flex cursor-pointer lg:hidden"
+              className="hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/60 px-2.5 text-[12px] text-[var(--ism-text-muted)] hover:border-[var(--ism-border-strong)] hover:text-[var(--ism-text)] transition-colors sm:inline-flex cursor-pointer lg:hidden"
             >
-              <Search className="h-3.5 w-3.5" />
+              <Search className="h-3.5 w-3.5 shrink-0" />
               <span>Ctrl K</span>
             </button>
 

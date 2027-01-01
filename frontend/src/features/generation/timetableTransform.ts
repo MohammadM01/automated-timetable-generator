@@ -15,6 +15,7 @@ import type {
   TimetableDisplayModel,
   TimetableRow,
 } from "../timetables/types";
+import { formatTeacherLabel, type TeacherDisplayMode } from "../timetables/teacherDisplay";
 
 export interface IndexedSchedule {
   metadata: GenerationDisplayMetadata;
@@ -177,7 +178,8 @@ function buildLegend(indexed: IndexedSchedule, usedSubjectIds: Set<string>) {
 export function buildClassDisplayModel(
   indexed: IndexedSchedule,
   classSectionId: string,
-  subtitle?: string
+  subtitle?: string,
+  teacherDisplayMode: TeacherDisplayMode = "FULL_NAMES"
 ): TimetableDisplayModel {
   const cls = indexed.classById.get(classSectionId);
   const unavailSet = indexed.classUnavail.get(classSectionId) ?? new Set<string>();
@@ -206,7 +208,7 @@ export function buildClassDisplayModel(
           subjectCode: subj?.code ?? "SUBJ",
           subjectName: subj?.name ?? "Unknown Subject",
           secondaryLabel: teacher
-            ? `${teacher.displayName}${teacher.principalProfile ? " (P)" : ""}`
+            ? `${formatTeacherLabel(teacher.displayName, teacher.teacherCode, teacherDisplayMode)}${teacher.principalProfile ? " (Principal)" : ""}`
             : "Unknown Teacher",
           color: subj?.colorHex ?? "#2563EB",
           locked: lesson.locked,

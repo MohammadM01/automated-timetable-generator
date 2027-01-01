@@ -35,6 +35,7 @@ import {
   indexSchedule,
 } from "../generation/timetableTransform";
 import { ConsolidatedTimetableMatrix } from "../generation/ConsolidatedTimetableMatrix";
+import { formatTeacherLabel, type TeacherDisplayMode, useTeacherDisplayMode } from "../timetables/teacherDisplay";
 import { ScheduleAnalyticsPanel } from "../generation/ScheduleAnalyticsPanel";
 import type { ScheduledLesson } from "../../types/generationApi";
 import type { VersionedResponse } from "../../types/api";
@@ -116,6 +117,7 @@ export default function TimetableEditorPage({ publishedMode = false }: { publish
   const [cloneOpen, setCloneOpen] = useState(false);
   const [cloneName, setCloneName] = useState("");
   const [compact, setCompact] = useState(false);
+  const [teacherDisplayMode, setTeacherDisplayMode] = useTeacherDisplayMode();
   const [mobileView, setMobileView] = useState<"day" | "week">("day");
   const [mobileDayIdx, setMobileDayIdx] = useState(0);
   const [suggestionsOpen, setSuggestionsOpen] = useState(true);
@@ -642,6 +644,16 @@ export default function TimetableEditorPage({ publishedMode = false }: { publish
               )}
               {(mode === "class" || mode === "teacher" || mode === "all-classes" || mode === "all-teachers") && (
                 <>
+                  <select
+                    aria-label="Teacher name display"
+                    value={teacherDisplayMode}
+                    onChange={(e) => setTeacherDisplayMode(e.target.value as TeacherDisplayMode)}
+                    className="h-8 rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface)] px-2 text-[12px] text-[var(--ism-text)]"
+                  >
+                    <option value="FULL_NAMES">Full names</option>
+                    <option value="CODES">Teacher codes</option>
+                    <option value="FULL_NAMES_WITH_CODES">Full names + codes</option>
+                  </select>
                   <Button variant="outline" size="sm" onClick={() => setCompact((v) => !v)}>
                     {compact ? "Comfortable" : "Compact"}
                   </Button>
@@ -843,9 +855,10 @@ export default function TimetableEditorPage({ publishedMode = false }: { publish
                               const isSelected = selectedLessonKey === key;
                               const swapSug = suggestedSwapKeys.get(key);
                               const subj = indexed.subjectById.get(lesson.subjectId);
+                              const teacherObj = indexed.teacherById.get(lesson.teacherId);
                               const sec =
                                 mode === "class"
-                                  ? indexed.teacherById.get(lesson.teacherId)?.displayName ?? ""
+                                  ? formatTeacherLabel(teacherObj?.displayName, teacherObj?.teacherCode, teacherDisplayMode)
                                   : indexed.classById.get(lesson.classSectionId)?.displayName ?? "";
                               const codeLabel = subj?.code || subj?.name || "—";
                               const displayTitle = compact ? codeLabel : (subj?.name ?? codeLabel);
@@ -875,26 +888,26 @@ export default function TimetableEditorPage({ publishedMode = false }: { publish
                                     className={cn(
                                       "ism-lesson-card flex w-full flex-col items-start justify-center rounded-[7px] pl-3 pr-2 text-left transition-all",
                                       isDraft && !lesson.locked ? "cursor-pointer" : "cursor-default",
-                                      compact ? "h-[36px]" : "h-[58px]",
+                                      compact ? "min-h-[38px] py-1" : "min-h-[62px] py-2",
                                       isSelected && "ring-2 ring-[var(--ism-primary)] scale-[1.01]",
                                       swapSug && "ring-2 ring-[var(--ism-success)]",
                                       lesson.durationPeriods === 2 && "ring-1 ring-inset ring-[var(--lesson-color)]/45"
                                     )}
                                     title={`${subj?.name ?? ""} (${codeLabel}) · ${sec} · ${row.timeRange}${lesson.durationPeriods === 2 ? " · Double block" : ""}${lesson.locked ? " · Locked" : ""}${swapSug && swapSug.qualityDelta != null ? ` · Swap change ${swapSug.qualityDelta}` : ""}`}
                                   >
-                                    <span className="flex w-full items-center gap-1 pr-4">
-                                      <span className="truncate text-[12.5px] font-semibold leading-tight">
+                                    <span className="flex w-full items-start gap-1 pr-4">
+                                      <span className="break-words text-[12.5px] font-bold leading-snug">
                                         {displayTitle}
                                       </span>
                                       {lesson.durationPeriods === 2 && !compact && (
-                                        <span className="shrink-0 rounded bg-[var(--ism-surface)]/80 px-1 py-0 text-[9.5px] font-bold tracking-tight text-[var(--ism-text-secondary)]">
-                                          2P
+                                        <span className="shrink-0 rounded bg-[var(--ism-primary-soft)] px-1 py-0 text-[9.5px] font-bold tracking-tight text-[var(--ism-primary-text)]">
+                                          Double
                                         </span>
                                       )}
                                     </span>
                                     {!compact && (
-                                      <span className="mt-0.5 flex w-full items-center gap-1 truncate text-[11px] text-[var(--ism-text-secondary)] leading-tight">
-                                        <span className="truncate">{sec}</span>
+                                      <span className="mt-0.5 flex w-full flex-wrap items-center gap-1 whitespace-normal break-words text-[11px] text-[var(--ism-text-secondary)] leading-snug">
+                                        <span className="break-words">{sec}</span>
                                         {lesson.roomId && (
                                           <span className="shrink-0 rounded bg-[var(--ism-surface-muted)] px-1 font-mono text-[9.5px] font-semibold text-[var(--ism-text)]">
                                             {roomCodeById.get(lesson.roomId) ?? "RM"}
@@ -967,6 +980,7 @@ export default function TimetableEditorPage({ publishedMode = false }: { publish
               indexed={indexed}
               mode="classes"
               compact={compact}
+              teacherDisplayMode={teacherDisplayMode}
               onSelectEntity={(id) => { setSelectedClassId(id); setMode("class"); }}
             />
           ) : mode === "all-teachers" ? (
@@ -974,6 +988,7 @@ export default function TimetableEditorPage({ publishedMode = false }: { publish
               indexed={indexed}
               mode="teachers"
               compact={compact}
+              teacherDisplayMode={teacherDisplayMode}
               onSelectEntity={(id) => { setSelectedTeacherId(id); setMode("teacher"); }}
             />
           ) : mode === "analytics" && analytics ? (

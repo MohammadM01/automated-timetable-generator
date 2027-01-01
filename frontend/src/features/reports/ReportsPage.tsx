@@ -357,7 +357,7 @@ export default function ReportsPage() {
               >
                 {model.teachers.map((t) => (
                   <option key={t.teacherId} value={t.teacherId}>
-                    {t.teacherCode} · {t.displayName}{t.principalProfile ? " (Principal)" : ""}
+                    {t.displayName}{t.principalProfile ? " (Principal)" : ""}
                   </option>
                 ))}
               </select>
@@ -384,7 +384,7 @@ export default function ReportsPage() {
                           : "border-[var(--ism-border)] text-[var(--ism-text-secondary)] hover:bg-[var(--ism-surface-muted)]"
                       )}
                     >
-                      {t.teacherCode} · {t.displayName}
+                      {t.displayName}
                     </button>
                   );
                 })}
@@ -532,7 +532,7 @@ function PrintPreviewContent({
               <tbody className="divide-y divide-[var(--ism-border)] tabular-nums">
                 {model.teachers.map((t) => (
                   <tr key={t.teacherId}>
-                    <td className="py-1 pr-2 font-medium">{t.teacherCode}</td>
+                    <td className="py-1 pr-2 font-medium">{t.displayName}</td>
                     <td className="py-1 pr-2">{t.displayName}{t.principalProfile ? " (Principal)" : ""}</td>
                     <td className="py-1 pr-2 text-right font-semibold">{t.occupiedPeriods}</td>
                     <td className="py-1 pr-2 text-right">{t.maxWeeklyPeriods}</td>

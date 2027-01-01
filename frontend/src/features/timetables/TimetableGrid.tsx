@@ -68,7 +68,7 @@ export function TimetableGrid({
         </div>
       )}
 
-      {/* Mobile full-width single-day card list (< lg) — zero squished table columns! */}
+      {/* Mobile full-width single-day card list (< lg) — full teacher names wrap naturally */}
       {selectedDay && (
         <div className="space-y-2 lg:hidden">
           {model.rows.map((row) => {
@@ -90,7 +90,7 @@ export function TimetableGrid({
             };
 
             return (
-              <div key={row.rowId} className="grid grid-cols-[64px_1fr] items-stretch gap-2.5">
+              <div key={row.rowId} className="grid grid-cols-[68px_1fr] items-stretch gap-2.5">
                 <div className="flex flex-col items-center justify-center rounded-lg bg-[var(--ism-surface-muted)]/60 px-1.5 py-2 text-center tabular-nums">
                   <span className="text-[12.5px] font-semibold text-[var(--ism-text)]">{row.label}</span>
                   {row.timeRange && (
@@ -100,15 +100,15 @@ export function TimetableGrid({
                   )}
                 </div>
                 {cell.kind === "nonexistent" ? (
-                  <div className="ism-closed-hatch flex min-h-[52px] items-center justify-center rounded-lg text-[12px] text-[var(--ism-text-muted)]">
+                  <div className="ism-closed-hatch flex min-h-[56px] items-center justify-center rounded-lg text-[12px] text-[var(--ism-text-muted)]">
                     No period
                   </div>
                 ) : cell.kind === "unavailable" ? (
-                  <div className="flex min-h-[52px] items-center justify-center rounded-lg border border-dashed border-[var(--ism-warning-border)] bg-[var(--ism-warning-bg)] px-3 text-[12.5px] font-medium text-[var(--ism-warning)]">
+                  <div className="flex min-h-[56px] items-center justify-center rounded-lg border border-dashed border-[var(--ism-warning-border)] bg-[var(--ism-warning-bg)] px-3 text-[12.5px] font-medium text-[var(--ism-warning)]">
                     {cell.label || "Unavailable"}
                   </div>
                 ) : cell.kind === "free" ? (
-                  <div className="flex min-h-[52px] items-center justify-center rounded-lg border border-dashed border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/45 text-[12.5px] text-[var(--ism-text-muted)]">
+                  <div className="flex min-h-[56px] items-center justify-center rounded-lg border border-dashed border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/45 text-[12.5px] text-[var(--ism-text-muted)]">
                     Free period
                   </div>
                 ) : cell.kind === "lesson" ? (
@@ -124,19 +124,25 @@ export function TimetableGrid({
                     }
                     style={{ "--lesson-color": cell.color } as React.CSSProperties}
                     className={cn(
-                      "ism-lesson-card flex min-h-[52px] w-full flex-col items-start justify-center rounded-lg pl-3.5 pr-8 text-left cursor-pointer",
+                      "ism-lesson-card relative flex min-h-[58px] w-full flex-col items-start justify-center rounded-lg pl-3.5 pr-8 py-2 text-left cursor-pointer",
                       highlightCode && highlightCode !== cell.subjectCode && "opacity-25",
                       highlightCode === cell.subjectCode && "ring-2 ring-[var(--lesson-color)]"
                     )}
                   >
-                    <span className="text-[14px] font-semibold leading-tight">{cell.subjectName}</span>
-                    <span className="mt-0.5 text-[12px] text-[var(--ism-text-secondary)] leading-tight">
-                      {cell.secondaryLabel}
-                      {cell.isDouble ? " · Mandatory double" : ""}
+                    <span className="w-full break-words text-[14px] font-bold leading-snug text-[var(--ism-text)]">
+                      {cell.subjectName}
                     </span>
+                    <span className="mt-0.5 w-full break-words text-[12px] leading-snug text-[var(--ism-text-secondary)]">
+                      {cell.secondaryLabel}
+                    </span>
+                    {cell.isDouble && (
+                      <span className="mt-1 inline-flex rounded bg-[var(--ism-primary-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--ism-primary-text)]">
+                        Double period
+                      </span>
+                    )}
                     {cell.locked && (
                       <LockKeyhole
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 opacity-80"
+                        className="absolute right-2.5 top-2.5 h-3.5 w-3.5 opacity-80"
                         aria-label="Locked lesson"
                       />
                     )}
@@ -148,21 +154,20 @@ export function TimetableGrid({
         </div>
       )}
 
-      {/* Desktop full multi-day table (lg+) */}
-      <div className="hidden overflow-x-auto lg:block">
-        <table className="w-full table-fixed border-separate border-spacing-[5px]">
-          <thead>
+      {/* Desktop full multi-day table (lg+) — sticky headers, auto row height, natural wrapping */}
+      <div className="hidden overflow-auto lg:block max-h-[75vh] rounded-lg">
+        <table className="w-full min-w-[780px] border-separate border-spacing-[5px]">
+          <thead className="sticky top-0 z-20 bg-[var(--ism-surface)]">
             <tr>
-              <th className="w-[72px] py-1.5 text-center text-[11.5px] font-semibold uppercase tracking-[0.04em] text-[var(--ism-text-secondary)]">
+              <th className="sticky left-0 z-30 w-[82px] bg-[var(--ism-surface)] py-2 text-center text-[11.5px] font-semibold uppercase tracking-[0.04em] text-[var(--ism-text-secondary)]">
                 Period
               </th>
               {model.days.map((d) => (
                 <th
                   key={d.dayId}
-                  className="py-1.5 text-center text-[12.5px] font-semibold text-[var(--ism-text-secondary)]"
+                  className="bg-[var(--ism-surface)] py-2 text-center text-[12.5px] font-semibold text-[var(--ism-text-secondary)]"
                 >
-                  <span className="hidden xl:inline">{d.label}</span>
-                  <span className="xl:hidden">{d.shortLabel}</span>
+                  <span>{d.label}</span>
                 </th>
               ))}
             </tr>
@@ -174,7 +179,7 @@ export function TimetableGrid({
                   <tr key={row.rowId}>
                     <td
                       colSpan={model.days.length + 1}
-                      className="rounded-md bg-[var(--ism-surface-muted)] py-1 text-center text-[11.5px] font-medium text-[var(--ism-text-secondary)]"
+                      className="rounded-md bg-[var(--ism-surface-muted)] py-1.5 text-center text-[11.5px] font-medium text-[var(--ism-text-secondary)]"
                     >
                       <span className="inline-flex items-center gap-1.5">
                         <Coffee className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -190,11 +195,11 @@ export function TimetableGrid({
                 <tr key={row.rowId}>
                   <th
                     scope="row"
-                    className="text-center align-middle text-[12px] font-semibold text-[var(--ism-text-secondary)] tabular-nums"
+                    className="sticky left-0 z-10 bg-[var(--ism-surface)] px-1 py-2 text-center align-middle text-[12px] font-semibold text-[var(--ism-text-secondary)] tabular-nums"
                   >
                     <div>{row.label}</div>
                     {row.timeRange && !compact && (
-                      <div className="text-[10px] font-normal text-[var(--ism-text-muted)]">
+                      <div className="mt-0.5 text-[10px] font-normal text-[var(--ism-text-muted)]">
                         {row.timeRange}
                       </div>
                     )}
@@ -205,13 +210,13 @@ export function TimetableGrid({
                     };
 
                     return (
-                      <td key={d.dayId} className="align-top">
+                      <td key={d.dayId} className="align-top min-w-[132px]">
                         {cell.kind === "nonexistent" ? (
                           <div
                             aria-label="No period scheduled"
                             className={cn(
                               "ism-closed-hatch flex w-full items-center justify-center rounded-[7px] text-[12px] text-[var(--ism-text-muted)]",
-                              compact ? "h-[34px]" : "h-[54px]"
+                              compact ? "min-h-[38px]" : "min-h-[62px]"
                             )}
                           >
                             —
@@ -219,8 +224,8 @@ export function TimetableGrid({
                         ) : cell.kind === "unavailable" ? (
                           <div
                             className={cn(
-                              "flex w-full items-center justify-center rounded-[7px] border border-dashed border-[var(--ism-warning-border)] bg-[var(--ism-warning-bg)] px-2 text-center text-[11.5px] font-medium text-[var(--ism-warning)]",
-                              compact ? "h-[34px]" : "h-[54px]"
+                              "flex w-full items-center justify-center rounded-[7px] border border-dashed border-[var(--ism-warning-border)] bg-[var(--ism-warning-bg)] px-2 py-2 text-center text-[11.5px] font-medium text-[var(--ism-warning)]",
+                              compact ? "min-h-[38px]" : "min-h-[62px]"
                             )}
                           >
                             {cell.label || "Unavailable"}
@@ -229,7 +234,7 @@ export function TimetableGrid({
                           <div
                             className={cn(
                               "flex w-full items-center justify-center rounded-[7px] border border-dashed border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/55 text-[11.5px] text-[var(--ism-text-muted)]",
-                              compact ? "h-[34px]" : "h-[54px]"
+                              compact ? "min-h-[38px]" : "min-h-[62px]"
                             )}
                           >
                             {compact ? "Free" : "Free period"}
@@ -247,15 +252,15 @@ export function TimetableGrid({
                             }
                             style={{ "--lesson-color": cell.color } as React.CSSProperties}
                             className={cn(
-                              "ism-lesson-card flex w-full flex-col items-start justify-center rounded-[7px] pl-3 pr-2 text-left cursor-pointer",
-                              compact ? "h-[34px]" : "h-[54px]",
+                              "ism-lesson-card relative flex h-full w-full flex-col items-start justify-center rounded-[7px] pl-3 pr-2.5 text-left cursor-pointer",
+                              compact ? "min-h-[40px] py-1.5" : "min-h-[62px] py-2",
                               highlightCode && highlightCode !== cell.subjectCode && "opacity-25",
                               highlightCode === cell.subjectCode && "ring-2 ring-[var(--lesson-color)]"
                             )}
                           >
                             <span
                               className={cn(
-                                "w-full truncate font-semibold tracking-[-0.01em] leading-tight",
+                                "w-full break-words font-bold tracking-[-0.01em] leading-snug text-[var(--ism-text)]",
                                 compact ? "text-[12px]" : "text-[13px]",
                                 cell.locked && "pr-4"
                               )}
@@ -263,9 +268,13 @@ export function TimetableGrid({
                               {cell.subjectName}
                             </span>
                             {!compact && (
-                              <span className="mt-0.5 w-full truncate text-[11.5px] text-[var(--ism-text-secondary)] leading-tight">
+                              <span className="mt-0.5 w-full whitespace-normal break-words text-[11.5px] text-[var(--ism-text-secondary)] leading-snug">
                                 {cell.secondaryLabel}
-                                {cell.isDouble ? " · Double" : ""}
+                              </span>
+                            )}
+                            {!compact && cell.isDouble && (
+                              <span className="mt-1 inline-flex rounded bg-[var(--ism-primary-soft)] px-1.5 py-0.5 text-[9.5px] font-semibold text-[var(--ism-primary-text)]">
+                                Double
                               </span>
                             )}
                             {cell.locked && (

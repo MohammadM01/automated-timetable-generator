@@ -544,7 +544,7 @@ public class PdfReportRenderer {
                     TeacherScheduleTable t = pageTeachers.get(ri);
                     boolean alt = ri % 2 == 1;
                     sb.append("<fo:table-row keep-together.within-page=\"always\" height=\"").append(rowHeight).append("\">");
-                    sb.append("<fo:table-cell background-color=\"").append(alt ? "#E2E8F0" : th.periodBg).append("\" border=\"0.45pt solid ").append(th.border).append("\" padding=\"0.7mm\" display-align=\"center\"><fo:block font-size=\"").append(idFont).append("\" font-weight=\"bold\">").append(foText(t.teacherCode() + " · " + t.displayName() + (t.principalProfile() ? " [P]" : ""))).append("</fo:block></fo:table-cell>");
+                    sb.append("<fo:table-cell background-color=\"").append(alt ? "#E2E8F0" : th.periodBg).append("\" border=\"0.45pt solid ").append(th.border).append("\" padding=\"0.7mm\" display-align=\"center\"><fo:block font-size=\"").append(idFont).append("\" font-weight=\"bold\">").append(foText(t.displayName() + (t.principalProfile() ? " [Principal]" : ""))).append("</fo:block></fo:table-cell>");
                     for (int k = 0; k < cols.size(); k++) {
                         int[] dr = cols.get(k);
                         ReportCell rc = t.rows().get(dr[1]).get(dr[0]);
@@ -575,7 +575,7 @@ public class PdfReportRenderer {
         sb.append("</fo:table-row></fo:table-header><fo:table-body>");
         for (TeacherScheduleTable t : m.teachers()) {
             sb.append("<fo:table-row keep-together.within-page=\"always\">");
-            tdCell(sb, th, t.teacherCode(), true, "center");
+            tdCell(sb, th, t.displayName(), true, "left");
             tdCell(sb, th, t.displayName(), false, "left");
             tdCell(sb, th, t.principalProfile() ? "Principal" : "Teacher", false, "center");
             tdCell(sb, th, String.valueOf(t.occupiedPeriods()), true, "center");
@@ -667,8 +667,8 @@ public class PdfReportRenderer {
             String bg = th.mono ? ReportSanitizers.grayscaleTint(rc.colorHex()) : ReportSanitizers.pastelHex(rc.colorHex(), 0.85);
             sb.append("<fo:table-cell background-color=\"").append(bg).append("\" border=\"0.35pt solid ").append(th.border).append(leftB)
                     .append("\" padding=\"0.6mm\" display-align=\"center\" text-align=\"center\">");
-            sb.append("<fo:block font-size=\"").append(font1).append("\" font-weight=\"bold\" color=\"").append(th.text).append("\">").append(foText(rc.compactLine1())).append("</fo:block>");
-            sb.append("<fo:block font-size=\"").append(font2).append("\" color=\"").append(th.secondary).append("\">").append(foText(rc.compactLine2())).append("</fo:block>");
+            sb.append("<fo:block font-size=\"").append(font1).append("\" font-weight=\"bold\" color=\"").append(th.text).append("\">").append(foText(rc.primaryText())).append("</fo:block>");
+            sb.append("<fo:block font-size=\"").append(font2).append("\" color=\"").append(th.secondary).append("\">").append(foText(rc.secondaryText())).append("</fo:block>");
             sb.append("</fo:table-cell>");
         } else if (rc.state() == CellState.UNAVAILABLE) {
             sb.append("<fo:table-cell background-color=\"").append(th.unavailBg).append("\" border=\"0.35pt solid ").append(th.border).append(leftB)

@@ -250,3 +250,27 @@ Neither payments, licensing, nor desktop installers are implemented in this phas
   - `ResourceVersionHeaderFilter` mirrors every strong `ETag` into `X-Resource-Version` (immune to compression transforms) and accepts strong `If-Resource-Version` alongside `If-Match`. Weak-only validators (`W/...`) still return `412 PRECONDITION_FAILED`, missing headers return `428 PRECONDITION_REQUIRED`, and conflicting strong headers return `400 MALFORMED_REQUEST`.
   - **Zero new required environment variables.**
 - **Deployment order:** Deploy backend (`ism-timetables-api`) first, confirm `HTTP 200 UP` at `/actuator/health`, then deploy frontend (`ism-timetables`). Smoke-test School profile save (twice), Academic year activation, Term edit/delete, and individual Teacher Excel import/export.
+
+---
+
+## 11. Serverless `REQUEST_BOUND` Generation Settings (Phase F16.1 / F16.2)
+
+For Vercel Fluid Compute + Neon PostgreSQL (`₹0` budget, zero always-on worker processes):
+
+| Variable | Recommended Value | Notes |
+| --- | --- | --- |
+| `SPRING_PROFILES_ACTIVE` | `prod` | Enables hardened cookie, Hikari, and startup guards |
+| `GENERATION_EXECUTION_MODE` | `REQUEST_BOUND` | Executes CP-SAT strictly inside `/api/v1/generation-jobs/{jobId}/execute` |
+| `GENERATION_WORKER_ENABLED` | `true` | Required in `REQUEST_BOUND`; when `false`, submit & execute fail fast with `503 GENERATION_DISABLED` |
+| `GENERATION_WORKER_COUNT` | `1` | Bounds concurrent solves per container instance via semaphore |
+| `GENERATION_SOLVER_WORKERS` | `2` | CP-SAT search threads per job |
+| `GENERATION_DEFAULT_BUDGET_SECONDS` | `30` | Default per-run time budget |
+| `GENERATION_MAX_BUDGET_SECONDS` | `60` | Keeps full round trip safely below Vercel's 120s rewrite timeout (`105s` frontend timeout) |
+| `GENERATION_MAX_QUEUED_GLOBAL` | `5` | Bounded queue limit |
+| `GENERATION_MAX_ATTEMPTS` | `2` | Expired-lease recovery limit |
+| `DB_POOL_MAX_SIZE` / `DB_POOL_MIN_IDLE` | `4` / `0` | Neon scale-to-zero friendly |
+| `COOKIE_SECURE` | `true` | HTTPS only (`false` only for plain HTTP local tests) |
+| `EXPORT_MAX_CONCURRENCY` | `2` | Bounds concurrent XLSX/PDF rendering |
+
+- **Contention & recovery:** If a second `REQUEST_BOUND` execute call arrives while a solve is running, the backend returns `202 Accepted` with `Retry-After: 3` and `WORKER_BUSY`. Both `GeneratePage` and `JobDetailPage` surface actionable errors, auto-recover `QUEUED` jobs once after refresh, perform up to 2 bounded retries on `WORKER_BUSY`, and expose **Resume generation**.
+- **No new database migration required:** `V1`–`V17` remain unchanged.

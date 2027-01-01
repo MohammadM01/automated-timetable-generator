@@ -1,7 +1,10 @@
 package io.github.mohammadm01.ismtimetables.schoolconfig.api;
 
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.VersionedResult;
+import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeachingAssignmentDtos.ApplyAutoAssignRequest;
+import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeachingAssignmentDtos.ApplyAutoAssignResponse;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeachingAssignmentDtos.AssignmentCoverageResponse;
+import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeachingAssignmentDtos.AutoAssignPreviewResponse;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeachingAssignmentDtos.CreateTeachingAssignmentRequest;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeachingAssignmentDtos.EligibleTeacherCandidateListResponse;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeachingAssignmentDtos.TeacherWorkloadDetailResponse;
@@ -148,5 +151,24 @@ public class TeachingAssignmentController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(operations.getTeacherWorkloadDetail(auth, yearId, teacherId));
+    }
+
+    @PostMapping("/teaching-assignments/auto-assign/preview")
+    public ResponseEntity<AutoAssignPreviewResponse> previewAutoAssign(@PathVariable UUID yearId) {
+        AuthorizedSchool auth = tenantPrincipalPort.requireActivePrincipal();
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(operations.previewAutoAssign(auth, yearId));
+    }
+
+    @PostMapping("/teaching-assignments/auto-assign/apply")
+    public ResponseEntity<ApplyAutoAssignResponse> applyAutoAssign(
+            @PathVariable UUID yearId,
+            @Valid @RequestBody ApplyAutoAssignRequest request
+    ) {
+        AuthorizedSchool auth = tenantPrincipalPort.requireActivePrincipal();
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(operations.applyAutoAssign(auth, yearId, request));
     }
 }

@@ -194,12 +194,12 @@ public final class SubstitutionPolicyEvaluator {
                 continue;
             }
             if (!g.locked() && !isHardEligible(g, t, policy, slotIdByTeachingSeq)) {
-                errors.add("Teacher " + t.teacherCode() + " violates policy for " + g.classLabel() + " " + g.subjectCode());
+                errors.add("Teacher " + t.displayName() + " violates policy for " + g.classLabel() + " " + g.subjectCode());
             }
             for (UUID slotId : g.timeSlotIds()) {
                 String key = t.teacherId() + ":" + slotId;
                 if (usedSubSlot.putIfAbsent(key, g.blockGroupId()) != null) {
-                    errors.add("Double-booked substitute " + t.teacherCode() + " on slot " + slotId);
+                    errors.add("Double-booked substitute " + t.displayName() + " on slot " + slotId);
                 }
             }
             addedDaily.merge(t.teacherId(), g.durationPeriods(), Integer::sum);
@@ -212,25 +212,25 @@ public final class SubstitutionPolicyEvaluator {
             if (t == null) continue;
             int subAdded = e.getValue();
             if (subAdded > policy.maxSubstitutionsPerDay()) {
-                errors.add("Teacher " + t.teacherCode() + " exceeds max daily substitutions (" + subAdded + ">" + policy.maxSubstitutionsPerDay() + ")");
+                errors.add("Teacher " + t.displayName() + " exceeds max daily substitutions (" + subAdded + ">" + policy.maxSubstitutionsPerDay() + ")");
             }
             if (t.recentSubCountWeek() + subAdded > policy.maxSubstitutionsPerWeek()) {
-                errors.add("Teacher " + t.teacherCode() + " exceeds max weekly substitutions");
+                errors.add("Teacher " + t.displayName() + " exceeds max weekly substitutions");
             }
             int totalDaily = t.regularDailyPeriods() + subAdded;
             if (t.maxDailyPeriods() > 0 && totalDaily > t.maxDailyPeriods()) {
-                errors.add("Teacher " + t.teacherCode() + " exceeds max daily periods (" + totalDaily + ">" + t.maxDailyPeriods() + ")");
+                errors.add("Teacher " + t.displayName() + " exceeds max daily periods (" + totalDaily + ">" + t.maxDailyPeriods() + ")");
             }
             if (policy.respectProtectedFreePeriods() && t.minFreePeriodsPerDay() > 0) {
                 if (t.totalTeachingSlotsInDay() - totalDaily < t.minFreePeriodsPerDay()) {
-                    errors.add("Teacher " + t.teacherCode() + " violates protected free periods");
+                    errors.add("Teacher " + t.displayName() + " violates protected free periods");
                 }
             }
             if (t.maxConsecutivePeriods() > 0) {
                 Set<Integer> busy = busySeqsFor(t, slotIdByTeachingSeq);
                 busy.addAll(addedSeqs.getOrDefault(t.teacherId(), Set.of()));
                 if (maxConsecutiveRun(busy) > t.maxConsecutivePeriods()) {
-                    errors.add("Teacher " + t.teacherCode() + " exceeds consecutive limit");
+                    errors.add("Teacher " + t.displayName() + " exceeds consecutive limit");
                 }
             }
         }

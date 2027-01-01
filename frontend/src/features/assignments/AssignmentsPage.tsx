@@ -10,6 +10,7 @@ import {
   PanelRightClose,
   PanelRightOpen,
   RefreshCw,
+  Sparkles,
   Trash2,
   UserPlus,
 } from "lucide-react";
@@ -25,7 +26,7 @@ import type { AppShellContext } from "../../app/layouts/AppShell";
 import { useAuth } from "../auth/AuthProvider";
 import { ExcelActionsBar } from "../import/ExcelActionsBar";
 import { dashboardApi } from "../dashboard/dashboardApi";
-import { assignmentsApi } from "./assignmentsApi";
+import { assignmentsApi, type AutoAssignPreviewResponse } from "./assignmentsApi";
 import type {
   ClassSubjectCoverageRow,
   EligibleTeacherCandidateDto,
@@ -217,6 +218,12 @@ export default function AssignmentsPage() {
       });
   }, [candidatesQuery.data, pickerSearch]);
 
+  const [autoOpen, setAutoOpen] = useState(false);
+  const [autoLoading, setAutoLoading] = useState(false);
+  const [autoApplying, setAutoApplying] = useState(false);
+  const [autoError, setAutoError] = useState<string | null>(null);
+  const [autoPreview, setAutoPreview] = useState<AutoAssignPreviewResponse | null>(null);
+
   if (!selectedYearId && !yearsQuery.isLoading) {
     return (
       <EmptyState
@@ -226,6 +233,53 @@ export default function AssignmentsPage() {
         action={<Link to="/app/school-settings"><Button>Go to school settings</Button></Link>}
       />
     );
+  }
+
+  async function buildAutoAssignPreview() {
+    if (!selectedYearId) return;
+    setAutoOpen(true);
+    setAutoLoading(true);
+    setAutoError(null);
+    setAutoPreview(null);
+    try {
+      const preview = await assignmentsApi.previewAutoAssign(selectedYearId);
+      setAutoPreview(preview);
+    } catch (err) {
+      setAutoError(err instanceof ApiClientError ? err.message : "Could not build auto-assign preview.");
+    } finally {
+      setAutoLoading(false);
+    }
+  }
+
+  async function applyAutoAssignPlan() {
+    if (!selectedYearId || !autoPreview || autoPreview.proposals.length === 0) return;
+    setAutoApplying(true);
+    setAutoError(null);
+    try {
+      const res = await assignmentsApi.applyAutoAssign(selectedYearId, {
+        expectedConfigRevision: autoPreview.expectedConfigRevision,
+        assignments: autoPreview.proposals.map((p) => ({
+          classSectionId: p.classSectionId,
+          subjectId: p.subjectId,
+          teacherId: p.teacherId,
+        })),
+      });
+      invalidate();
+      setAutoOpen(false);
+      toast.notify({
+        tone: "success",
+        title: `Assigned ${res.appliedCount} subject(s) (${res.appliedPeriods} periods)`,
+      });
+    } catch (err) {
+      setAutoError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Could not apply assignments. Nothing was changed."
+      );
+      invalidate();
+    } finally {
+      setAutoApplying(false);
+    }
   }
 
   return (
@@ -240,6 +294,14 @@ export default function AssignmentsPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={!coverage || coverage.totalUnassignedPeriods === 0}
+            onClick={() => void buildAutoAssignPreview()}
+          >
+            <Sparkles className="h-3.5 w-3.5" /> Auto Assign Teachers
+          </Button>
           <ExcelActionsBar
             scope="ASSIGNMENTS"
             title="Import teaching assignments from Excel"
@@ -266,35 +328,55 @@ export default function AssignmentsPage() {
         />
       )}
 
-      {/* Summary metrics */}
+      {/* Summary metrics (skeleton while loading — never flashes fake 0s!) */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         <Card className="p-3.5">
           <p className="text-[12px] text-[var(--ism-text-muted)]">Required periods</p>
-          <p className="text-[22px] font-semibold tabular-nums">{formatNumber(coverage?.totalRequiredPeriods ?? 0)}</p>
+          {coverageQuery.isLoading || !coverage ? (
+            <Skeleton className="mt-1 h-7 w-14" />
+          ) : (
+            <p className="text-[22px] font-semibold tabular-nums">{formatNumber(coverage.totalRequiredPeriods)}</p>
+          )}
         </Card>
         <Card className="p-3.5">
           <p className="text-[12px] text-[var(--ism-text-muted)]">Valid assigned</p>
-          <p className="text-[22px] font-semibold tabular-nums text-[var(--ism-success)]">
-            {formatNumber(coverage?.totalValidAssignedPeriods ?? 0)}
-          </p>
+          {coverageQuery.isLoading || !coverage ? (
+            <Skeleton className="mt-1 h-7 w-14" />
+          ) : (
+            <p className="text-[22px] font-semibold tabular-nums text-[var(--ism-success)]">
+              {formatNumber(coverage.totalValidAssignedPeriods)}
+            </p>
+          )}
         </Card>
         <Card className={cn("p-3.5", (coverage?.totalUnassignedPeriods ?? 0) > 0 && "border-[var(--ism-warning-border)]")}>
           <p className="text-[12px] text-[var(--ism-text-muted)]">Unassigned</p>
-          <p className={cn("text-[22px] font-semibold tabular-nums", (coverage?.totalUnassignedPeriods ?? 0) > 0 && "text-[var(--ism-warning)]")}>
-            {formatNumber(coverage?.totalUnassignedPeriods ?? 0)}
-          </p>
+          {coverageQuery.isLoading || !coverage ? (
+            <Skeleton className="mt-1 h-7 w-14" />
+          ) : (
+            <p className={cn("text-[22px] font-semibold tabular-nums", coverage.totalUnassignedPeriods > 0 && "text-[var(--ism-warning)]")}>
+              {formatNumber(coverage.totalUnassignedPeriods)}
+            </p>
+          )}
         </Card>
         <Card className={cn("p-3.5", (coverage?.invalidAssignmentCount ?? 0) > 0 && "border-[var(--ism-danger-border)]")}>
           <p className="text-[12px] text-[var(--ism-text-muted)]">Invalid</p>
-          <p className={cn("text-[22px] font-semibold tabular-nums", (coverage?.invalidAssignmentCount ?? 0) > 0 && "text-[var(--ism-danger)]")}>
-            {formatNumber(coverage?.invalidAssignmentCount ?? 0)}
-          </p>
+          {coverageQuery.isLoading || !coverage ? (
+            <Skeleton className="mt-1 h-7 w-14" />
+          ) : (
+            <p className={cn("text-[22px] font-semibold tabular-nums", coverage.invalidAssignmentCount > 0 && "text-[var(--ism-danger)]")}>
+              {formatNumber(coverage.invalidAssignmentCount)}
+            </p>
+          )}
         </Card>
         <Card className={cn("p-3.5", (coverage?.overloadedTeacherCount ?? 0) > 0 && "border-[var(--ism-danger-border)]")}>
           <p className="text-[12px] text-[var(--ism-text-muted)]">Overloaded teachers</p>
-          <p className={cn("text-[22px] font-semibold tabular-nums", (coverage?.overloadedTeacherCount ?? 0) > 0 && "text-[var(--ism-danger)]")}>
-            {formatNumber(coverage?.overloadedTeacherCount ?? 0)}
-          </p>
+          {coverageQuery.isLoading || !coverage ? (
+            <Skeleton className="mt-1 h-7 w-14" />
+          ) : (
+            <p className={cn("text-[22px] font-semibold tabular-nums", coverage.overloadedTeacherCount > 0 && "text-[var(--ism-danger)]")}>
+              {formatNumber(coverage.overloadedTeacherCount)}
+            </p>
+          )}
         </Card>
       </div>
 
@@ -601,6 +683,109 @@ export default function AssignmentsPage() {
             </div>
           )}
         </div>
+      </Dialog>
+
+      {/* Auto Assign Teachers Preview Dialog (Global MRV planner + atomic apply) */}
+      <Dialog
+        open={autoOpen}
+        onClose={() => !autoApplying && setAutoOpen(false)}
+        title="Preview automatic teacher assignments"
+        description="Uses global constraint-aware matching (fewest eligible teachers first, balanced load). Existing assignments are never overwritten and all changes apply atomically."
+        maxWidthClass="max-w-4xl"
+      >
+        {autoLoading ? (
+          <div className="space-y-2 py-4">
+            <p className="text-[13px] text-[var(--ism-text-secondary)]">Computing globally balanced assignment plan…</p>
+            {[1, 2, 3].map((i) => <Skeleton key={i} className="h-9 w-full" />)}
+          </div>
+        ) : autoError ? (
+          <div className="space-y-3 py-2">
+            <ErrorPanel title="Auto-assign failed" message={autoError} onRetry={() => void buildAutoAssignPreview()} />
+            <div className="flex justify-end">
+              <Button variant="outline" size="sm" onClick={() => setAutoOpen(false)}>Close</Button>
+            </div>
+          </div>
+        ) : !autoPreview || (autoPreview.proposals.length === 0 && autoPreview.unresolved.length === 0) ? (
+          <p className="py-4 text-[13.5px] text-[var(--ism-text-secondary)]">All class-subject pairs are already assigned.</p>
+        ) : (
+          <div className="space-y-4">
+            <div className="flex flex-wrap gap-3 text-[12.5px]">
+              <Badge tone="success">Proposed: {autoPreview.assignedCount} ({autoPreview.assignedPeriods}p)</Badge>
+              {autoPreview.unresolvedCount > 0 && (
+                <Badge tone="warning">Unresolved: {autoPreview.unresolvedCount} ({autoPreview.unresolvedPeriods}p)</Badge>
+              )}
+              <span className="text-[var(--ism-text-muted)]">Snapshot r{autoPreview.expectedConfigRevision}</span>
+            </div>
+
+            {autoPreview.proposals.length > 0 && (
+              <div className="max-h-72 overflow-auto rounded-lg border border-[var(--ism-border)]">
+                <table className="w-full text-left text-[12.5px]">
+                  <thead className="sticky top-0 bg-[var(--ism-surface-muted)] text-[11.5px] text-[var(--ism-text-secondary)]">
+                    <tr>
+                      <th className="px-3 py-2">Class</th>
+                      <th className="px-3 py-2">Subject</th>
+                      <th className="px-3 py-2 text-right">Req</th>
+                      <th className="px-3 py-2">Teacher name</th>
+                      <th className="px-3 py-2 text-right">Current</th>
+                      <th className="px-3 py-2 text-right">Proposed</th>
+                      <th className="px-3 py-2 text-right">Remaining</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--ism-border)]">
+                    {autoPreview.proposals.map((p) => (
+                      <tr key={`${p.classSectionId}-${p.subjectId}`}>
+                        <td className="px-3 py-2 font-medium">{p.classDisplayName}</td>
+                        <td className="px-3 py-2">{p.subjectName}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{p.requiredPeriods}</td>
+                        <td className="px-3 py-2 font-medium text-emerald-700 dark:text-emerald-400">{p.teacherName}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{p.currentWorkload}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{p.proposedWorkload}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{p.remainingCapacity}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {autoPreview.unresolved.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-[12.5px] font-semibold text-[var(--ism-warning)]">Unresolved requirements</p>
+                <div className="max-h-40 overflow-auto rounded-lg border border-[var(--ism-warning-border)] bg-[var(--ism-warning-bg)]">
+                  <table className="w-full text-left text-[12px]">
+                    <tbody className="divide-y divide-[var(--ism-warning-border)]/50">
+                      {autoPreview.unresolved.map((u) => (
+                        <tr key={`${u.classSectionId}-${u.subjectId}`}>
+                          <td className="px-3 py-1.5 font-medium">{u.classDisplayName}</td>
+                          <td className="px-3 py-1.5">{u.subjectName} ({u.requiredPeriods}p)</td>
+                          <td className="px-3 py-1.5 text-[var(--ism-text-secondary)]">{u.reason}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap justify-between gap-2">
+              <span className="text-[12.5px] text-[var(--ism-text-secondary)]">
+                Applies atomically — if configuration changed meanwhile, nothing is modified.
+              </span>
+              <div className="flex gap-2">
+                <Button variant="outline" size="sm" disabled={autoApplying} onClick={() => setAutoOpen(false)}>Cancel</Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={autoApplying}
+                  disabled={autoPreview.proposals.length === 0}
+                  onClick={() => void applyAutoAssignPlan()}
+                >
+                  Confirm & apply {autoPreview.assignedCount} assignment(s)
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
       </Dialog>
     </div>
   );

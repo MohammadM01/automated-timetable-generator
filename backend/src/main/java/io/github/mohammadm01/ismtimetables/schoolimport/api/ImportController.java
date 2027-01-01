@@ -119,12 +119,16 @@ public class ImportController {
     @GetMapping("/templates/{scope}")
     ResponseEntity<byte[]> moduleTemplate(
             @PathVariable ImportScope scope,
-            @RequestParam(value = "sample", defaultValue = "false") boolean sample
+            @RequestParam(value = "sample", defaultValue = "false") boolean sample,
+            @RequestParam(value = "prefill", defaultValue = "false") boolean prefill,
+            @RequestParam(value = "academicYearId", required = false) UUID academicYearId
     ) {
-        return xlsxResponse(
-                importService.generateModuleTemplate(scope, sample),
-                ImportColumnAliases.templateFileName(scope, sample)
-        );
+        byte[] bytes = importService.generateModuleTemplate(scope, sample);
+        if (prefill && !sample) {
+            AuthorizedSchool auth = tenantPrincipalPort.requireActivePrincipal();
+            bytes = exportService.appendSchoolReferenceSheet(auth, bytes, academicYearId);
+        }
+        return xlsxResponse(bytes, ImportColumnAliases.templateFileName(scope, sample));
     }
 
     @GetMapping("/exports/rooms")

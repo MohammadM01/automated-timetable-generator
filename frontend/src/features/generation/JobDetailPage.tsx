@@ -22,6 +22,7 @@ import { ApiClientError } from "../../lib/api/client";
 import { cn } from "../../lib/utilities/cn";
 import { humanizeCode } from "../../lib/schoolConfig/helpers";
 import { TimetableGrid, type SelectedLessonDetail } from "../timetables/TimetableGrid";
+import { type TeacherDisplayMode, useTeacherDisplayMode } from "../timetables/teacherDisplay";
 import { LessonDetailsDialog, SubjectLegend } from "../timetables/TimetableExtras";
 import { useAuth } from "../auth/AuthProvider";
 import { generationApi } from "./generationApi";
@@ -72,7 +73,11 @@ export default function JobDetailPage() {
   const [standardFilter, setStandardFilter] = useState("ALL");
   const [search, setSearch] = useState("");
   const [compact, setCompact] = useState(false);
+  const [teacherDisplayMode, setTeacherDisplayMode] = useTeacherDisplayMode();
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [resuming, setResuming] = useState(false);
+  const [resumeError, setResumeError] = useState<string | null>(null);
+  const autoExecutedRef = useRef<Set<string>>(new Set());
   const leftCompareRef = useRef<HTMLDivElement>(null);
   const rightCompareRef = useRef<HTMLDivElement>(null);
   const syncingScrollRef = useRef(false);
@@ -99,6 +104,46 @@ export default function JobDetailPage() {
     enabled: Boolean(schoolId && jobId),
     refetchInterval: (q) => (isActiveJobStatus(q.state.data?.status) ? 2000 : false),
   });
+
+  function resumeQueuedJob(targetJobId: string) {
+    if (resuming) return;
+    setResuming(true);
+    setResumeError(null);
+    void generationApi
+      .executeJob(targetJobId)
+      .then((updated) => {
+        void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "generation-job", targetJobId] });
+        void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "generation-job-alts", targetJobId] });
+        void queryClient.invalidateQueries({ queryKey: ["school", schoolId, "generation-jobs"] });
+        if (updated.status === "QUEUED") {
+          setResumeError(
+            updated.safeMessage ?? "Job is still queued (another generation may be running). Try Resume again shortly."
+          );
+        } else if (updated.status === "SUCCEEDED" || updated.status === "PARTIALLY_SUCCEEDED") {
+          toast.notify({
+            title: `Timetable ready (${updated.returnedAlternatives}/${updated.requestedAlternatives} options)`,
+            tone: "success",
+          });
+        }
+      })
+      .catch((err) => {
+        setResumeError(
+          err instanceof ApiClientError
+            ? err.message
+            : "Could not resume generation. Please check your connection and retry."
+        );
+      })
+      .finally(() => setResuming(false));
+  }
+
+  useEffect(() => {
+    const j = jobQuery.data;
+    if (!j || j.status !== "QUEUED") return;
+    if (autoExecutedRef.current.has(j.jobId)) return;
+    autoExecutedRef.current.add(j.jobId);
+    resumeQueuedJob(j.jobId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobQuery.data?.jobId, jobQuery.data?.status]);
 
   const altsQuery = useQuery({
     queryKey: ["school", schoolId, "generation-job-alts", jobId],
@@ -255,7 +300,25 @@ export default function JobDetailPage() {
             <Badge tone={job.status === "SUCCEEDED" ? "success" : job.status === "FAILED" || job.status === "INFEASIBLE" ? "danger" : "warning"}>
               {humanizeCode(job.status)}
             </Badge>
-            {job.stale && (
+            {job.status === "QUEUED" && (
+        <Card className="border-[var(--ism-info-border)] bg-[var(--ism-info-bg)] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="font-semibold text-[var(--ism-text)]">Generation job is queued</p>
+            <p className="text-[13px] text-[var(--ism-text-secondary)]">
+              {resumeError ?? job.safeMessage ?? "Click Resume generation if it does not start automatically."}
+            </p>
+          </div>
+          <Button size="sm" variant="primary" loading={resuming} onClick={() => resumeQueuedJob(job.jobId)}>
+            Resume generation
+          </Button>
+        </Card>
+      )}
+
+      {resumeError && job.status !== "QUEUED" && (
+        <ErrorPanel title="Could not resume generation" message={resumeError} onRetry={() => resumeQueuedJob(job.jobId)} />
+      )}
+
+      {job.stale && (
               <Badge tone="warning">
                 <AlertTriangle className="h-3 w-3" /> Read-only stale snapshot (r{job.snapshotConfigRevision} vs r{job.currentConfigRevision})
               </Badge>
@@ -289,6 +352,24 @@ export default function JobDetailPage() {
           )}
         </div>
       </div>
+
+      {job.status === "QUEUED" && (
+        <Card className="border-[var(--ism-info-border)] bg-[var(--ism-info-bg)] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="font-semibold text-[var(--ism-text)]">Generation job is queued</p>
+            <p className="text-[13px] text-[var(--ism-text-secondary)]">
+              {resumeError ?? job.safeMessage ?? "Click Resume generation if it does not start automatically."}
+            </p>
+          </div>
+          <Button size="sm" variant="primary" loading={resuming} onClick={() => resumeQueuedJob(job.jobId)}>
+            Resume generation
+          </Button>
+        </Card>
+      )}
+
+      {resumeError && job.status !== "QUEUED" && (
+        <ErrorPanel title="Could not resume generation" message={resumeError} onRetry={() => resumeQueuedJob(job.jobId)} />
+      )}
 
       {job.stale && (
         <div className="rounded-lg border border-[var(--ism-warning-border)] bg-[var(--ism-warning-bg)] px-4 py-2.5 text-[13px] text-[var(--ism-text)]">
@@ -525,7 +606,17 @@ export default function JobDetailPage() {
                       ))}
                   </select>
                 )}
-                <Button variant="outline" size="sm" onClick={() => setCompact((v) => !v)}>
+                <select
+              aria-label="Teacher name display"
+              value={teacherDisplayMode}
+              onChange={(e) => setTeacherDisplayMode(e.target.value as TeacherDisplayMode)}
+              className="h-8 rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface)] px-2 text-[12px] text-[var(--ism-text)]"
+            >
+              <option value="FULL_NAMES">Full names</option>
+              <option value="CODES">Teacher codes</option>
+              <option value="FULL_NAMES_WITH_CODES">Full names + codes</option>
+            </select>
+            <Button variant="outline" size="sm" onClick={() => setCompact((v) => !v)}>
                   {compact ? "Comfortable" : "Compact"}
                 </Button>
               </div>
@@ -537,7 +628,7 @@ export default function JobDetailPage() {
           ) : mode === "class" ? (
             <>
               <TimetableGrid
-                model={buildClassDisplayModel(indexedPrimary, selectedClassId)}
+                model={buildClassDisplayModel(indexedPrimary, selectedClassId, undefined, teacherDisplayMode)}
                 compact={compact}
                 highlightCode={highlightCode}
                 onSelectLesson={setSelectedLesson}
@@ -559,6 +650,7 @@ export default function JobDetailPage() {
               indexed={indexedPrimary}
               mode="classes"
               compact={compact}
+              teacherDisplayMode={teacherDisplayMode}
               standardFilter={standardFilter}
               search={search}
               onSelectEntity={(id) => {
@@ -571,6 +663,7 @@ export default function JobDetailPage() {
               indexed={indexedPrimary}
               mode="teachers"
               compact={compact}
+              teacherDisplayMode={teacherDisplayMode}
               search={search}
               onSelectEntity={(id) => {
                 setSelectedTeacherId(id);
