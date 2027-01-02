@@ -588,12 +588,42 @@ function ReportGridTable({
       </thead>
       <tbody>
         {unifiedRows.map((rr, ri) => {
+          const dayCells = rows[ri];
           if (rr.separator) {
+            const allSameBreak =
+              dayCells.length > 0 &&
+              dayCells.every(
+                (c) =>
+                  c.state === "BREAK" &&
+                  c.primaryText === dayCells[0].primaryText &&
+                  c.timeRange === dayCells[0].timeRange
+              );
+            if (allSameBreak) {
+              return (
+                <tr key={rr.rowKey}>
+                  <td colSpan={workingDays.length + 1} className="border border-[var(--ism-border)] bg-[var(--ism-surface-muted)] py-1 text-center text-[10.5px] font-medium text-[var(--ism-text-secondary)]">
+                    {rr.label} · {rr.timeRange}
+                  </td>
+                </tr>
+              );
+            }
             return (
               <tr key={rr.rowKey}>
-                <td colSpan={workingDays.length + 1} className="border border-[var(--ism-border)] bg-[var(--ism-surface-muted)] py-1 text-center text-[10.5px] font-medium text-[var(--ism-text-secondary)]">
-                  {rr.label} · {rr.timeRange}
-                </td>
+                <th className="border border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/60 px-1 py-1 text-center text-[10px] font-semibold text-[var(--ism-text-muted)]">
+                  {rr.label}
+                </th>
+                {dayCells.map((c, ci) => (
+                  <td
+                    key={`${rr.rowKey}-${ci}`}
+                    className={
+                      c.state === "BREAK"
+                        ? "border border-[var(--ism-border)] bg-[var(--ism-surface-muted)] px-1 py-1 text-center text-[10px] font-medium text-[var(--ism-text-secondary)] tabular-nums"
+                        : "border border-[var(--ism-border)] bg-[#F8FAFC] px-1 py-1 text-center text-[10px] text-[var(--ism-text-muted)]"
+                    }
+                  >
+                    {c.state === "BREAK" ? `${c.primaryText} · ${c.timeRange ?? c.secondaryText}` : "No break"}
+                  </td>
+                ))}
               </tr>
             );
           }
@@ -601,9 +631,11 @@ function ReportGridTable({
             <tr key={rr.rowKey}>
               <th className="border border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/60 px-1 py-1 text-center font-semibold tabular-nums">
                 {rr.label}
-                <span className="block text-[9.5px] font-normal text-[var(--ism-text-muted)]">{rr.timeRange}</span>
+                <span className="block text-[9.5px] font-normal text-[var(--ism-text-muted)]">
+                  {rr.variesByDay ? "By day" : rr.timeRange}
+                </span>
               </th>
-              {rows[ri].map((cell, ci) => {
+              {dayCells.map((cell, ci) => {
                 const bg =
                   cell.state === "OCCUPIED"
                     ? mono ? "#F3F4F6" : `${cell.colorHex ?? "#2563EB"}1A`
@@ -618,10 +650,15 @@ function ReportGridTable({
                     style={{ backgroundColor: bg }}
                     className="border border-[var(--ism-border)] px-1.5 py-1.5 text-center align-middle"
                   >
+                    {rr.variesByDay && cell.timeRange && (
+                      <div className="mb-0.5 text-[9px] tabular-nums text-[var(--ism-text-muted)]">
+                        {cell.timeRange}
+                      </div>
+                    )}
                     {cell.state === "OCCUPIED" ? (
                       <>
-                        <div className="font-semibold text-[var(--ism-text)] truncate">{cell.primaryText}</div>
-                        <div className="text-[10px] text-[var(--ism-text-secondary)] truncate">{cell.secondaryText}</div>
+                        <div className="font-semibold text-[var(--ism-text)]">{cell.primaryText}</div>
+                        <div className="text-[10px] text-[var(--ism-text-secondary)]">{cell.secondaryText}</div>
                         {cell.note && <div className="text-[9px] text-[var(--ism-text-muted)]">{cell.note}</div>}
                       </>
                     ) : cell.state === "UNAVAILABLE" ? (

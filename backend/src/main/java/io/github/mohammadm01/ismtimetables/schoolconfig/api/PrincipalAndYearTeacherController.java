@@ -1,6 +1,9 @@
 package io.github.mohammadm01.ismtimetables.schoolconfig.api;
 
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.VersionedResult;
+import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeacherDtos.BulkRestoreWorkloadDefaultsApplyResponse;
+import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeacherDtos.BulkRestoreWorkloadDefaultsPreviewResponse;
+import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeacherDtos.BulkRestoreWorkloadDefaultsRequest;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeacherDtos.PrincipalProfileResponse;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeacherDtos.ReplaceTeacherAvailabilityRequest;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeacherDtos.TeacherAvailabilityResponse;
@@ -18,6 +21,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -115,6 +119,28 @@ public class PrincipalAndYearTeacherController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(workload.getWorkloadSummary(school, yearId, teacherId));
+    }
+
+    @PostMapping("/teachers/workload-defaults/preview")
+    public ResponseEntity<BulkRestoreWorkloadDefaultsPreviewResponse> previewBulkRestoreWorkloadDefaults(
+            @PathVariable UUID yearId,
+            @Valid @RequestBody BulkRestoreWorkloadDefaultsRequest body
+    ) {
+        AuthorizedSchool school = tenantPrincipalPort.requireActivePrincipal();
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(workload.previewBulkRestoreWorkloadDefaults(school, yearId, body));
+    }
+
+    @PostMapping("/teachers/workload-defaults/apply")
+    public ResponseEntity<BulkRestoreWorkloadDefaultsApplyResponse> applyBulkRestoreWorkloadDefaults(
+            @PathVariable UUID yearId,
+            @Valid @RequestBody BulkRestoreWorkloadDefaultsRequest body
+    ) {
+        AuthorizedSchool school = tenantPrincipalPort.requireActivePrincipal();
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(workload.applyBulkRestoreWorkloadDefaults(school, yearId, body));
     }
 
     @GetMapping("/principal-profile")

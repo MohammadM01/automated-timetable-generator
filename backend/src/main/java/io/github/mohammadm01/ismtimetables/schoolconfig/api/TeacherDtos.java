@@ -254,4 +254,76 @@ public final class TeacherDtos {
             List<@Valid TeacherSlotPreferenceDto> availability
     ) {
     }
+
+    public record BulkRestoreWorkloadDefaultsRequest(
+            @jakarta.validation.constraints.NotEmpty(message = "Select at least one teacher.")
+            @Size(max = 250, message = "At most 250 teachers can be restored per request.")
+            List<@NotNull UUID> teacherIds,
+
+            Boolean restoreMaxConsecutive,
+            Boolean clearTargets,
+            Boolean clearMinFree,
+            Boolean includePrincipal,
+            Long expectedConfigRevision
+    ) {
+        public boolean effectiveRestoreMaxConsecutive() {
+            return restoreMaxConsecutive == null || restoreMaxConsecutive;
+        }
+
+        public boolean effectiveClearTargets() {
+            return Boolean.TRUE.equals(clearTargets);
+        }
+
+        public boolean effectiveClearMinFree() {
+            return Boolean.TRUE.equals(clearMinFree);
+        }
+
+        public boolean effectiveIncludePrincipal() {
+            return Boolean.TRUE.equals(includePrincipal);
+        }
+    }
+
+    public record BulkRestoreTeacherImpactRow(
+            UUID teacherId,
+            String teacherCode,
+            String displayName,
+            boolean isPrincipalProfile,
+            boolean policyConfigured,
+            boolean teachingEnabled,
+            Integer currentMaxConsecutive,
+            Integer newMaxConsecutive,
+            Integer currentExactTarget,
+            Integer currentPreferredTarget,
+            Integer currentMinFreePerDay,
+            Integer currentMinFreePerWeek,
+            int currentUpperBound,
+            int newUpperBound,
+            int assignedWeeklyPeriods,
+            String status,
+            String reason
+    ) {
+    }
+
+    public record BulkRestoreWorkloadDefaultsPreviewResponse(
+            UUID academicYearId,
+            int schoolDefaultMaxConsecutive,
+            long schedulingConfigRevision,
+            int willUpdateCount,
+            int alreadyDefaultCount,
+            int blockedCount,
+            int skippedCount,
+            boolean canApply,
+            List<BulkRestoreTeacherImpactRow> items
+    ) {
+    }
+
+    public record BulkRestoreWorkloadDefaultsApplyResponse(
+            UUID academicYearId,
+            int updatedCount,
+            int unchangedCount,
+            int skippedCount,
+            long newSchedulingConfigRevision,
+            List<BulkRestoreTeacherImpactRow> items
+    ) {
+    }
 }

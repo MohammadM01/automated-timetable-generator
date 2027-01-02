@@ -4,6 +4,10 @@ import io.github.mohammadm01.ismtimetables.audit.application.AuditCommand;
 import io.github.mohammadm01.ismtimetables.audit.application.AuditService;
 import io.github.mohammadm01.ismtimetables.audit.domain.AuditOutcome;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.VersionedResult;
+import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeacherDtos.BulkRestoreTeacherImpactRow;
+import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeacherDtos.BulkRestoreWorkloadDefaultsApplyResponse;
+import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeacherDtos.BulkRestoreWorkloadDefaultsPreviewResponse;
+import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeacherDtos.BulkRestoreWorkloadDefaultsRequest;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeacherDtos.PrincipalProfileResponse;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeacherDtos.TeacherAvailabilityResponse;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeacherDtos.TeacherWorkloadSummaryResponse;
@@ -20,10 +24,15 @@ import io.github.mohammadm01.ismtimetables.shared.error.ApiException;
 import io.github.mohammadm01.ismtimetables.shared.security.AuthorizedSchool;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -108,7 +117,8 @@ class TeacherWorkloadService implements TeacherOperations.Workload, TeacherOpera
 
         TeacherWorkloadPolicyEntity policy = optPolicy.get();
         CapacityResult cap = computeCapacity(school.getId(), year.getId(), teacher.getId(),
-                TeacherCapacityAssembler.toPolicyInput(policy), settings.isBreakResetsConsecutive());
+                TeacherCapacityAssembler.toPolicyInput(policy, settings.getDefaultMaxConsecutivePeriods()),
+                settings.isBreakResetsConsecutive());
         return new VersionedResult<>(
                 toPolicyResponse(policy, cap, school.getSchedulingConfigRevision()),
                 IfMatchValidator.workloadEtag(policy.getVersionLock())
@@ -233,7 +243,7 @@ class TeacherWorkloadService implements TeacherOperations.Workload, TeacherOpera
         TeacherWorkloadPolicyEntity p = optPolicy.get();
         CapacityResult cap = computeCapacity(
                 school.getId(), yearId, teacherId,
-                TeacherCapacityAssembler.toPolicyInput(p),
+                TeacherCapacityAssembler.toPolicyInput(p, settings.getDefaultMaxConsecutivePeriods()),
                 settings.isBreakResetsConsecutive()
         );
         boolean overloaded = assignedPeriods > cap.effectiveWeeklyUpperBound()
@@ -290,7 +300,7 @@ class TeacherWorkloadService implements TeacherOperations.Workload, TeacherOpera
         TeacherWorkloadPolicyEntity policy = optPolicy.get();
         CapacityResult cap = computeCapacity(
                 school.getId(), year.getId(), teacher.getId(),
-                TeacherCapacityAssembler.toPolicyInput(policy),
+                TeacherCapacityAssembler.toPolicyInput(policy, settings.getDefaultMaxConsecutivePeriods()),
                 settings.isBreakResetsConsecutive()
         );
         return new PrincipalProfileResponse(
@@ -441,7 +451,7 @@ class TeacherWorkloadService implements TeacherOperations.Workload, TeacherOpera
                 req.preferredWeeklyTarget(),
                 req.minFreePeriodsPerDay(),
                 req.minFreePeriodsPerWeek(),
-                req.maxConsecutivePeriods()
+                req.maxConsecutivePeriods() != null ? req.maxConsecutivePeriods() : settings.getDefaultMaxConsecutivePeriods()
         );
 
         CapacityResult capacity = computeCapacity(
@@ -495,6 +505,326 @@ class TeacherWorkloadService implements TeacherOperations.Workload, TeacherOpera
             schoolRepository.saveAndFlush(school);
         }
         return new UpsertResult(entity, capacity, changed);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public BulkRestoreWorkloadDefaultsPreviewResponse previewBulkRestoreWorkloadDefaults(
+            AuthorizedSchool auth,
+            UUID yearId,
+            BulkRestoreWorkloadDefaultsRequest request
+    ) {
+        SchoolEntity school = schoolRepository.findById(auth.schoolId()).orElseThrow(TeacherWorkloadService::notFound);
+        SchoolSettingsEntity settings = settingsRepository.findById(auth.schoolId()).orElseThrow(TeacherWorkloadService::notFound);
+        AcademicYearEntity year = yearRepository.findBySchoolIdAndId(auth.schoolId(), yearId)
+                .orElseThrow(TeacherWorkloadService::notFound);
+
+        BulkPlan plan = buildBulkRestorePlan(school, settings, year, request, false);
+        return new BulkRestoreWorkloadDefaultsPreviewResponse(
+                year.getId(),
+                settings.getDefaultMaxConsecutivePeriods(),
+                school.getSchedulingConfigRevision(),
+                plan.willUpdate(),
+                plan.alreadyDefault(),
+                plan.blocked(),
+                plan.skipped(),
+                plan.blocked() == 0 && plan.willUpdate() > 0,
+                plan.items()
+        );
+    }
+
+    @Override
+    @Transactional
+    public BulkRestoreWorkloadDefaultsApplyResponse applyBulkRestoreWorkloadDefaults(
+            AuthorizedSchool auth,
+            UUID yearId,
+            BulkRestoreWorkloadDefaultsRequest request
+    ) {
+        // Global lock order: schools -> academic_years -> teachers (sorted UUIDs)
+        SchoolEntity school = schoolRepository.findByIdForUpdate(auth.schoolId())
+                .orElseThrow(TeacherWorkloadService::notFound);
+        SchoolSettingsEntity settings = settingsRepository.findById(auth.schoolId())
+                .orElseThrow(TeacherWorkloadService::notFound);
+        AcademicYearEntity year = yearRepository.findBySchoolIdAndIdForUpdate(auth.schoolId(), yearId)
+                .orElseThrow(TeacherWorkloadService::notFound);
+
+        if (year.getStatus() == AcademicYearStatus.ARCHIVED) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "ARCHIVED_ACADEMIC_YEAR",
+                    "Cannot restore workload defaults for an archived academic year."
+            );
+        }
+        if (request.expectedConfigRevision() != null
+                && school.getSchedulingConfigRevision() != request.expectedConfigRevision()) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "CONFIG_REVISION_CONFLICT",
+                    "School configuration changed in another session. Reload the preview before restoring defaults."
+            );
+        }
+
+        BulkPlan plan = buildBulkRestorePlan(school, settings, year, request, true);
+        if (plan.blocked() > 0) {
+            List<ApiException.FieldViolation> violations = plan.items().stream()
+                    .filter(it -> "BLOCKED".equals(it.status()))
+                    .map(it -> new ApiException.FieldViolation(
+                            it.teacherCode() != null ? it.teacherCode() : it.teacherId().toString(),
+                            "WORKLOAD_DEFAULTS_CONFLICT",
+                            it.displayName() + ": " + it.reason()))
+                    .toList();
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    "WORKLOAD_DEFAULTS_CONFLICT",
+                    plan.blocked() + " selected teacher(s) would exceed capacity under school defaults. No changes were applied.",
+                    violations
+            );
+        }
+
+        Instant now = Instant.now(clock);
+        int updated = 0;
+        int unchanged = 0;
+        int skipped = 0;
+        List<BulkRestoreTeacherImpactRow> results = new ArrayList<>(plan.items().size());
+        for (BulkRestoreTarget target : plan.targets()) {
+            BulkRestoreTeacherImpactRow row = target.row();
+            if ("WILL_UPDATE".equals(row.status()) && target.policy() != null) {
+                TeacherWorkloadPolicyEntity p = target.policy();
+                boolean changed = p.applyValues(
+                        p.isTeachingEnabled(),
+                        p.getMaxDailyPeriods(),
+                        p.getMaxWeeklyPeriods(),
+                        target.newExactTarget(),
+                        target.newPreferredTarget(),
+                        target.newMinFreePerDay(),
+                        target.newMinFreePerWeek(),
+                        target.newMaxConsecutiveOverride(),
+                        now
+                );
+                if (changed) {
+                    policyRepository.saveAndFlush(p);
+                    updated++;
+                    results.add(new BulkRestoreTeacherImpactRow(
+                            row.teacherId(), row.teacherCode(), row.displayName(), row.isPrincipalProfile(),
+                            row.policyConfigured(), row.teachingEnabled(), row.currentMaxConsecutive(),
+                            row.newMaxConsecutive(), row.currentExactTarget(), row.currentPreferredTarget(),
+                            row.currentMinFreePerDay(), row.currentMinFreePerWeek(), row.currentUpperBound(),
+                            row.newUpperBound(), row.assignedWeeklyPeriods(), "UPDATED", row.reason()));
+                } else {
+                    unchanged++;
+                    results.add(row);
+                }
+            } else if ("ALREADY_DEFAULT".equals(row.status())) {
+                unchanged++;
+                results.add(row);
+            } else {
+                skipped++;
+                results.add(row);
+            }
+        }
+
+        if (updated > 0) {
+            school.bumpSchedulingConfigRevision(now);
+            schoolRepository.saveAndFlush(school);
+            auditService.record(new AuditCommand(
+                    auth.schoolId(),
+                    auth.userId(),
+                    "TEACHER_WORKLOAD_DEFAULTS_RESTORED",
+                    "teacher_workload_policy",
+                    year.getId(),
+                    AuditOutcome.SUCCESS,
+                    Map.of(
+                            "academicYearId", year.getId().toString(),
+                            "updatedCount", updated,
+                            "skippedCount", skipped,
+                            "restoreMaxConsecutive", request.effectiveRestoreMaxConsecutive(),
+                            "clearTargets", request.effectiveClearTargets(),
+                            "clearMinFree", request.effectiveClearMinFree(),
+                            "includePrincipal", request.effectiveIncludePrincipal(),
+                            "schedulingConfigRevision", school.getSchedulingConfigRevision()
+                    )
+            ));
+        }
+
+        return new BulkRestoreWorkloadDefaultsApplyResponse(
+                year.getId(),
+                updated,
+                unchanged,
+                skipped,
+                school.getSchedulingConfigRevision(),
+                results
+        );
+    }
+
+    private BulkPlan buildBulkRestorePlan(
+            SchoolEntity school,
+            SchoolSettingsEntity settings,
+            AcademicYearEntity year,
+            BulkRestoreWorkloadDefaultsRequest req,
+            boolean lockTeachers
+    ) {
+        if (!req.effectiveRestoreMaxConsecutive() && !req.effectiveClearTargets() && !req.effectiveClearMinFree()) {
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    "VALIDATION_FAILED",
+                    "Select at least one workload override option to restore."
+            );
+        }
+
+        Set<UUID> uniqueIds = new LinkedHashSet<>(req.teacherIds());
+        List<UUID> sortedIds = uniqueIds.stream().sorted(Comparator.comparing(UUID::toString)).toList();
+
+        List<TeacherEntity> teachers = new ArrayList<>(sortedIds.size());
+        for (UUID tid : sortedIds) {
+            Optional<TeacherEntity> opt = lockTeachers
+                    ? teacherRepository.findBySchoolIdAndIdForUpdate(school.getId(), tid)
+                    : teacherRepository.findBySchoolIdAndId(school.getId(), tid);
+            // Cross-tenant or missing teacher ID strictly returns 404 without leaking existence.
+            teachers.add(opt.orElseThrow(TeacherWorkloadService::notFound));
+        }
+
+        int schoolDefaultMaxC = settings.getDefaultMaxConsecutivePeriods();
+        boolean breakResets = settings.isBreakResetsConsecutive();
+
+        List<WorkingDayLayoutEntity> days =
+                dayLayoutRepository.findBySchoolIdAndAcademicYearIdOrderByDayOfWeekAsc(school.getId(), year.getId());
+        List<TimeSlotEntity> slots =
+                timeSlotRepository.findBySchoolIdAndAcademicYearIdOrderByWorkingDayLayoutIdAscSequenceNoAsc(school.getId(), year.getId());
+
+        Map<UUID, TeacherWorkloadPolicyEntity> policyByTeacher = new HashMap<>();
+        for (TeacherWorkloadPolicyEntity p : policyRepository.findBySchoolIdAndAcademicYearId(school.getId(), year.getId())) {
+            policyByTeacher.put(p.getTeacherId(), p);
+        }
+
+        TeachingAssignmentBatchLoader.YearContext ctx = batchLoader.load(school.getId(), year.getId());
+        Map<UUID, Integer> assignedByTeacher = new HashMap<>();
+        for (var tr : ctx.coverage().teacherReconciliations()) {
+            assignedByTeacher.put(tr.teacherId(), tr.assignedWeeklyPeriods());
+        }
+
+        List<BulkRestoreTarget> targets = new ArrayList<>(teachers.size());
+        List<BulkRestoreTeacherImpactRow> items = new ArrayList<>(teachers.size());
+        int willUpdate = 0;
+        int alreadyDefault = 0;
+        int blocked = 0;
+        int skipped = 0;
+
+        for (TeacherEntity t : teachers) {
+            TeacherWorkloadPolicyEntity p = policyByTeacher.get(t.getId());
+            int assigned = assignedByTeacher.getOrDefault(t.getId(), 0);
+            if (p == null) {
+                skipped++;
+                BulkRestoreTeacherImpactRow row = new BulkRestoreTeacherImpactRow(
+                        t.getId(), t.getTeacherCode(), t.getDisplayName(), t.isPrincipalProfile(),
+                        false, false, null, schoolDefaultMaxC,
+                        null, null, null, null, 0, 0, assigned,
+                        "SKIPPED", "No workload policy configured for this academic year."
+                );
+                items.add(row);
+                targets.add(new BulkRestoreTarget(row, null, null, null, null, null, null));
+                continue;
+            }
+            if (t.isPrincipalProfile() && !req.effectiveIncludePrincipal()) {
+                skipped++;
+                int currEff = p.getMaxConsecutivePeriods() != null ? p.getMaxConsecutivePeriods() : schoolDefaultMaxC;
+                BulkRestoreTeacherImpactRow row = new BulkRestoreTeacherImpactRow(
+                        t.getId(), t.getTeacherCode(), t.getDisplayName(), true,
+                        true, p.isTeachingEnabled(), currEff, currEff,
+                        p.getExactWeeklyTarget(), p.getPreferredWeeklyTarget(),
+                        p.getMinFreePeriodsPerDay(), p.getMinFreePeriodsPerWeek(),
+                        0, 0, assigned,
+                        "SKIPPED", "Principal profile protected by default."
+                );
+                items.add(row);
+                targets.add(new BulkRestoreTarget(row, p, p.getMaxConsecutivePeriods(),
+                        p.getExactWeeklyTarget(), p.getPreferredWeeklyTarget(),
+                        p.getMinFreePeriodsPerDay(), p.getMinFreePeriodsPerWeek()));
+                continue;
+            }
+
+            List<TeacherSlotPreferenceEntity> prefs =
+                    preferenceRepository.findBySchoolIdAndAcademicYearIdAndTeacherId(school.getId(), year.getId(), t.getId());
+            CapacityResult currentCap = TeacherCapacityAssembler.evaluate(
+                    days, slots, prefs,
+                    TeacherCapacityAssembler.toPolicyInput(p, schoolDefaultMaxC),
+                    breakResets
+            );
+
+            Integer newMaxCOverride = req.effectiveRestoreMaxConsecutive() ? null : p.getMaxConsecutivePeriods();
+            Integer newExact = req.effectiveClearTargets() ? null : p.getExactWeeklyTarget();
+            Integer newPref = req.effectiveClearTargets() ? null : p.getPreferredWeeklyTarget();
+            Integer newMinFreeDay = req.effectiveClearMinFree() ? null : p.getMinFreePeriodsPerDay();
+            Integer newMinFreeWeek = req.effectiveClearMinFree() ? null : p.getMinFreePeriodsPerWeek();
+
+            boolean changed = !Objects.equals(p.getMaxConsecutivePeriods(), newMaxCOverride)
+                    || !Objects.equals(p.getExactWeeklyTarget(), newExact)
+                    || !Objects.equals(p.getPreferredWeeklyTarget(), newPref)
+                    || !Objects.equals(p.getMinFreePeriodsPerDay(), newMinFreeDay)
+                    || !Objects.equals(p.getMinFreePeriodsPerWeek(), newMinFreeWeek);
+
+            int newEffectiveMaxC = newMaxCOverride != null ? newMaxCOverride : schoolDefaultMaxC;
+            PolicyInput newInput = new PolicyInput(
+                    p.isTeachingEnabled(), p.getMaxDailyPeriods(), p.getMaxWeeklyPeriods(),
+                    newExact, newPref, newMinFreeDay, newMinFreeWeek, newEffectiveMaxC
+            );
+            CapacityResult newCap = TeacherCapacityAssembler.evaluate(days, slots, prefs, newInput, breakResets);
+
+            String status;
+            String reason;
+            if (!changed) {
+                status = "ALREADY_DEFAULT";
+                reason = "Already matches selected school defaults.";
+                alreadyDefault++;
+            } else if (newExact != null && newExact > newCap.effectiveWeeklyUpperBound()) {
+                status = "BLOCKED";
+                reason = "Exact weekly target (" + newExact + ") exceeds new capacity (" + newCap.effectiveWeeklyUpperBound() + ").";
+                blocked++;
+            } else if (p.isTeachingEnabled() && assigned > newCap.effectiveWeeklyUpperBound()) {
+                status = "BLOCKED";
+                reason = "Assigned periods (" + assigned + ") exceed new capacity (" + newCap.effectiveWeeklyUpperBound() + ").";
+                blocked++;
+            } else {
+                status = "WILL_UPDATE";
+                reason = "Restores selected override(s) cleanly.";
+                willUpdate++;
+            }
+
+            BulkRestoreTeacherImpactRow row = new BulkRestoreTeacherImpactRow(
+                    t.getId(), t.getTeacherCode(), t.getDisplayName(), t.isPrincipalProfile(),
+                    true, p.isTeachingEnabled(),
+                    p.getMaxConsecutivePeriods() != null ? p.getMaxConsecutivePeriods() : schoolDefaultMaxC,
+                    newEffectiveMaxC,
+                    p.getExactWeeklyTarget(), p.getPreferredWeeklyTarget(),
+                    p.getMinFreePeriodsPerDay(), p.getMinFreePeriodsPerWeek(),
+                    currentCap.effectiveWeeklyUpperBound(), newCap.effectiveWeeklyUpperBound(),
+                    assigned, status, reason
+            );
+            items.add(row);
+            targets.add(new BulkRestoreTarget(row, p, newMaxCOverride, newExact, newPref, newMinFreeDay, newMinFreeWeek));
+        }
+
+        return new BulkPlan(targets, items, willUpdate, alreadyDefault, blocked, skipped);
+    }
+
+    private record BulkRestoreTarget(
+            BulkRestoreTeacherImpactRow row,
+            TeacherWorkloadPolicyEntity policy,
+            Integer newMaxConsecutiveOverride,
+            Integer newExactTarget,
+            Integer newPreferredTarget,
+            Integer newMinFreePerDay,
+            Integer newMinFreePerWeek
+    ) {
+    }
+
+    private record BulkPlan(
+            List<BulkRestoreTarget> targets,
+            List<BulkRestoreTeacherImpactRow> items,
+            int willUpdate,
+            int alreadyDefault,
+            int blocked,
+            int skipped
+    ) {
     }
 
     private static void validateWorkloadBounds(UpsertWorkloadPolicyRequest req) {

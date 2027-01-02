@@ -62,6 +62,7 @@ export interface ReportCell {
   durationPeriods: number;
   doublePartSecond: boolean;
   note: string | null;
+  timeRange?: string | null;
 }
 
 export interface ReportDay {
@@ -79,6 +80,28 @@ export interface ReportRow {
   teachingSequenceNo: number | null;
   label: string;
   timeRange: string;
+  variesByDay?: boolean;
+  dayTimeRanges?: Record<string, string>;
+}
+
+export interface BellScheduleSlot {
+  sequenceNo: number;
+  teachingSequenceNo: number | null;
+  slotType: string;
+  label: string;
+  startTime: string;
+  endTime: string;
+  durationMinutes: number;
+}
+
+export interface BellScheduleDay {
+  dayOfWeek: number;
+  dayName: string;
+  dayShort: string;
+  workingDay: boolean;
+  teachingPeriodCount: number;
+  windowSummary: string;
+  slots: BellScheduleSlot[];
 }
 
 export interface ClassScheduleTable {
@@ -186,6 +209,7 @@ export interface TimetableReportModel {
     weight: number;
     penalty: number;
   }>;
+  bellSchedule?: BellScheduleDay[];
 }
 
 function parseFilename(header: string | null, fallback: string): string {

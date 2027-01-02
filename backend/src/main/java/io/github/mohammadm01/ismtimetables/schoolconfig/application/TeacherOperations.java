@@ -1,6 +1,9 @@
 package io.github.mohammadm01.ismtimetables.schoolconfig.application;
 
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.SchoolConfigDtos.VersionedResult;
+import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeacherDtos.BulkRestoreWorkloadDefaultsApplyResponse;
+import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeacherDtos.BulkRestoreWorkloadDefaultsPreviewResponse;
+import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeacherDtos.BulkRestoreWorkloadDefaultsRequest;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeacherDtos.CreateTeacherRequest;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeacherDtos.PrincipalProfileResponse;
 import io.github.mohammadm01.ismtimetables.schoolconfig.api.TeacherDtos.ReplaceTeacherAvailabilityRequest;
@@ -68,6 +71,18 @@ public final class TeacherOperations {
                 AuthorizedSchool school,
                 UUID yearId,
                 UUID teacherId
+        );
+
+        BulkRestoreWorkloadDefaultsPreviewResponse previewBulkRestoreWorkloadDefaults(
+                AuthorizedSchool school,
+                UUID yearId,
+                BulkRestoreWorkloadDefaultsRequest request
+        );
+
+        BulkRestoreWorkloadDefaultsApplyResponse applyBulkRestoreWorkloadDefaults(
+                AuthorizedSchool school,
+                UUID yearId,
+                BulkRestoreWorkloadDefaultsRequest request
         );
     }
 

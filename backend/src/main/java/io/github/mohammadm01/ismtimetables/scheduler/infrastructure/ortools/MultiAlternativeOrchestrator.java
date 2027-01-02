@@ -267,14 +267,42 @@ final class MultiAlternativeOrchestrator {
                     chosenOptimal = true;
                     chosenReport = buildSimpleReport(s1Eval, 0L, true, "Stage 1 achieved zero variable penalty (proven optimal).");
                 } else if (s2SliceNanos >= MIN_STAGE2_NANOS) {
-                    CpSatModelBuilder.BuildOutcome s2Built = CpSatModelBuilder.buildOptimizationModel(
-                            prep.indexedProblem(), prep.normalization().demands(), prep.candidateDomain(),
-                            s1Lessons, s1Total, priorSelections, minChanged, cancel);
-                    if (!s2Built.cancelled() && !cancel.isCancelled()) {
+                    // Apply fast hard-feasible local-search polish for the primary alternative (zero diversity cut interference)
+                    List<ScheduledLesson> seedLessons = s1Lessons;
+                    PenaltyEvaluation seedEval = s1Eval;
+                    long seedTotal = s1Total;
+                    boolean polished = false;
+                    if (priorSelections.isEmpty()) {
+                        long polishBudget = Math.min(8_000_000_000L, (long) (s2SliceNanos * 0.28));
+                        TimetableLocalSearchPolisher.PolishResult pr = TimetableLocalSearchPolisher.polish(
+                                problem, prep.indexedProblem(), s1Lessons, s1Eval, attemptSeed,
+                                polishBudget, deadline, cancel
+                        );
+                        if (pr.improved()) {
+                            seedLessons = pr.lessons();
+                            seedEval = pr.eval();
+                            seedTotal = seedEval.totalWeightedPenalty();
+                            polished = true;
+                        }
+                        s2SliceNanos = Math.min(deadline.remainingNanos(), Math.max(0L, attemptBudgetNanos - Math.max(0L, System.nanoTime() - attemptStartNanos)));
+                    }
+                    if (polished && !seenHashes.contains(CanonicalTimetableFingerprint.of(seedLessons).sha256Hex())) {
+                        chosenLessons = seedLessons;
+                        chosenVal = IndependentScheduleValidator.validate(problem, seedLessons);
+                        chosenFp = CanonicalTimetableFingerprint.of(seedLessons);
+                        chosenReport = buildImprovedReport(s1Eval, seedEval, 0L, false);
+                    }
+                    CpSatModelBuilder.BuildOutcome s2Built = s2SliceNanos >= MIN_STAGE2_NANOS
+                            ? CpSatModelBuilder.buildOptimizationModel(
+                                    prep.indexedProblem(), prep.normalization().demands(), prep.candidateDomain(),
+                                    seedLessons, seedTotal, priorSelections, minChanged, cancel)
+                            : null;
+                    if (s2Built != null && !s2Built.cancelled() && !cancel.isCancelled()) {
                         CpSolver s2Solver = new CpSolver();
                         s2Solver.getParameters().setMaxTimeInSeconds(Math.max(0.05, s2SliceNanos / 1_000_000_000.0));
                         s2Solver.getParameters().setNumSearchWorkers(options.numSearchWorkers());
                         s2Solver.getParameters().setRandomSeed((int) (attemptSeed & Integer.MAX_VALUE));
+                        s2Solver.getParameters().setLinearizationLevel(2);
 
                         long s2Start = System.nanoTime();
                         CpSolverStatus s2Raw;
@@ -314,7 +342,7 @@ final class MultiAlternativeOrchestrator {
 
                             if (parityOk && !seenHashes.contains(s2Fp.sha256Hex())) {
                                 long s2Total = s2Val.qualityScore();
-                                if (s2Total < s1Total) {
+                                if (s2Total < seedTotal) {
                                     chosenLessons = s2Lessons;
                                     chosenSelected = CpSatModelBuilder.extractSelectedCandidateIndices(s2Solver, s2Built.registry());
                                     chosenVal = s2Val;
@@ -327,15 +355,17 @@ final class MultiAlternativeOrchestrator {
                                 } else {
                                     chosenOptimal = (s2Native == SolverNativeStatus.OPTIMAL);
                                     chosenStatus = chosenOptimal ? SchedulingStatus.OPTIMAL_PROVEN : SchedulingStatus.FEASIBLE;
-                                    chosenReport = buildSimpleReport(s1Eval, s2Nanos, chosenOptimal,
-                                            chosenOptimal ? "Equal tie; Stage 1 preserved and optimality proved." : "Equal tie; Stage 1 preserved.");
+                                    if (!polished) {
+                                        chosenReport = buildSimpleReport(s1Eval, s2Nanos, chosenOptimal,
+                                                chosenOptimal ? "Equal tie; Stage 1 preserved and optimality proved." : "Equal tie; Stage 1 preserved.");
+                                    }
                                 }
                             } else if (!s2Val.valid()) {
                                 invalidRejected++;
                             } else if (seenHashes.contains(s2Fp.sha256Hex())) {
                                 duplicatesRejected++;
                             }
-                        } else {
+                        } else if (!polished) {
                             chosenReport = buildSimpleReport(s1Eval, s2Nanos, false,
                                     "Stage 2 did not improve within slice; Stage 1 preserved.");
                         }

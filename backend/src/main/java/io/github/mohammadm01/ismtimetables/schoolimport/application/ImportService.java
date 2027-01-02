@@ -696,14 +696,14 @@ public class ImportService {
 
     private static UpsertWorkloadPolicyRequest toWorkloadReq(WorkloadRow w, boolean isPrincipal) {
         if (w == null) {
-            return new UpsertWorkloadPolicyRequest(true, isPrincipal ? 2 : 6, isPrincipal ? 7 : 33, null, null, 0, null, isPrincipal ? 2 : 4);
+            return new UpsertWorkloadPolicyRequest(true, isPrincipal ? 2 : 6, isPrincipal ? 7 : 33, null, null, 0, null, isPrincipal ? 2 : null);
         }
         int maxD = w.maxDailyPeriods() != null ? w.maxDailyPeriods() : (w.teachingEnabled() ? (isPrincipal ? 2 : 6) : 0);
         int maxW = w.maxWeeklyPeriods() != null ? w.maxWeeklyPeriods() : (w.teachingEnabled() ? (isPrincipal ? 7 : 33) : 0);
         return new UpsertWorkloadPolicyRequest(
                 w.teachingEnabled(), maxD, maxW, null, w.targetWeeklyPeriods(),
                 w.minFreePeriodsPerDay() != null ? w.minFreePeriodsPerDay() : 0, null,
-                w.maxConsecutivePeriods() != null ? w.maxConsecutivePeriods() : (isPrincipal ? 2 : 4)
+                w.maxConsecutivePeriods() != null ? w.maxConsecutivePeriods() : (isPrincipal ? 2 : null)
         );
     }
 

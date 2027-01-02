@@ -1,5 +1,7 @@
 package io.github.mohammadm01.ismtimetables.reporting.infrastructure;
 
+import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.BellScheduleDay;
+import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.BellScheduleSlot;
 import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.CellState;
 import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.ClassScheduleTable;
 import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.ColorMode;
@@ -143,6 +145,10 @@ public class ExcelReportRenderer {
         entries.add(new IndexEntry("Analytical Reports", "Teacher Free-Period Report", freeName, model.stats().totalTeacherFreePeriods() + " free slots"));
         String legName = writeLegendSheet(wb, styles, usedNames, model);
         entries.add(new IndexEntry("Reference", "Subject & Teacher Code Legend", legName, model.subjectLegend().size() + " subjects, " + model.teacherLegend().size() + " teachers"));
+        if (!model.bellSchedule().isEmpty()) {
+            String bellName = writeBellScheduleSheet(wb, styles, usedNames, model);
+            entries.add(new IndexEntry("Reference", "Weekly Bell Schedule", bellName, model.workingDays().size() + " working day(s)"));
+        }
 
         populateCoverSheet(cover, styles, model, entries.size() + 2);
         populateIndexSheet(wb, index, styles, model, entries);
@@ -309,53 +315,79 @@ public class ExcelReportRenderer {
         r = writeMergedBanner(s, st, r, 0, colCount - 1, ReportSanitizers.safeExcelText(sub), st.subBanner, 18);
 
         Row hdr = s.createRow(r++);
-        hdr.setHeightInPoints(22);
+        hdr.setHeightInPoints(30);
         writeCell(hdr, 0, "Period / Time", st.tableHeader);
         for (int i = 0; i < m.workingDays().size(); i++) {
             ReportDay d = m.workingDays().get(i);
-            writeCell(hdr, i + 1, d.dayName() + " (" + c.dailyOccupied().getOrDefault(d.dayOfWeek(), 0) + "P)", st.tableHeader);
+            String win = dayWindow(m, d.dayOfWeek());
+            String dHdr = d.dayName() + " (" + c.dailyOccupied().getOrDefault(d.dayOfWeek(), 0) + "P)"
+                    + (win.isEmpty() ? "" : "\n" + win);
+            writeCell(hdr, i + 1, dHdr, st.tableHeader);
         }
 
         for (int ri = 0; ri < m.unifiedRows().size(); ri++) {
             ReportRow rr = m.unifiedRows().get(ri);
+            List<ReportCell> cells = c.rows().get(ri);
             Row row = s.createRow(r++);
             if (rr.separator()) {
-                row.setHeightInPoints(18);
+                row.setHeightInPoints(24);
+                boolean allSameBreak = cells.stream().allMatch(rc ->
+                        rc.state() == CellState.BREAK
+                                && rc.primaryText().equals(cells.get(0).primaryText())
+                                && java.util.Objects.equals(rc.timeRange(), cells.get(0).timeRange()));
                 writeCell(row, 0, rr.label(), st.breakStyle);
-                Cell firstBreak = row.createCell(1);
-                firstBreak.setCellValue(ReportSanitizers.safeExcelText(rr.label() + " · " + rr.timeRange()));
-                firstBreak.setCellStyle(st.breakStyle);
-                for (int ci = 2; ci < colCount; ci++) {
-                    Cell bc = row.createCell(ci);
-                    bc.setCellStyle(st.breakStyle);
-                }
-                if (colCount > 2) {
-                    s.addMergedRegion(new CellRangeAddress(row.getRowNum(), row.getRowNum(), 1, colCount - 1));
+                if (allSameBreak) {
+                    Cell firstBreak = row.createCell(1);
+                    firstBreak.setCellValue(ReportSanitizers.safeExcelText(rr.label() + " · " + rr.timeRange()));
+                    firstBreak.setCellStyle(st.breakStyle);
+                    for (int ci = 2; ci < colCount; ci++) {
+                        row.createCell(ci).setCellStyle(st.breakStyle);
+                    }
+                    if (colCount > 2) {
+                        s.addMergedRegion(new CellRangeAddress(row.getRowNum(), row.getRowNum(), 1, colCount - 1));
+                    }
+                } else {
+                    for (int ci = 0; ci < cells.size(); ci++) {
+                        ReportCell rc = cells.get(ci);
+                        Cell cell = row.createCell(ci + 1);
+                        if (rc.state() == CellState.BREAK) {
+                            cell.setCellValue(ReportSanitizers.safeExcelText(rc.primaryText() + "\n" + rc.secondaryText()));
+                            cell.setCellStyle(st.breakStyle);
+                        } else {
+                            cell.setCellValue("No break");
+                            cell.setCellStyle(st.nonExistentStyle);
+                        }
+                    }
                 }
                 continue;
             }
-            row.setHeightInPoints(38);
-            writeCell(row, 0, ReportSanitizers.safeExcelText(rr.label() + "\n" + rr.timeRange()), st.periodLabel);
-            List<ReportCell> cells = c.rows().get(ri);
+            boolean varies = rr.variesByDay();
+            int maxLines = varies ? 4 : 3;
+            String pTime = varies ? "By day" : rr.timeRange();
+            writeCell(row, 0, ReportSanitizers.safeExcelText(rr.label() + "\n" + pTime), st.periodLabel);
             for (int ci = 0; ci < cells.size(); ci++) {
                 ReportCell rc = cells.get(ci);
                 Cell cell = row.createCell(ci + 1);
                 if (rc.state() == CellState.OCCUPIED) {
-                    String text = rc.primaryText() + "\n" + rc.secondaryText()
+                    String prefix = (varies && rc.timeRange() != null && !rc.timeRange().isEmpty())
+                            ? rc.timeRange() + "\n" : "";
+                    String text = prefix + rc.primaryText() + "\n" + rc.secondaryText()
                             + (rc.note() != null ? "\n[" + rc.note() + "]" : "");
+                    maxLines = Math.max(maxLines, wrappedLineCount(rc.secondaryText(), 19) + (varies ? 3 : 2));
                     cell.setCellValue(ReportSanitizers.safeExcelText(text));
                     cell.setCellStyle(st.subjectStyle(rc.colorHex(), rc.locked()));
                 } else if (rc.state() == CellState.UNAVAILABLE) {
-                    cell.setCellValue("Unavailable");
+                    cell.setCellValue(varies && rc.timeRange() != null ? rc.timeRange() + "\nUnavailable" : "Unavailable");
                     cell.setCellStyle(st.unavailableStyle);
                 } else if (rc.state() == CellState.UNUSED_CLASS_PERIOD) {
-                    cell.setCellValue("Unused");
+                    cell.setCellValue(varies && rc.timeRange() != null ? rc.timeRange() + "\nUnused" : "Unused");
                     cell.setCellStyle(st.freeStyle);
                 } else {
                     cell.setCellValue("—");
                     cell.setCellStyle(st.nonExistentStyle);
                 }
             }
+            row.setHeightInPoints(Math.max(varies ? 48f : 38f, maxLines * 12.5f + 6f));
         }
 
         s.createFreezePane(1, 3);
@@ -388,50 +420,75 @@ public class ExcelReportRenderer {
         r = writeMergedBanner(s, st, r, 0, colCount - 1, ReportSanitizers.safeExcelText(sub), st.subBanner, 18);
 
         Row hdr = s.createRow(r++);
-        hdr.setHeightInPoints(22);
+        hdr.setHeightInPoints(30);
         writeCell(hdr, 0, "Period / Time", st.tableHeader);
         for (int i = 0; i < m.workingDays().size(); i++) {
             ReportDay d = m.workingDays().get(i);
-            writeCell(hdr, i + 1, d.dayName(), st.tableHeader);
+            String win = dayWindow(m, d.dayOfWeek());
+            writeCell(hdr, i + 1, d.dayName() + (win.isEmpty() ? "" : "\n" + win), st.tableHeader);
         }
 
         for (int ri = 0; ri < m.unifiedRows().size(); ri++) {
             ReportRow rr = m.unifiedRows().get(ri);
+            List<ReportCell> cells = t.rows().get(ri);
             Row row = s.createRow(r++);
             if (rr.separator()) {
-                row.setHeightInPoints(18);
+                row.setHeightInPoints(24);
+                boolean allSameBreak = cells.stream().allMatch(rc ->
+                        rc.state() == CellState.BREAK
+                                && rc.primaryText().equals(cells.get(0).primaryText())
+                                && java.util.Objects.equals(rc.timeRange(), cells.get(0).timeRange()));
                 writeCell(row, 0, rr.label(), st.breakStyle);
-                Cell firstBreak = row.createCell(1);
-                firstBreak.setCellValue(ReportSanitizers.safeExcelText(rr.label() + " · " + rr.timeRange()));
-                firstBreak.setCellStyle(st.breakStyle);
-                for (int ci = 2; ci < colCount; ci++) row.createCell(ci).setCellStyle(st.breakStyle);
-                if (colCount > 2) {
-                    s.addMergedRegion(new CellRangeAddress(row.getRowNum(), row.getRowNum(), 1, colCount - 1));
+                if (allSameBreak) {
+                    Cell firstBreak = row.createCell(1);
+                    firstBreak.setCellValue(ReportSanitizers.safeExcelText(rr.label() + " · " + rr.timeRange()));
+                    firstBreak.setCellStyle(st.breakStyle);
+                    for (int ci = 2; ci < colCount; ci++) row.createCell(ci).setCellStyle(st.breakStyle);
+                    if (colCount > 2) {
+                        s.addMergedRegion(new CellRangeAddress(row.getRowNum(), row.getRowNum(), 1, colCount - 1));
+                    }
+                } else {
+                    for (int ci = 0; ci < cells.size(); ci++) {
+                        ReportCell rc = cells.get(ci);
+                        Cell cell = row.createCell(ci + 1);
+                        if (rc.state() == CellState.BREAK) {
+                            cell.setCellValue(ReportSanitizers.safeExcelText(rc.primaryText() + "\n" + rc.secondaryText()));
+                            cell.setCellStyle(st.breakStyle);
+                        } else {
+                            cell.setCellValue("No break");
+                            cell.setCellStyle(st.nonExistentStyle);
+                        }
+                    }
                 }
                 continue;
             }
-            row.setHeightInPoints(38);
-            writeCell(row, 0, ReportSanitizers.safeExcelText(rr.label() + "\n" + rr.timeRange()), st.periodLabel);
-            List<ReportCell> cells = t.rows().get(ri);
+            boolean varies = rr.variesByDay();
+            int maxLines = varies ? 4 : 3;
+            String pTime = varies ? "By day" : rr.timeRange();
+            writeCell(row, 0, ReportSanitizers.safeExcelText(rr.label() + "\n" + pTime), st.periodLabel);
             for (int ci = 0; ci < cells.size(); ci++) {
                 ReportCell rc = cells.get(ci);
                 Cell cell = row.createCell(ci + 1);
                 if (rc.state() == CellState.OCCUPIED) {
-                    String text = rc.primaryText() + "\n" + rc.secondaryText()
+                    String prefix = (varies && rc.timeRange() != null && !rc.timeRange().isEmpty())
+                            ? rc.timeRange() + "\n" : "";
+                    String text = prefix + rc.primaryText() + "\n" + rc.secondaryText()
                             + (rc.note() != null ? "\n[" + rc.note() + "]" : "");
+                    maxLines = Math.max(maxLines, wrappedLineCount(rc.secondaryText(), 19) + (varies ? 3 : 2));
                     cell.setCellValue(ReportSanitizers.safeExcelText(text));
                     cell.setCellStyle(st.subjectStyle(rc.colorHex(), rc.locked()));
                 } else if (rc.state() == CellState.UNAVAILABLE) {
-                    cell.setCellValue("Unavailable");
+                    cell.setCellValue(varies && rc.timeRange() != null ? rc.timeRange() + "\nUnavailable" : "Unavailable");
                     cell.setCellStyle(st.unavailableStyle);
                 } else if (rc.state() == CellState.FREE) {
-                    cell.setCellValue("Free");
+                    cell.setCellValue(varies && rc.timeRange() != null ? rc.timeRange() + "\nFree" : "Free");
                     cell.setCellStyle(st.freeStyle);
                 } else {
                     cell.setCellValue("—");
                     cell.setCellStyle(st.nonExistentStyle);
                 }
             }
+            row.setHeightInPoints(Math.max(varies ? 48f : 38f, maxLines * 12.5f + 6f));
         }
 
         // Daily workload footer row
@@ -851,6 +908,75 @@ public class ExcelReportRenderer {
         Cell cell = row.createCell(col);
         cell.setCellValue(value);
         cell.setCellStyle(style);
+    }
+
+    private static String dayWindow(TimetableReportModel m, int dow) {
+        for (BellScheduleDay d : m.bellSchedule()) {
+            if (d.dayOfWeek() == dow && d.workingDay()) return d.windowSummary();
+        }
+        return "";
+    }
+
+    private String writeBellScheduleSheet(
+            XSSFWorkbook wb,
+            StylePalette st,
+            Set<String> used,
+            TimetableReportModel m
+    ) {
+        String name = ReportSanitizers.uniqueSheetName("Bell Schedule", used);
+        Sheet s = wb.createSheet(name);
+        s.setColumnWidth(0, 14 * 256);
+        s.setColumnWidth(1, 16 * 256);
+        s.setColumnWidth(2, 10 * 256);
+        s.setColumnWidth(3, 14 * 256);
+        s.setColumnWidth(4, 18 * 256);
+        s.setColumnWidth(5, 13 * 256);
+        s.setColumnWidth(6, 13 * 256);
+        s.setColumnWidth(7, 13 * 256);
+
+        int r = 0;
+        r = writeMergedBanner(s, st, r, 0, 7,
+                ReportSanitizers.safeExcelText(m.header().schoolName() + " — Weekly Bell Schedule"), st.titleBanner, 26);
+        r = writeMergedBanner(s, st, r, 0, 7,
+                ReportSanitizers.safeExcelText("AY " + m.header().academicYearLabel()
+                        + "  ·  Exact day-by-day timings from the immutable timetable snapshot"), st.subBanner, 18);
+
+        Row hdr = s.createRow(r++);
+        hdr.setHeightInPoints(22);
+        String[] cols = {"Day", "Window", "Seq #", "Type", "Label", "Start", "End", "Minutes"};
+        for (int i = 0; i < cols.length; i++) writeCell(hdr, i, cols[i], st.tableHeader);
+
+        for (BellScheduleDay d : m.bellSchedule()) {
+            if (!d.workingDay() || d.slots().isEmpty()) {
+                Row row = s.createRow(r++);
+                row.setHeightInPoints(19);
+                writeCell(row, 0, d.dayName(), st.cellLeft);
+                writeCell(row, 1, "Closed", st.nonExistentStyle);
+                writeCell(row, 2, "—", st.nonExistentStyle);
+                writeCell(row, 3, "CLOSED", st.nonExistentStyle);
+                writeCell(row, 4, "School Closed", st.nonExistentStyle);
+                writeCell(row, 5, "—", st.nonExistentStyle);
+                writeCell(row, 6, "—", st.nonExistentStyle);
+                writeNum(row, 7, 0, st.nonExistentStyle);
+                continue;
+            }
+            for (BellScheduleSlot sl : d.slots()) {
+                Row row = s.createRow(r++);
+                row.setHeightInPoints(19);
+                CellStyle base = "TEACHING".equals(sl.slotType()) ? st.cellCenter : st.breakStyle;
+                writeCell(row, 0, d.dayName(), st.cellLeft);
+                writeCell(row, 1, d.windowSummary(), st.cellCenter);
+                writeNum(row, 2, sl.sequenceNo(), base);
+                writeCell(row, 3, sl.slotType(), base);
+                writeCell(row, 4, ReportSanitizers.safeExcelText(sl.label()), base);
+                writeCell(row, 5, sl.startTime(), base);
+                writeCell(row, 6, sl.endTime(), base);
+                writeNum(row, 7, sl.durationMinutes(), base);
+            }
+        }
+        s.createFreezePane(0, 3);
+        configurePrint(s, true, 1, 0, 0, 2, r, 7, "Bell Schedule");
+        return name;
     }
 
     private static void writeAny(Row row, int col, Object value, CellStyle style) {

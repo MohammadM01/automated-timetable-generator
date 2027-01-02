@@ -145,11 +145,16 @@ public class RoomScheduleService {
             for (UUID sid : l.occupiedSlotIds()) {
                 TimeSlotSpec ts = slotById.get(sid);
                 int dow = ts != null ? ts.dayOfWeek() : 1;
-                int seq = ts != null ? ts.sequenceNo() : 0;
+                int tSeq = ts != null ? ts.teachingSequenceNo() : 0;
                 String dayLbl = DayOfWeek.of(Math.max(1, Math.min(7, dow))).name().substring(0, 3);
-                String slotLbl = "P" + seq + (ts != null ? " (" + ts.startTime() + ")" : "");
+                String timeRange = ts != null && ts.startTime() != null && !ts.startTime().isBlank()
+                        ? (ts.endTime() != null && !ts.endTime().isBlank()
+                                ? ts.startTime() + "–" + ts.endTime()
+                                : ts.startTime())
+                        : "";
+                String slotLbl = "P" + tSeq + (timeRange.isEmpty() ? "" : " (" + timeRange + ")");
                 cells.add(new RoomScheduleCell(
-                        code, name, dayLbl, dow, slotLbl, seq,
+                        code, name, dayLbl, dow, slotLbl, tSeq,
                         classNames.getOrDefault(l.classSectionId(), "Class"),
                         subjectCodes.getOrDefault(l.subjectId(), "SUBJ"),
                         teacherNames.getOrDefault(l.teacherId(), "Teacher")

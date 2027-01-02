@@ -763,6 +763,10 @@ export default function JobDetailPage() {
               workingDayNumbers={workingDayNumbers}
               classClashCount={indexedPrimary.classClashCount}
               teacherClashCount={indexedPrimary.teacherClashCount}
+              onSelectTeacher={(id) => {
+                setSelectedTeacherId(id);
+                setMode("teacher");
+              }}
             />
           ) : null}
         </Card>

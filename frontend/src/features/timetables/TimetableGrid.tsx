@@ -68,34 +68,46 @@ export function TimetableGrid({
         </div>
       )}
 
-      {/* Mobile full-width single-day card list (< lg) — full teacher names wrap naturally */}
+      {/* Mobile full-width single-day card list (< lg) — full teacher names wrap naturally, exact day timings */}
       {selectedDay && (
         <div className="space-y-2 lg:hidden">
+          {selectedDay.dayScheduleSummary && (
+            <div className="flex items-center justify-between rounded-md bg-[var(--ism-surface-muted)]/70 px-3 py-1.5 text-[11.5px] font-medium text-[var(--ism-text-secondary)]">
+              <span>{selectedDay.label}</span>
+              <span className="tabular-nums text-[var(--ism-text-muted)]">{selectedDay.dayScheduleSummary}</span>
+            </div>
+          )}
           {model.rows.map((row) => {
+            const cell: TimetableCellData = model.cells[`${selectedDay.dayId}:${row.rowId}`] ?? {
+              kind: "nonexistent",
+            };
             if (row.kind === "separator") {
+              if (cell.kind !== "separator") return null; // Never show Lunch on a day without Lunch (e.g. Friday)!
               return (
                 <div
                   key={row.rowId}
                   className="flex items-center justify-center gap-1.5 rounded-lg bg-[var(--ism-surface-muted)] py-1.5 text-[12px] font-medium text-[var(--ism-text-secondary)]"
                 >
                   <Coffee className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  {row.label}
-                  {row.timeRange && <span className="text-[var(--ism-text-muted)]">· {row.timeRange}</span>}
+                  {cell.label}
+                  {cell.timeRange && <span className="text-[var(--ism-text-muted)]">· {cell.timeRange}</span>}
                 </div>
               );
             }
-
-            const cell: TimetableCellData = model.cells[`${selectedDay.dayId}:${row.rowId}`] ?? {
-              kind: "nonexistent",
-            };
+            const exactStart =
+              cell.kind !== "nonexistent" && cell.kind !== "separator" && cell.slotTimeRange
+                ? cell.slotTimeRange.split("–")[0]
+                : row.timeRange && !row.variesByDay
+                  ? row.timeRange.split("–")[0]
+                  : "";
 
             return (
               <div key={row.rowId} className="grid grid-cols-[68px_1fr] items-stretch gap-2.5">
                 <div className="flex flex-col items-center justify-center rounded-lg bg-[var(--ism-surface-muted)]/60 px-1.5 py-2 text-center tabular-nums">
                   <span className="text-[12.5px] font-semibold text-[var(--ism-text)]">{row.label}</span>
-                  {row.timeRange && (
+                  {exactStart && (
                     <span className="mt-0.5 text-[10px] leading-tight text-[var(--ism-text-muted)]">
-                      {row.timeRange.split("–")[0]}
+                      {exactStart}
                     </span>
                   )}
                 </div>
@@ -167,7 +179,12 @@ export function TimetableGrid({
                   key={d.dayId}
                   className="bg-[var(--ism-surface)] py-2 text-center text-[12.5px] font-semibold text-[var(--ism-text-secondary)]"
                 >
-                  <span>{d.label}</span>
+                  <span className="block">{d.label}</span>
+                  {d.dayScheduleSummary && !compact && (
+                    <span className="block text-[10px] font-normal text-[var(--ism-text-muted)] tabular-nums">
+                      {d.dayScheduleSummary}
+                    </span>
+                  )}
                 </th>
               ))}
             </tr>
@@ -175,18 +192,56 @@ export function TimetableGrid({
           <tbody>
             {model.rows.map((row) => {
               if (row.kind === "separator") {
+                const dayCells = model.days.map((d) => model.cells[`${d.dayId}:${row.rowId}`]);
+                const allSameBreak =
+                  dayCells.length > 0 &&
+                  dayCells.every(
+                    (c): c is Extract<TimetableCellData, { kind: "separator" }> =>
+                      c?.kind === "separator" &&
+                      c.label === (dayCells[0]?.kind === "separator" ? dayCells[0].label : "") &&
+                      c.timeRange === (dayCells[0]?.kind === "separator" ? dayCells[0].timeRange : "")
+                  );
+                if (allSameBreak) {
+                  return (
+                    <tr key={row.rowId}>
+                      <td
+                        colSpan={model.days.length + 1}
+                        className="rounded-md bg-[var(--ism-surface-muted)] py-1.5 text-center text-[11.5px] font-medium text-[var(--ism-text-secondary)]"
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <Coffee className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          {row.label}
+                          {row.timeRange && <span className="text-[var(--ism-text-muted)]">· {row.timeRange}</span>}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                }
                 return (
                   <tr key={row.rowId}>
-                    <td
-                      colSpan={model.days.length + 1}
-                      className="rounded-md bg-[var(--ism-surface-muted)] py-1.5 text-center text-[11.5px] font-medium text-[var(--ism-text-secondary)]"
+                    <th
+                      scope="row"
+                      className="sticky left-0 z-10 bg-[var(--ism-surface)] px-1 py-1 text-center align-middle text-[10.5px] font-semibold text-[var(--ism-text-muted)]"
                     >
-                      <span className="inline-flex items-center gap-1.5">
-                        <Coffee className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        {row.label}
-                        {row.timeRange && <span className="text-[var(--ism-text-muted)]">· {row.timeRange}</span>}
-                      </span>
-                    </td>
+                      {row.label}
+                    </th>
+                    {model.days.map((d, di) => {
+                      const c = dayCells[di];
+                      return (
+                        <td key={d.dayId} className="align-middle">
+                          {c?.kind === "separator" ? (
+                            <div className="flex min-h-[30px] items-center justify-center gap-1 rounded-md bg-[var(--ism-surface-muted)] px-1.5 py-1 text-[10.5px] font-medium text-[var(--ism-text-secondary)] tabular-nums">
+                              <Coffee className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              <span>{c.timeRange || c.label}</span>
+                            </div>
+                          ) : (
+                            <div className="ism-closed-hatch flex min-h-[30px] items-center justify-center rounded-md text-[10px] text-[var(--ism-text-muted)]">
+                              No break
+                            </div>
+                          )}
+                        </td>
+                      );
+                    })}
                   </tr>
                 );
               }
@@ -200,7 +255,7 @@ export function TimetableGrid({
                     <div>{row.label}</div>
                     {row.timeRange && !compact && (
                       <div className="mt-0.5 text-[10px] font-normal text-[var(--ism-text-muted)]">
-                        {row.timeRange}
+                        {row.variesByDay ? "By day" : row.timeRange}
                       </div>
                     )}
                   </th>
@@ -224,20 +279,30 @@ export function TimetableGrid({
                         ) : cell.kind === "unavailable" ? (
                           <div
                             className={cn(
-                              "flex w-full items-center justify-center rounded-[7px] border border-dashed border-[var(--ism-warning-border)] bg-[var(--ism-warning-bg)] px-2 py-2 text-center text-[11.5px] font-medium text-[var(--ism-warning)]",
+                              "flex w-full flex-col items-center justify-center rounded-[7px] border border-dashed border-[var(--ism-warning-border)] bg-[var(--ism-warning-bg)] px-2 py-2 text-center text-[11.5px] font-medium text-[var(--ism-warning)]",
                               compact ? "min-h-[38px]" : "min-h-[62px]"
                             )}
                           >
-                            {cell.label || "Unavailable"}
+                            {row.variesByDay && cell.slotTimeRange && !compact && (
+                              <span className="mb-0.5 text-[9.5px] font-normal tabular-nums text-[var(--ism-text-muted)]">
+                                {cell.slotTimeRange}
+                              </span>
+                            )}
+                            <span>{cell.label || "Unavailable"}</span>
                           </div>
                         ) : cell.kind === "free" ? (
                           <div
                             className={cn(
-                              "flex w-full items-center justify-center rounded-[7px] border border-dashed border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/55 text-[11.5px] text-[var(--ism-text-muted)]",
+                              "flex w-full flex-col items-center justify-center rounded-[7px] border border-dashed border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/55 text-[11.5px] text-[var(--ism-text-muted)]",
                               compact ? "min-h-[38px]" : "min-h-[62px]"
                             )}
                           >
-                            {compact ? "Free" : "Free period"}
+                            {row.variesByDay && cell.slotTimeRange && !compact && (
+                              <span className="mb-0.5 text-[9.5px] font-normal tabular-nums">
+                                {cell.slotTimeRange}
+                              </span>
+                            )}
+                            <span>{compact ? "Free" : "Free period"}</span>
                           </div>
                         ) : cell.kind === "lesson" ? (
                           <button
@@ -258,6 +323,11 @@ export function TimetableGrid({
                               highlightCode === cell.subjectCode && "ring-2 ring-[var(--lesson-color)]"
                             )}
                           >
+                            {row.variesByDay && cell.slotTimeRange && !compact && (
+                              <span className="mb-0.5 text-[9.5px] font-medium tabular-nums text-[var(--ism-text-muted)]">
+                                {cell.slotTimeRange}
+                              </span>
+                            )}
                             <span
                               className={cn(
                                 "w-full break-words font-bold tracking-[-0.01em] leading-snug text-[var(--ism-text)]",

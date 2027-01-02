@@ -330,11 +330,34 @@ public final class CpSatSchedulingEngine implements SchedulingEngine {
             );
         }
 
-        // Build fresh Stage 2 model with exact weighted soft objective + Stage 1 identity-mapped hints + upper bound
+        // Fast deterministic hard-feasible local-search warm-start polish (strictly bounded, zero deps,
+        // independently validated before feeding into CP-SAT Stage 2).
+        long polishBudgetNanos = Math.min(8_000_000_000L, (long) (deadline.remainingNanos() * 0.28));
+        TimetableLocalSearchPolisher.PolishResult polish = TimetableLocalSearchPolisher.polish(
+                problem, prep.indexedProblem(), s1Lessons, s1Eval, options.randomSeed(),
+                polishBudgetNanos, deadline, cancel
+        );
+        List<ScheduledLesson> seedLessons = polish.lessons();
+        PenaltyEvaluation seedEval = polish.eval();
+        long seedTotal = seedEval.totalWeightedPenalty();
+        if (polish.improved()) {
+            log.info("Stage 2 local-search polish improved penalty {} -> {} (gaps {} -> {}) in {} ms ({} iters).",
+                    s1Total, seedTotal,
+                    s1Eval.rawPenaltyOf(SoftConstraintId.CON_S02),
+                    seedEval.rawPenaltyOf(SoftConstraintId.CON_S02),
+                    polish.elapsedNanos() / 1_000_000L, polish.iterations());
+        }
+
+        if (cancel.isCancelled()) {
+            return cancelledResult("Cancelled during Stage 2 local-search polish.",
+                    prepNanos, s1BuildNanos, s1SolveNanos + polish.elapsedNanos(), totalStartNanos, s1Stats);
+        }
+
+        // Build fresh Stage 2 model with exact weighted soft objective + warm-start hints + tight upper bound
         long s2BuildStart = System.nanoTime();
         CpSatModelBuilder.BuildOutcome s2Built = CpSatModelBuilder.buildOptimizationModel(
                 prep.indexedProblem(), prep.normalization().demands(), prep.candidateDomain(),
-                s1Lessons, s1Total, cancel);
+                seedLessons, seedTotal, cancel);
         long s2BuildNanos = Math.max(0L, System.nanoTime() - s2BuildStart);
         SolverModelStatistics s2Stats = s2Built.statistics();
         if (s2Built.cancelled() || cancel.isCancelled()) {
@@ -370,6 +393,7 @@ public final class CpSatSchedulingEngine implements SchedulingEngine {
         s2Solver.getParameters().setMaxTimeInSeconds(Math.max(0.05, deadline.remainingSeconds()));
         s2Solver.getParameters().setNumSearchWorkers(options.numSearchWorkers());
         s2Solver.getParameters().setRandomSeed((int) (options.randomSeed() & Integer.MAX_VALUE));
+        s2Solver.getParameters().setLinearizationLevel(2);
 
         long s2SolveStart = System.nanoTime();
         CpSolverStatus s2RawStatus;
@@ -406,15 +430,27 @@ public final class CpSatSchedulingEngine implements SchedulingEngine {
 
         if (!s2HasCandidate) {
             if (s2Native == SolverNativeStatus.UNKNOWN) {
-                String note = "Stage 2 timed out without finding an improved candidate; Stage 1 incumbent preserved.";
-                TimetableQualityReport qr = fallbackReport(s1Eval, note, true, s1BuildNanos, s1SolveNanos,
-                        s2BuildNanos, s2SolveNanos, s1Stats.decisionVariables(), s2Stats, s2Branches, s2Conflicts);
+                String note = polish.improved()
+                        ? "Stage 2 local-search polish improved penalty (" + s1Total + " -> " + seedTotal
+                                + "); CP-SAT timed out before finding a further improvement."
+                        : "Stage 2 timed out without finding an improved candidate; Stage 1 incumbent preserved.";
+                TimetableQualityReport qr = new TimetableQualityReport(
+                        s1Total, seedTotal, s1Total - seedTotal,
+                        s1Total > 0L ? ((s1Total - seedTotal) * 100.0) / s1Total : null,
+                        seedEval.variableWeightedPenalty(), seedEval.constantWeightedPenalty(),
+                        null, null, false, polish.improved(), true, polish.improved(), true, note,
+                        s1Eval.breakdown(), seedEval.breakdown(),
+                        s1BuildNanos, s1SolveNanos, s2BuildNanos, s2SolveNanos + polish.elapsedNanos(),
+                        s1Stats.decisionVariables(), s2Stats.auxiliaryVariables(), s2Stats.totalConstraints(),
+                        s2Branches, s2Conflicts
+                );
                 return new SchedulingResult(
                         SchedulingStatus.TIMED_OUT_WITH_INCUMBENT,
-                        s1Lessons,
-                        s1Total,
+                        seedLessons,
+                        seedTotal,
                         new SchedulingDiagnostics(note, s2Native, deadline.isExpired(), false, preIssues),
-                        combinedMetrics(prepNanos, s1BuildNanos + s2BuildNanos, s1SolveNanos + s2SolveNanos,
+                        combinedMetrics(prepNanos, s1BuildNanos + s2BuildNanos,
+                                s1SolveNanos + polish.elapsedNanos() + s2SolveNanos,
                                 s1DecodeNanos, totalStartNanos, s2Stats, s1Solver, s2Solver, heapBefore),
                         qr
                 );
@@ -525,7 +561,7 @@ public final class CpSatSchedulingEngine implements SchedulingEngine {
         List<ScheduledLesson> finalLessons;
         PenaltyEvaluation finalEval;
         String tieNote;
-        if (s2Total < s1Total) {
+        if (s2Total < seedTotal) {
             s2Accepted = true;
             improved = true;
             finalLessons = s2Lessons;
@@ -533,6 +569,14 @@ public final class CpSatSchedulingEngine implements SchedulingEngine {
             tieNote = s2Native == SolverNativeStatus.OPTIMAL
                     ? "Stage 2 improved solution and proved global optimality."
                     : "Stage 2 improved solution within time budget (optimality not proven).";
+        } else if (polish.improved()) {
+            s2Accepted = true;
+            improved = true;
+            finalLessons = seedLessons;
+            finalEval = seedEval;
+            tieNote = s2Native == SolverNativeStatus.OPTIMAL
+                    ? "Stage 2 local-search polish reached proven global optimum (" + s1Total + " -> " + seedTotal + ")."
+                    : "Stage 2 local-search polish improved penalty (" + s1Total + " -> " + seedTotal + "); CP-SAT matched bound.";
         } else if (s2Total == s1Total) {
             s2Accepted = false;
             improved = false;

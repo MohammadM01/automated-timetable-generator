@@ -89,7 +89,7 @@ public final class ImportColumnAliases {
                         List.of("weekly max", "max per week", "weekly capacity", "max weekly", "weekly teaching limit", "maximum periods")),
                 new ColumnFieldSpec("minFreePeriodsPerDay", "Min Free / Day", false, "Minimum free periods per day", "0",
                         List.of("min free", "free periods", "min free daily")),
-                new ColumnFieldSpec("maxConsecutivePeriods", "Max Consecutive", false, "Max back-to-back teaching periods", "4",
+                new ColumnFieldSpec("maxConsecutivePeriods", "Max Consecutive", false, "Max back-to-back periods (blank inherits school default)", "",
                         List.of("max consecutive", "consecutive max", "maximum consecutive periods")),
                 new ColumnFieldSpec("targetWeeklyPeriods", "Target Weekly", false, "Optional requested teaching allocation (separate from Max Weekly)", "",
                         List.of("target", "target weekly", "exact weekly", "requested allocation"))

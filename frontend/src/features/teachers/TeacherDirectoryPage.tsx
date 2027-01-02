@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   Trash2,
   UserCheck,
@@ -28,7 +29,10 @@ import { schoolApi } from "../school/schoolApi";
 import { dataManagementApi, type DeletionPreviewResponse } from "../data-management/dataManagementApi";
 import { RecordDeleteDialog } from "../data-management/RecordDeleteDialog";
 import { ExcelActionsBar } from "../import/ExcelActionsBar";
-import { teachersApi } from "./teachersApi";
+import {
+  teachersApi,
+  type BulkRestoreWorkloadDefaultsPreviewResponse,
+} from "./teachersApi";
 
 const PAGE_SIZE = 20;
 
@@ -64,6 +68,14 @@ export default function TeacherDirectoryPage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkConfirm, setBulkConfirm] = useState<"ACTIVATE" | "DEACTIVATE" | "DELETE" | null>(null);
   const [bulkCascade, setBulkCascade] = useState(false);
+  const [restoreOpen, setRestoreOpen] = useState(false);
+  const [restoreMaxConsec, setRestoreMaxConsec] = useState(true);
+  const [restoreClearTargets, setRestoreClearTargets] = useState(false);
+  const [restoreClearMinFree, setRestoreClearMinFree] = useState(false);
+  const [restoreIncludePrincipal, setRestoreIncludePrincipal] = useState(false);
+  const [restorePreview, setRestorePreview] = useState<BulkRestoreWorkloadDefaultsPreviewResponse | null>(null);
+  const [restoreLoading, setRestoreLoading] = useState(false);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<TeacherResponse | null>(null);
   const [deletePreview, setDeletePreview] = useState<DeletionPreviewResponse | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
@@ -255,6 +267,61 @@ export default function TeacherDirectoryPage() {
     },
   });
 
+  async function loadRestorePreview(opts?: {
+    maxC?: boolean;
+    targets?: boolean;
+    minFree?: boolean;
+    principal?: boolean;
+  }) {
+    if (!selectedYearId || selectedIds.size === 0) return;
+    setRestoreLoading(true);
+    setRestoreError(null);
+    try {
+      const preview = await teachersApi.previewBulkRestoreWorkloadDefaults(selectedYearId, {
+        teacherIds: Array.from(selectedIds),
+        restoreMaxConsecutive: opts?.maxC ?? restoreMaxConsec,
+        clearTargets: opts?.targets ?? restoreClearTargets,
+        clearMinFree: opts?.minFree ?? restoreClearMinFree,
+        includePrincipal: opts?.principal ?? restoreIncludePrincipal,
+      });
+      setRestorePreview(preview);
+    } catch (err) {
+      setRestorePreview(null);
+      setRestoreError(err instanceof ApiClientError ? err.message : "Could not load workload defaults preview.");
+    } finally {
+      setRestoreLoading(false);
+    }
+  }
+
+  const applyRestoreDefaultsMut = useMutation({
+    mutationFn: () =>
+      teachersApi.applyBulkRestoreWorkloadDefaults(selectedYearId!, {
+        teacherIds: Array.from(selectedIds),
+        restoreMaxConsecutive: restoreMaxConsec,
+        clearTargets: restoreClearTargets,
+        clearMinFree: restoreClearMinFree,
+        includePrincipal: restoreIncludePrincipal,
+        expectedConfigRevision: restorePreview?.schedulingConfigRevision,
+      }),
+    onSuccess: (res) => {
+      setRestoreOpen(false);
+      setRestorePreview(null);
+      setSelectedIds(new Set());
+      void queryClient.invalidateQueries({ queryKey: ["school", schoolId] });
+      notify({
+        tone: "success",
+        title: `Workload defaults restored (${res.updatedCount} updated)`,
+        description:
+          res.unchangedCount + res.skippedCount > 0
+            ? `${res.unchangedCount} already default · ${res.skippedCount} skipped.`
+            : "Selected teachers now inherit school defaults.",
+      });
+    },
+    onError: (err) => {
+      setRestoreError(err instanceof ApiClientError ? err.message : "Could not restore workload defaults.");
+    },
+  });
+
   const visibleIds = sortedItems.map((t) => t.id);
   const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
   function toggleRow(id: string) {
@@ -425,6 +492,18 @@ export default function TeacherDirectoryPage() {
             {selectedIds.size} selected <span className="font-normal text-[var(--ism-text-secondary)]">(this page selection)</span>
           </span>
           <div className="flex flex-wrap items-center gap-2">
+            {selectedYearId && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setRestoreOpen(true);
+                  void loadRestorePreview();
+                }}
+              >
+                <RotateCcw className="h-3.5 w-3.5" /> Restore defaults
+              </Button>
+            )}
             <Button variant="outline" size="sm" onClick={() => setBulkConfirm("ACTIVATE")}>Activate</Button>
             <Button variant="outline" size="sm" onClick={() => setBulkConfirm("DEACTIVATE")}>Deactivate</Button>
             <Button variant="danger" size="sm" onClick={() => setBulkConfirm("DELETE")}>
@@ -761,6 +840,176 @@ export default function TeacherDirectoryPage() {
             onClick={() => bulkConfirm && bulkActionMut.mutate({ action: bulkConfirm, cascade: bulkCascade })}
           >
             Confirm {bulkConfirm?.toLowerCase()}
+          </Button>
+        </div>
+      </Dialog>
+
+      {/* Bulk Restore Workload Defaults Impact Preview Modal */}
+      <Dialog
+        open={restoreOpen}
+        onClose={() => {
+          setRestoreOpen(false);
+          setRestorePreview(null);
+          setRestoreError(null);
+        }}
+        title="Restore teachers to school workload defaults"
+      >
+        <div className="space-y-4 text-[13px] text-[var(--ism-text-secondary)]">
+          <p>
+            Preview how restoring selected overrides affects{" "}
+            <strong className="text-[var(--ism-text)]">{selectedIds.size}</strong> selected teacher(s).
+            No changes are saved until you confirm.
+          </p>
+
+          <div className="grid gap-2 rounded-lg border border-[var(--ism-border)] bg-[var(--ism-surface-muted)]/40 p-3 sm:grid-cols-2">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={restoreMaxConsec}
+                onChange={(e) => {
+                  const v = e.target.checked;
+                  setRestoreMaxConsec(v);
+                  void loadRestorePreview({ maxC: v });
+                }}
+                className="h-4 w-4 accent-[var(--ism-primary)]"
+              />
+              <span>Max consecutive → school default</span>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={restoreClearTargets}
+                onChange={(e) => {
+                  const v = e.target.checked;
+                  setRestoreClearTargets(v);
+                  void loadRestorePreview({ targets: v });
+                }}
+                className="h-4 w-4 accent-[var(--ism-primary)]"
+              />
+              <span>Clear exact/preferred weekly targets</span>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={restoreClearMinFree}
+                onChange={(e) => {
+                  const v = e.target.checked;
+                  setRestoreClearMinFree(v);
+                  void loadRestorePreview({ minFree: v });
+                }}
+                className="h-4 w-4 accent-[var(--ism-primary)]"
+              />
+              <span>Clear min free period overrides</span>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={restoreIncludePrincipal}
+                onChange={(e) => {
+                  const v = e.target.checked;
+                  setRestoreIncludePrincipal(v);
+                  void loadRestorePreview({ principal: v });
+                }}
+                className="h-4 w-4 accent-[var(--ism-primary)]"
+              />
+              <span>Include principal profile</span>
+            </label>
+          </div>
+
+          {restoreError && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12.5px] text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200">
+              {restoreError}
+            </div>
+          )}
+
+          {restoreLoading ? (
+            <div className="space-y-2">
+              <Skeleton className="h-8 w-full" />
+              <Skeleton className="h-8 w-full" />
+            </div>
+          ) : restorePreview ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-2 text-[12px]">
+                <Badge tone="brand">School default: {restorePreview.schoolDefaultMaxConsecutive} consecutive</Badge>
+                <Badge tone="success">Will update: {restorePreview.willUpdateCount}</Badge>
+                <Badge tone="neutral">Already default: {restorePreview.alreadyDefaultCount}</Badge>
+                {restorePreview.blockedCount > 0 && (
+                  <Badge tone="danger">Blocked: {restorePreview.blockedCount}</Badge>
+                )}
+                {restorePreview.skippedCount > 0 && (
+                  <Badge tone="warning">Skipped: {restorePreview.skippedCount}</Badge>
+                )}
+              </div>
+
+              <div className="max-h-64 overflow-y-auto rounded-lg border border-[var(--ism-border)]">
+                <table className="w-full text-left text-[12px]">
+                  <thead className="sticky top-0 bg-[var(--ism-surface-muted)] text-[11px] uppercase text-[var(--ism-text-muted)]">
+                    <tr>
+                      <th className="px-3 py-2">Teacher</th>
+                      <th className="px-2 py-2">Max consec</th>
+                      <th className="px-2 py-2">Cap (assigned)</th>
+                      <th className="px-3 py-2">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--ism-border)]">
+                    {restorePreview.items.map((it) => (
+                      <tr key={it.teacherId}>
+                        <td className="px-3 py-2">
+                          <div className="font-medium text-[var(--ism-text)]">{it.displayName}</div>
+                          <div className="text-[11px] text-[var(--ism-text-muted)]">{it.teacherCode}</div>
+                        </td>
+                        <td className="px-2 py-2 tabular-nums">
+                          {it.currentMaxConsecutive ?? "—"} → {it.newMaxConsecutive ?? "—"}
+                        </td>
+                        <td className="px-2 py-2 tabular-nums">
+                          {it.currentUpperBound} → {it.newUpperBound} ({it.assignedWeeklyPeriods})
+                        </td>
+                        <td className="px-3 py-2">
+                          <Badge
+                            tone={
+                              it.status === "WILL_UPDATE"
+                                ? "success"
+                                : it.status === "BLOCKED"
+                                  ? "danger"
+                                  : it.status === "SKIPPED"
+                                    ? "warning"
+                                    : "neutral"
+                            }
+                          >
+                            {it.status.replace("_", " ")}
+                          </Badge>
+                          {it.status === "BLOCKED" && (
+                            <p className="mt-1 text-[11px] text-[var(--ism-danger)]">{it.reason}</p>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
+        </div>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setRestoreOpen(false);
+              setRestorePreview(null);
+              setRestoreError(null);
+            }}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            loading={applyRestoreDefaultsMut.isPending}
+            disabled={!restorePreview?.canApply || restoreLoading}
+            onClick={() => applyRestoreDefaultsMut.mutate()}
+          >
+            Confirm &amp; restore ({restorePreview?.willUpdateCount ?? 0})
           </Button>
         </div>
       </Dialog>

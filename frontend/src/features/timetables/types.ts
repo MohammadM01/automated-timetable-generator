@@ -9,6 +9,8 @@ export interface TimetableDayColumn {
   label: string;
   shortLabel: string;
   isClosed?: boolean;
+  /** Dynamic weekday window & period summary, e.g. "12:00–17:30 · 9P" or "10:00–13:00 · 5P" */
+  dayScheduleSummary?: string;
 }
 
 export interface TimetableSeparatorRow {
@@ -16,6 +18,7 @@ export interface TimetableSeparatorRow {
   rowId: string;
   label: string;
   timeRange?: string;
+  variesByDay?: boolean;
 }
 
 export interface TimetablePeriodRow {
@@ -23,6 +26,7 @@ export interface TimetablePeriodRow {
   rowId: string;
   label: string;
   timeRange?: string;
+  variesByDay?: boolean;
 }
 
 export type TimetableRow = TimetablePeriodRow | TimetableSeparatorRow;
@@ -38,15 +42,24 @@ export interface TimetableLessonCell {
   doublePosition?: "start" | "end";
   weeklyCount?: number;
   notes?: string;
+  /** Exact day-specific slot range, e.g. "10:00–10:36" on Friday vs "12:00–12:36" Mon–Thu */
+  slotTimeRange?: string;
 }
 
 export interface TimetableEmptyCell {
   kind: "free" | "unavailable" | "nonexistent";
   label?: string;
   reason?: string;
+  slotTimeRange?: string;
 }
 
-export type TimetableCellData = TimetableLessonCell | TimetableEmptyCell;
+export interface TimetableSeparatorCell {
+  kind: "separator";
+  label: string;
+  timeRange?: string;
+}
+
+export type TimetableCellData = TimetableLessonCell | TimetableEmptyCell | TimetableSeparatorCell;
 
 export interface TimetableDisplayModel {
   id: string;

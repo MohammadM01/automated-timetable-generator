@@ -396,7 +396,9 @@ class BulkSchoolConfigImportService implements BulkSchoolConfigImportOperations 
             int maxD = w.maxDailyPeriods() != null ? w.maxDailyPeriods() : (w.teachingEnabled() ? (isPrin ? 2 : 6) : 0);
             int maxW = w.maxWeeklyPeriods() != null ? w.maxWeeklyPeriods() : (w.teachingEnabled() ? (isPrin ? 7 : 33) : 0);
             int minF = w.minFreePeriodsPerDay() != null ? w.minFreePeriodsPerDay() : 0;
-            int maxC = w.maxConsecutivePeriods() != null ? w.maxConsecutivePeriods() : (isPrin ? 2 : 4);
+            // Blank maxConsecutivePeriods stays NULL so the teacher inherits SchoolSettings.defaultMaxConsecutivePeriods
+            // dynamically (never silently overwriting with hardcoded 4). Principal defaults to 2 if omitted.
+            Integer maxC = w.maxConsecutivePeriods() != null ? w.maxConsecutivePeriods() : (isPrin ? 2 : null);
             TeacherWorkloadPolicyEntity existing = polByTeacher.get(te.getId());
             if (existing == null) {
                 TeacherWorkloadPolicyEntity createdPol = new TeacherWorkloadPolicyEntity(

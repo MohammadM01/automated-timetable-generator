@@ -347,6 +347,7 @@ export default function SubstitutionsPage() {
                       )}
                     >
                       {sl.label}
+                      {sl.startTime && sl.endTime ? ` (${sl.startTime.slice(0, 5)}–${sl.endTime.slice(0, 5)})` : ""}
                     </button>
                   );
                 })}

@@ -124,7 +124,8 @@ class ReportingUnitTest {
         ExcelReportRenderer xl = new ExcelReportRenderer();
         byte[] xlsx = xl.render(model, ExportScope.COMPLETE_PACKAGE, ColorMode.COLOR, Set.of(), true);
         try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
-            assertThat(wb.getNumberOfSheets()).isEqualTo(11);
+            assertThat(wb.getNumberOfSheets()).isEqualTo(12);
+            assertThat(wb.getSheet("Bell Schedule")).isNotNull();
             boolean foundLiteralFormula = false;
             for (int i = 0; i < wb.getNumberOfSheets(); i++) {
                 Sheet sh = wb.getSheetAt(i);

@@ -88,8 +88,25 @@ public final class ReportModels {
             int sequenceNo,
             Integer teachingSequenceNo,
             String label,
-            String timeRange
+            String timeRange,
+            boolean variesByDay,
+            Map<UUID, String> dayTimeRanges
     ) {
+        /** Backward-compatible 6-arg constructor for uniform calendars. */
+        public ReportRow(
+                String rowKey,
+                boolean separator,
+                int sequenceNo,
+                Integer teachingSequenceNo,
+                String label,
+                String timeRange
+        ) {
+            this(rowKey, separator, sequenceNo, teachingSequenceNo, label, timeRange, false, Map.of());
+        }
+
+        public ReportRow {
+            dayTimeRanges = dayTimeRanges == null ? Map.of() : Map.copyOf(dayTimeRanges);
+        }
     }
 
     public record ReportCell(
@@ -108,8 +125,57 @@ public final class ReportModels {
             boolean doubleBlock,
             int durationPeriods,
             boolean doublePartSecond,
-            String note
+            String note,
+            String timeRange
     ) {
+        /** Backward-compatible 16-arg constructor. */
+        public ReportCell(
+                CellState state,
+                UUID dayId,
+                UUID slotId,
+                String primaryText,
+                String secondaryText,
+                String compactLine1,
+                String compactLine2,
+                String subjectCode,
+                String teacherCode,
+                String classDisplayName,
+                String colorHex,
+                boolean locked,
+                boolean doubleBlock,
+                int durationPeriods,
+                boolean doublePartSecond,
+                String note
+        ) {
+            this(state, dayId, slotId, primaryText, secondaryText, compactLine1, compactLine2,
+                    subjectCode, teacherCode, classDisplayName, colorHex, locked, doubleBlock,
+                    durationPeriods, doublePartSecond, note, null);
+        }
+    }
+
+    public record BellScheduleSlot(
+            int sequenceNo,
+            Integer teachingSequenceNo,
+            String slotType,
+            String label,
+            String startTime,
+            String endTime,
+            int durationMinutes
+    ) {
+    }
+
+    public record BellScheduleDay(
+            int dayOfWeek,
+            String dayName,
+            String dayShort,
+            boolean workingDay,
+            int teachingPeriodCount,
+            String windowSummary,
+            List<BellScheduleSlot> slots
+    ) {
+        public BellScheduleDay {
+            slots = slots == null ? List.of() : List.copyOf(slots);
+        }
     }
 
     public record ClassScheduleTable(
@@ -223,7 +289,28 @@ public final class ReportModels {
             List<SubjectAllocationRow> subjectAllocations,
             List<QualityPenaltyRow> qualityBreakdown,
             List<SubjectLegendItem> subjectLegend,
-            List<TeacherLegendItem> teacherLegend
+            List<TeacherLegendItem> teacherLegend,
+            List<BellScheduleDay> bellSchedule
     ) {
+        /** Backward-compatible 10-arg constructor. */
+        public TimetableReportModel(
+                ReportHeader header,
+                ReportSummaryStats stats,
+                List<ReportDay> workingDays,
+                List<ReportRow> unifiedRows,
+                List<ClassScheduleTable> classes,
+                List<TeacherScheduleTable> teachers,
+                List<SubjectAllocationRow> subjectAllocations,
+                List<QualityPenaltyRow> qualityBreakdown,
+                List<SubjectLegendItem> subjectLegend,
+                List<TeacherLegendItem> teacherLegend
+        ) {
+            this(header, stats, workingDays, unifiedRows, classes, teachers,
+                    subjectAllocations, qualityBreakdown, subjectLegend, teacherLegend, List.of());
+        }
+
+        public TimetableReportModel {
+            bellSchedule = bellSchedule == null ? List.of() : List.copyOf(bellSchedule);
+        }
     }
 }

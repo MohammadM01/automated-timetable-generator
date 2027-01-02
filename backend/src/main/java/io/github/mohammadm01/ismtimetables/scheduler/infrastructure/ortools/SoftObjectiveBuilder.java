@@ -438,7 +438,7 @@ final class SoftObjectiveBuilder {
             }
         }
 
-        // Prefix taught strictly before i: p[0]=0, p[i] = p[i-1] OR b[i-1]
+        // Prefix taught strictly before i: exact tight linear convex hull of p[i] = max(p[i-1], b[i-1])
         byte[] prefConst = new byte[m]; // 0=var, 1=const0, 2=const1
         BoolVar[] prefVar = new BoolVar[m];
         prefConst[0] = 1;
@@ -455,13 +455,15 @@ final class SoftObjectiveBuilder {
                 prefVar[i] = prefVar[i - 1];
             } else {
                 BoolVar p = reg.newAuxiliaryBool(model, "pref_t" + t + "_d" + d + "_i" + i);
-                model.addMaxEquality(p, new LinearArgument[]{prefVar[i - 1], busyVar[i - 1]});
-                reg.recordConstraint();
+                model.addGreaterOrEqual(p, prefVar[i - 1]);
+                model.addGreaterOrEqual(p, busyVar[i - 1]);
+                model.addLessOrEqual(p, LinearExpr.newBuilder().add(prefVar[i - 1]).add(busyVar[i - 1]).build());
+                reg.recordConstraints(3);
                 prefVar[i] = p;
             }
         }
 
-        // Suffix taught strictly after i: q[m-1]=0, q[i] = q[i+1] OR b[i+1]
+        // Suffix taught strictly after i: exact tight linear convex hull of q[i] = max(q[i+1], b[i+1])
         byte[] suffConst = new byte[m];
         BoolVar[] suffVar = new BoolVar[m];
         suffConst[m - 1] = 1;
@@ -478,8 +480,10 @@ final class SoftObjectiveBuilder {
                 suffVar[i] = suffVar[i + 1];
             } else {
                 BoolVar q = reg.newAuxiliaryBool(model, "suff_t" + t + "_d" + d + "_i" + i);
-                model.addMaxEquality(q, new LinearArgument[]{suffVar[i + 1], busyVar[i + 1]});
-                reg.recordConstraint();
+                model.addGreaterOrEqual(q, suffVar[i + 1]);
+                model.addGreaterOrEqual(q, busyVar[i + 1]);
+                model.addLessOrEqual(q, LinearExpr.newBuilder().add(suffVar[i + 1]).add(busyVar[i + 1]).build());
+                reg.recordConstraints(3);
                 suffVar[i] = q;
             }
         }
@@ -497,26 +501,34 @@ final class SoftObjectiveBuilder {
                 objective.add(weight);
                 objective.addTerm(busyVar[i], -weight);
             } else {
+                // Exact tight linear McCormick convex hull of g == (p && q && !b):
+                // Identical truth table on {0,1}^3 with dramatically stronger LP relaxation!
                 BoolVar g = reg.newAuxiliaryBool(model, "gap_t" + t + "_d" + d + "_i" + i);
-                List<com.google.ortools.sat.Literal> mustHold = new ArrayList<>(3);
-                List<com.google.ortools.sat.Literal> fallbackOr = new ArrayList<>(4);
-                fallbackOr.add(g);
+                LinearExprBuilder lb = LinearExpr.newBuilder();
+                int rhsOffset = -1;
+                int linCount = 0;
                 if (pc != 2) {
-                    mustHold.add(prefVar[i]);
-                    fallbackOr.add(prefVar[i].not());
+                    lb.add(prefVar[i]);
+                    model.addLessOrEqual(g, prefVar[i]);
+                    linCount++;
+                } else {
+                    rhsOffset += 1;
                 }
                 if (sc != 2) {
-                    mustHold.add(suffVar[i]);
-                    fallbackOr.add(suffVar[i].not());
+                    lb.add(suffVar[i]);
+                    model.addLessOrEqual(g, suffVar[i]);
+                    linCount++;
+                } else {
+                    rhsOffset += 1;
                 }
                 if (bc != 1) {
-                    mustHold.add(busyVar[i].not());
-                    fallbackOr.add(busyVar[i]);
+                    lb.addTerm(busyVar[i], -1);
+                    model.addLessOrEqual(LinearExpr.newBuilder().add(g).add(busyVar[i]).build(), 1);
+                    linCount++;
                 }
-                // Exact bidirectional Boolean equivalence: g == (p && q && !b)
-                model.addBoolAnd(mustHold.toArray(new com.google.ortools.sat.Literal[0])).onlyEnforceIf(g);
-                model.addBoolOr(fallbackOr.toArray(new com.google.ortools.sat.Literal[0]));
-                reg.recordConstraints(2);
+                lb.add(rhsOffset);
+                model.addGreaterOrEqual(g, lb.build());
+                reg.recordConstraints(linCount + 1);
                 objective.addTerm(g, weight);
             }
         }

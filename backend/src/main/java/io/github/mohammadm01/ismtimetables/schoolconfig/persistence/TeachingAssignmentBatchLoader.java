@@ -112,7 +112,7 @@ class TeachingAssignmentBatchLoader {
                 assignmentRepository.findBySchoolIdAndAcademicYearIdAndActiveTrue(schoolId, yearId);
 
         return buildContext(
-                yearId, settings.isBreakResetsConsecutive(), calDays, calSlots,
+                yearId, settings.isBreakResetsConsecutive(), settings.getDefaultMaxConsecutivePeriods(), calDays, calSlots,
                 allStandards, allClasses, allClassUnavails, allSubjects, allReqs,
                 allTeachers, allPolicies, allTeacherPrefs, allEligs, activeAssignments
         );
@@ -121,6 +121,30 @@ class TeachingAssignmentBatchLoader {
     static YearContext buildContext(
             UUID yearId,
             boolean breakResetsConsecutive,
+            List<WorkingDayLayoutEntity> calDays,
+            List<TimeSlotEntity> calSlots,
+            List<StandardEntity> allStandards,
+            List<ClassSectionEntity> allClasses,
+            List<ClassSlotUnavailabilityEntity> allClassUnavails,
+            List<SubjectEntity> allSubjects,
+            List<SubjectRequirementEntity> allReqs,
+            List<TeacherEntity> allTeachers,
+            List<TeacherWorkloadPolicyEntity> allPolicies,
+            List<TeacherSlotPreferenceEntity> allTeacherPrefs,
+            List<TeacherSubjectEligibilityEntity> allEligs,
+            List<TeachingAssignmentEntity> activeAssignments
+    ) {
+        return buildContext(
+                yearId, breakResetsConsecutive, null, calDays, calSlots,
+                allStandards, allClasses, allClassUnavails, allSubjects, allReqs,
+                allTeachers, allPolicies, allTeacherPrefs, allEligs, activeAssignments
+        );
+    }
+
+    static YearContext buildContext(
+            UUID yearId,
+            boolean breakResetsConsecutive,
+            Integer defaultMaxConsecutivePeriods,
             List<WorkingDayLayoutEntity> calDays,
             List<TimeSlotEntity> calSlots,
             List<StandardEntity> allStandards,
@@ -241,7 +265,7 @@ class TeachingAssignmentBatchLoader {
                 ));
                 continue;
             }
-            PolicyInput pi = TeacherCapacityAssembler.toPolicyInput(p);
+            PolicyInput pi = TeacherCapacityAssembler.toPolicyInput(p, defaultMaxConsecutivePeriods);
             policyInputByTeacher.put(t.getId(), pi);
             TeacherCapacityCalculator.CapacityResult tCap = TeacherCapacityAssembler.evaluate(
                     calDays, calSlots, prefsByTeacher.getOrDefault(t.getId(), List.of()), pi, breakResetsConsecutive);
@@ -251,7 +275,7 @@ class TeachingAssignmentBatchLoader {
                     t.isPrincipalProfile(), t.isActive(), true, p.isTeachingEnabled(),
                     p.getMaxWeeklyPeriods(), p.getMaxDailyPeriods(),
                     p.getExactWeeklyTarget(), p.getPreferredWeeklyTarget(),
-                    p.getMaxConsecutivePeriods(), tCap.effectiveWeeklyUpperBound()
+                    pi.maxConsecutivePeriods(), tCap.effectiveWeeklyUpperBound()
             ));
         }
 

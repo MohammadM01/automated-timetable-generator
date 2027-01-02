@@ -1,5 +1,7 @@
 package io.github.mohammadm01.ismtimetables.reporting.domain;
 
+import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.BellScheduleDay;
+import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.BellScheduleSlot;
 import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.CellState;
 import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.ClassScheduleTable;
 import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.QualityPenaltyRow;
@@ -101,8 +103,11 @@ public final class TimetableReportBuilder {
             workingDays.add(new ReportDay(d.dayId(), d.dayOfWeek(), dName, dShort, tCount));
         }
 
-        // Build unified calendar rows including non-teaching separators (Assembly, Recess, Breaks)
-        List<ReportRow> unifiedRows = buildUnifiedRows(workingDayMetas, maxTeachingSeq);
+        // Build unified calendar rows WITH per-day timing maps and per-day breaks (never forcing Monday or Lunch onto Friday!)
+        BuiltUnifiedRows builtRows = buildUnifiedRows(workingDayMetas, maxTeachingSeq);
+        List<ReportRow> unifiedRows = builtRows.rows();
+        Map<String, Map<UUID, SlotMetadata>> sepBreaksByRowKey = builtRows.sepBreaksByRowKey();
+        List<BellScheduleDay> bellSchedule = buildBellSchedule(meta.days());
 
         // Natural academic sorting: V, VI, VII, VIII, IX, X (Roman, numeric, or custom) then G1, G2... G10
         List<ClassMetadata> sortedClasses = meta.classes().stream()
@@ -196,15 +201,22 @@ public final class TimetableReportBuilder {
                 List<ReportCell> cells = new ArrayList<>();
                 for (ReportDay rd : workingDays) {
                     if (rr.separator()) {
-                        cells.add(new ReportCell(CellState.BREAK, rd.dayId(), null, rr.label(), rr.timeRange(),
-                                rr.label(), rr.timeRange(), null, null, cm.displayName(), null, false, false, 0, false, null));
+                        SlotMetadata brk = sepBreaksByRowKey.getOrDefault(rr.rowKey(), Map.of()).get(rd.dayId());
+                        if (brk != null) {
+                            String bt = fmtTime(brk.startTime()) + "–" + fmtTime(brk.endTime());
+                            cells.add(new ReportCell(CellState.BREAK, rd.dayId(), brk.slotId(), brk.label(), bt,
+                                    brk.label(), bt, null, null, cm.displayName(), null, false, false, 0, false, null, bt));
+                        } else {
+                            cells.add(emptyCell(CellState.NON_EXISTENT, rd.dayId(), null, "No break", cm.displayName(), null));
+                        }
                         continue;
                     }
                     SlotMetadata sm = slotByDaySeq.get(rd.dayId() + ":" + rr.teachingSequenceNo());
                     if (sm == null) {
-                        cells.add(emptyCell(CellState.NON_EXISTENT, rd.dayId(), null, "—", cm.displayName()));
+                        cells.add(emptyCell(CellState.NON_EXISTENT, rd.dayId(), null, "—", cm.displayName(), null));
                         continue;
                     }
+                    String slotTimeRange = fmtTime(sm.startTime()) + "–" + fmtTime(sm.endTime());
                     SlotOccupancy occ = classOcc.get(cm.classSectionId() + ":" + sm.slotId());
                     if (occ != null) {
                         ScheduledLesson l = occ.lesson();
@@ -224,13 +236,13 @@ public final class TimetableReportBuilder {
                                 subName, tchName,
                                 subCode, tchCode,
                                 subCode, tchCode, cm.displayName(), color,
-                                l.locked(), l.durationPeriods() == 2, l.durationPeriods(), occ.secondPart(), note));
+                                l.locked(), l.durationPeriods() == 2, l.durationPeriods(), occ.secondPart(), note, slotTimeRange));
                     } else if (unavailSet.contains(sm.slotId())) {
                         unavailCount++;
-                        cells.add(emptyCell(CellState.UNAVAILABLE, rd.dayId(), sm.slotId(), "Unavailable", cm.displayName()));
+                        cells.add(emptyCell(CellState.UNAVAILABLE, rd.dayId(), sm.slotId(), "Unavailable", cm.displayName(), slotTimeRange));
                     } else {
                         unusedCount++;
-                        cells.add(emptyCell(CellState.UNUSED_CLASS_PERIOD, rd.dayId(), sm.slotId(), "Unused", cm.displayName()));
+                        cells.add(emptyCell(CellState.UNUSED_CLASS_PERIOD, rd.dayId(), sm.slotId(), "Unused", cm.displayName(), slotTimeRange));
                     }
                 }
                 rows.add(cells);
@@ -276,15 +288,22 @@ public final class TimetableReportBuilder {
                 List<ReportCell> cells = new ArrayList<>();
                 for (ReportDay rd : workingDays) {
                     if (rr.separator()) {
-                        cells.add(new ReportCell(CellState.BREAK, rd.dayId(), null, rr.label(), rr.timeRange(),
-                                rr.label(), rr.timeRange(), null, tm.teacherCode(), null, null, false, false, 0, false, null));
+                        SlotMetadata brk = sepBreaksByRowKey.getOrDefault(rr.rowKey(), Map.of()).get(rd.dayId());
+                        if (brk != null) {
+                            String bt = fmtTime(brk.startTime()) + "–" + fmtTime(brk.endTime());
+                            cells.add(new ReportCell(CellState.BREAK, rd.dayId(), brk.slotId(), brk.label(), bt,
+                                    brk.label(), bt, null, tm.teacherCode(), null, null, false, false, 0, false, null, bt));
+                        } else {
+                            cells.add(emptyCell(CellState.NON_EXISTENT, rd.dayId(), null, "No break", null, null));
+                        }
                         continue;
                     }
                     SlotMetadata sm = slotByDaySeq.get(rd.dayId() + ":" + rr.teachingSequenceNo());
                     if (sm == null) {
-                        cells.add(emptyCell(CellState.NON_EXISTENT, rd.dayId(), null, "—", null));
+                        cells.add(emptyCell(CellState.NON_EXISTENT, rd.dayId(), null, "—", null, null));
                         continue;
                     }
+                    String slotTimeRange = fmtTime(sm.startTime()) + "–" + fmtTime(sm.endTime());
                     SlotOccupancy occ = teacherOcc.get(tm.teacherId() + ":" + sm.slotId());
                     if (occ != null) {
                         ScheduledLesson l = occ.lesson();
@@ -304,16 +323,16 @@ public final class TimetableReportBuilder {
                                 clsName, subName,
                                 clsName, subCode,
                                 subCode, tm.teacherCode(), clsName, color,
-                                l.locked(), l.durationPeriods() == 2, l.durationPeriods(), occ.secondPart(), note));
+                                l.locked(), l.durationPeriods() == 2, l.durationPeriods(), occ.secondPart(), note, slotTimeRange));
                     } else if (blocked.contains(sm.slotId())) {
                         unavailCount++;
                         dailyUnavail.merge(rd.dayOfWeek(), 1, Integer::sum);
-                        cells.add(emptyCell(CellState.UNAVAILABLE, rd.dayId(), sm.slotId(), "Unavailable", null));
+                        cells.add(emptyCell(CellState.UNAVAILABLE, rd.dayId(), sm.slotId(), "Unavailable", null, slotTimeRange));
                     } else {
                         availCount++;
                         freeCount++;
                         dailyFree.merge(rd.dayOfWeek(), 1, Integer::sum);
-                        cells.add(emptyCell(CellState.FREE, rd.dayId(), sm.slotId(), "Free", null));
+                        cells.add(emptyCell(CellState.FREE, rd.dayId(), sm.slotId(), "Free", null, slotTimeRange));
                     }
                 }
                 rows.add(cells);
@@ -389,63 +408,143 @@ public final class TimetableReportBuilder {
 
         return new TimetableReportModel(
                 header, stats, workingDays, unifiedRows,
-                classTables, teacherTables, subjectRows, qRows, subLegend, tchLegend
+                classTables, teacherTables, subjectRows, qRows, subLegend, tchLegend, bellSchedule
         );
     }
 
-    private static List<ReportRow> buildUnifiedRows(List<DayMetadata> workingDays, int maxTeachingSeq) {
-        List<ReportRow> rows = new ArrayList<>();
-        // Pre-teaching separators (e.g., Assembly)
-        DayMetadata sampleDay = workingDays.stream()
-                .max(Comparator.comparingInt(d -> d.slots().size()))
-                .orElse(null);
+    private record BuiltUnifiedRows(List<ReportRow> rows, Map<String, Map<UUID, SlotMetadata>> sepBreaksByRowKey) {}
 
-        if (sampleDay != null) {
-            boolean seenTeaching = false;
-            for (SlotMetadata s : sampleDay.slots()) {
-                if ("TEACHING".equals(s.slotType())) {
-                    seenTeaching = true;
-                    break;
-                }
-                rows.add(new ReportRow("sep-pre-" + s.sequenceNo(), true, s.sequenceNo(), null,
-                        s.label(), s.startTime() + "–" + s.endTime()));
-            }
-            if (!seenTeaching) {
-                return rows;
+    private static BuiltUnifiedRows buildUnifiedRows(List<DayMetadata> workingDays, int maxTeachingSeq) {
+        List<ReportRow> rows = new ArrayList<>();
+        Map<String, Map<UUID, SlotMetadata>> sepBreaks = new HashMap<>();
+
+        // Pre-teaching separators (e.g., Assembly) indexed per day so days without assembly never show one!
+        Map<Integer, Map<UUID, SlotMetadata>> preBySeq = new java.util.TreeMap<>();
+        for (DayMetadata d : workingDays) {
+            for (SlotMetadata s : d.slots()) {
+                if ("TEACHING".equals(s.slotType())) break;
+                preBySeq.computeIfAbsent(s.sequenceNo(), k -> new LinkedHashMap<>()).put(d.dayId(), s);
             }
         }
+        for (var e : preBySeq.entrySet()) {
+            String rowKey = "sep-pre-" + e.getKey();
+            Map<UUID, SlotMetadata> byDay = e.getValue();
+            sepBreaks.put(rowKey, byDay);
+            Set<String> distinctTimes = new HashSet<>();
+            Map<UUID, String> dayTimes = new LinkedHashMap<>();
+            String label = "";
+            for (var de : byDay.entrySet()) {
+                SlotMetadata s = de.getValue();
+                if (label.isEmpty()) label = s.label();
+                String tr = fmtTime(s.startTime()) + "–" + fmtTime(s.endTime());
+                distinctTimes.add(tr);
+                dayTimes.put(de.getKey(), tr);
+            }
+            boolean varies = distinctTimes.size() > 1 || byDay.size() < workingDays.size();
+            String displayRange = distinctTimes.size() == 1 ? distinctTimes.iterator().next() : "Varies by day";
+            rows.add(new ReportRow(rowKey, true, e.getKey(), null, label, displayRange, varies, dayTimes));
+        }
 
-        // Map each teaching sequence to the broadest time label and any separator immediately after it
+        // Teaching rows keyed strictly by teachingSequenceNo, tracking EXACT per-day times & per-day breaks!
         for (int tSeq = 1; tSeq <= maxTeachingSeq; tSeq++) {
-            String timeRange = "";
             String label = "P" + tSeq;
-            SlotMetadata afterBreak = null;
+            Set<String> distinctTimes = new HashSet<>();
+            Map<UUID, String> dayTimes = new LinkedHashMap<>();
+            Map<UUID, SlotMetadata> afterBreakByDay = new LinkedHashMap<>();
             for (DayMetadata d : workingDays) {
                 List<SlotMetadata> slots = d.slots();
                 for (int i = 0; i < slots.size(); i++) {
                     SlotMetadata s = slots.get(i);
                     if ("TEACHING".equals(s.slotType()) && s.teachingSequenceNo() != null && s.teachingSequenceNo() == tSeq) {
-                        if (timeRange.isEmpty()) {
-                            timeRange = s.startTime() + "–" + s.endTime();
-                            if (s.label() != null && !s.label().isBlank()) label = s.label();
+                        if (s.label() != null && !s.label().isBlank() && label.equals("P" + tSeq)) {
+                            label = s.label();
                         }
-                        if (i + 1 < slots.size() && !"TEACHING".equals(slots.get(i + 1).slotType()) && afterBreak == null) {
-                            afterBreak = slots.get(i + 1);
+                        String tr = fmtTime(s.startTime()) + "–" + fmtTime(s.endTime());
+                        distinctTimes.add(tr);
+                        dayTimes.put(d.dayId(), tr);
+                        if (i + 1 < slots.size() && !"TEACHING".equals(slots.get(i + 1).slotType())) {
+                            afterBreakByDay.put(d.dayId(), slots.get(i + 1));
                         }
                     }
                 }
             }
-            rows.add(new ReportRow("seq-" + tSeq, false, tSeq, tSeq, label, timeRange));
-            if (afterBreak != null) {
-                rows.add(new ReportRow("sep-after-" + tSeq, true, tSeq, null,
-                        afterBreak.label(), afterBreak.startTime() + "–" + afterBreak.endTime()));
+            boolean varies = distinctTimes.size() > 1;
+            String displayRange = distinctTimes.size() == 1
+                    ? distinctTimes.iterator().next()
+                    : (distinctTimes.isEmpty() ? "" : "Varies by day");
+            rows.add(new ReportRow("seq-" + tSeq, false, tSeq, tSeq, label, displayRange, varies, dayTimes));
+
+            if (!afterBreakByDay.isEmpty()) {
+                String bKey = "sep-after-" + tSeq;
+                sepBreaks.put(bKey, afterBreakByDay);
+                Set<String> distinctBreakTimes = new HashSet<>();
+                Map<UUID, String> breakDayTimes = new LinkedHashMap<>();
+                String bLabel = "";
+                for (var be : afterBreakByDay.entrySet()) {
+                    SlotMetadata bs = be.getValue();
+                    if (bLabel.isEmpty()) bLabel = bs.label();
+                    String tr = fmtTime(bs.startTime()) + "–" + fmtTime(bs.endTime());
+                    distinctBreakTimes.add(tr);
+                    breakDayTimes.put(be.getKey(), tr);
+                }
+                boolean bVaries = distinctBreakTimes.size() > 1 || afterBreakByDay.size() < workingDays.size();
+                String bRange = distinctBreakTimes.size() == 1 ? distinctBreakTimes.iterator().next() : "Varies by day";
+                rows.add(new ReportRow(bKey, true, tSeq, null, bLabel, bRange, bVaries, breakDayTimes));
             }
         }
-        return rows;
+        return new BuiltUnifiedRows(rows, sepBreaks);
     }
 
-    private static ReportCell emptyCell(CellState state, UUID dayId, UUID slotId, String label, String classLabel) {
-        return new ReportCell(state, dayId, slotId, label, "", label, "", null, null, classLabel, null, false, false, 0, false, null);
+    private static List<BellScheduleDay> buildBellSchedule(List<DayMetadata> allDays) {
+        Map<Integer, DayMetadata> byDow = new HashMap<>();
+        for (DayMetadata d : allDays) byDow.put(d.dayOfWeek(), d);
+        List<BellScheduleDay> out = new ArrayList<>(7);
+        for (int dow = 1; dow <= 7; dow++) {
+            String dName = DAY_NAMES[dow];
+            String dShort = DAY_SHORT[dow];
+            DayMetadata dm = byDow.get(dow);
+            if (dm == null || !dm.workingDay() || dm.slots().isEmpty()) {
+                out.add(new BellScheduleDay(dow, dName, dShort, false, 0, "Closed", List.of()));
+                continue;
+            }
+            List<SlotMetadata> sorted = dm.slots().stream()
+                    .sorted(Comparator.comparingInt(SlotMetadata::sequenceNo))
+                    .toList();
+            List<BellScheduleSlot> bSlots = new ArrayList<>(sorted.size());
+            int tCount = 0;
+            for (SlotMetadata s : sorted) {
+                if ("TEACHING".equals(s.slotType())) tCount++;
+                String st = fmtTime(s.startTime());
+                String en = fmtTime(s.endTime());
+                bSlots.add(new BellScheduleSlot(
+                        s.sequenceNo(), s.teachingSequenceNo(), s.slotType(), s.label(), st, en, durationMin(st, en)));
+            }
+            String first = fmtTime(sorted.get(0).startTime());
+            String last = fmtTime(sorted.get(sorted.size() - 1).endTime());
+            out.add(new BellScheduleDay(dow, dName, dShort, true, tCount, first + "–" + last, bSlots));
+        }
+        return out;
+    }
+
+    private static String fmtTime(String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        String t = raw.trim();
+        return t.length() >= 5 ? t.substring(0, 5) : t;
+    }
+
+    private static int durationMin(String start, String end) {
+        try {
+            String[] s = start.split(":");
+            String[] e = end.split(":");
+            return (Integer.parseInt(e[0]) * 60 + Integer.parseInt(e[1]))
+                    - (Integer.parseInt(s[0]) * 60 + Integer.parseInt(s[1]));
+        } catch (RuntimeException ex) {
+            return 0;
+        }
+    }
+
+    private static ReportCell emptyCell(CellState state, UUID dayId, UUID slotId, String label, String classLabel, String timeRange) {
+        return new ReportCell(state, dayId, slotId, label, "", label, "", null, null, classLabel, null, false, false, 0, false, null, timeRange);
     }
 
     private static String buildLessonNote(boolean locked, int duration, boolean secondPart) {

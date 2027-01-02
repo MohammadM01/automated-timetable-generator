@@ -22,8 +22,12 @@ export interface IndexedSchedule {
   workingDays: SnapshotDayMetadata[];
   /** Unified row timeline ordered by sequenceNo across working days (preserves breaks & variable lengths). */
   unifiedRows: TimetableRow[];
-  /** dayId:sequenceNo -> SlotMetadata for O(1) lookup */
+  /** dayId:sequenceNo -> SlotMetadata for O(1) lookup (raw sequence) */
   slotByDaySeq: Map<string, SnapshotSlotMetadata>;
+  /** dayId:teachingSequenceNo -> teaching SlotMetadata (independent of break positions!) */
+  slotByDayTeachingSeq: Map<string, SnapshotSlotMetadata>;
+  /** separator rowId -> (dayId -> break SlotMetadata) */
+  sepBreakByRowDay: Map<string, Map<string, SnapshotSlotMetadata>>;
   /** slotId -> { day, slot } */
   slotById: Map<string, { day: SnapshotDayMetadata; slot: SnapshotSlotMetadata }>;
   classById: Map<string, SnapshotClassMetadata>;
@@ -78,35 +82,114 @@ export function indexSchedule(
   };
 
   const slotByDaySeq = new Map<string, SnapshotSlotMetadata>();
+  const slotByDayTeachingSeq = new Map<string, SnapshotSlotMetadata>();
+  const sepBreakByRowDay = new Map<string, Map<string, SnapshotSlotMetadata>>();
   const slotById = new Map<string, { day: SnapshotDayMetadata; slot: SnapshotSlotMetadata }>();
-  const seqMeta = new Map<number, { isBreak: boolean; label: string; timeRange: string; slotType: string }>();
+  let maxTeachingSeq = 0;
 
   for (const day of workingDays) {
-    for (const slot of day.slots) {
+    const orderedSlots = day.slots.slice().sort((a, b) => a.sequenceNo - b.sequenceNo);
+    let tSeqFallback = 0;
+    for (const slot of orderedSlots) {
       slotByDaySeq.set(`${day.dayId}:${slot.sequenceNo}`, slot);
       slotById.set(slot.slotId, { day, slot });
-      const existing = seqMeta.get(slot.sequenceNo);
-      const isBreak = slot.slotType !== "TEACHING";
-      const timeRange = `${slot.startTime.slice(0, 5)}–${slot.endTime.slice(0, 5)}`;
-      if (!existing) {
-        seqMeta.set(slot.sequenceNo, {
-          isBreak,
-          label: slot.label,
-          timeRange,
-          slotType: slot.slotType,
-        });
+      if (slot.slotType === "TEACHING") {
+        tSeqFallback += 1;
+        const effTSeq = slot.teachingSequenceNo ?? tSeqFallback;
+        maxTeachingSeq = Math.max(maxTeachingSeq, effTSeq);
+        slotByDayTeachingSeq.set(`${day.dayId}:${effTSeq}`, slot);
       }
     }
   }
 
-  const unifiedRows: TimetableRow[] = Array.from(seqMeta.entries())
-    .sort((a, b) => a[0] - b[0])
-    .map(([seq, meta]) => ({
-      rowId: `seq-${seq}`,
-      kind: meta.isBreak ? "separator" : "period",
-      label: meta.label,
-      timeRange: meta.timeRange,
-    }));
+  const unifiedRows: TimetableRow[] = [];
+
+  // Pre-teaching separators (e.g. Assembly) grouped by sequenceNo per day
+  const preBySeq = new Map<number, Map<string, SnapshotSlotMetadata>>();
+  for (const day of workingDays) {
+    const orderedSlots = day.slots.slice().sort((a, b) => a.sequenceNo - b.sequenceNo);
+    for (const slot of orderedSlots) {
+      if (slot.slotType === "TEACHING") break;
+      let m = preBySeq.get(slot.sequenceNo);
+      if (!m) {
+        m = new Map();
+        preBySeq.set(slot.sequenceNo, m);
+      }
+      m.set(day.dayId, slot);
+    }
+  }
+  for (const [seq, byDay] of Array.from(preBySeq.entries()).sort((a, b) => a[0] - b[0])) {
+    const rowId = `sep-pre-${seq}`;
+    sepBreakByRowDay.set(rowId, byDay);
+    const times = new Set<string>();
+    let label = "";
+    for (const sl of byDay.values()) {
+      if (!label) label = sl.label;
+      times.add(`${sl.startTime.slice(0, 5)}–${sl.endTime.slice(0, 5)}`);
+    }
+    const variesByDay = times.size > 1 || byDay.size < workingDays.length;
+    unifiedRows.push({
+      rowId,
+      kind: "separator",
+      label,
+      timeRange: times.size === 1 ? Array.from(times)[0] : "By day",
+      variesByDay,
+    });
+  }
+
+  // Teaching rows aligned strictly by teachingSequenceNo (never confusing Monday timings or breaks with Friday!)
+  for (let tSeq = 1; tSeq <= maxTeachingSeq; tSeq += 1) {
+    const times = new Set<string>();
+    let label = `P${tSeq}`;
+    const afterBreaks = new Map<string, SnapshotSlotMetadata>();
+
+    for (const day of workingDays) {
+      const orderedSlots = day.slots.slice().sort((a, b) => a.sequenceNo - b.sequenceNo);
+      let tSeqFallback = 0;
+      for (let i = 0; i < orderedSlots.length; i += 1) {
+        const sl = orderedSlots[i];
+        if (sl.slotType !== "TEACHING") continue;
+        tSeqFallback += 1;
+        const effTSeq = sl.teachingSequenceNo ?? tSeqFallback;
+        if (effTSeq === tSeq) {
+          if (sl.label && label === `P${tSeq}`) label = sl.label;
+          times.add(`${sl.startTime.slice(0, 5)}–${sl.endTime.slice(0, 5)}`);
+          if (i + 1 < orderedSlots.length && orderedSlots[i + 1].slotType !== "TEACHING") {
+            afterBreaks.set(day.dayId, orderedSlots[i + 1]);
+          }
+          break;
+        }
+      }
+    }
+
+    const variesByDay = times.size > 1;
+    unifiedRows.push({
+      rowId: `tseq-${tSeq}`,
+      kind: "period",
+      label,
+      timeRange: times.size === 1 ? Array.from(times)[0] : variesByDay ? "By day" : "",
+      variesByDay,
+    });
+
+    if (afterBreaks.size > 0) {
+      const bRowId = `sep-after-${tSeq}`;
+      sepBreakByRowDay.set(bRowId, afterBreaks);
+      const bTimes = new Set<string>();
+      let bLabel = "";
+      for (const bs of afterBreaks.values()) {
+        if (!bLabel) bLabel = bs.label;
+        bTimes.add(`${bs.startTime.slice(0, 5)}–${bs.endTime.slice(0, 5)}`);
+      }
+      const bVaries = bTimes.size > 1 || afterBreaks.size < workingDays.length;
+      unifiedRows.push({
+        rowId: bRowId,
+        kind: "separator",
+        label: bLabel,
+        timeRange: bTimes.size === 1 ? Array.from(bTimes)[0] : "By day",
+        variesByDay: bVaries,
+      });
+    }
+  }
 
   const classById = new Map(metadata.classes.map((c) => [c.classSectionId, c]));
   const teacherById = new Map(metadata.teachers.map((t) => [t.teacherId, t]));
@@ -143,6 +226,8 @@ export function indexSchedule(
     workingDays,
     unifiedRows,
     slotByDaySeq,
+    slotByDayTeachingSeq,
+    sepBreakByRowDay,
     slotById,
     classById,
     teacherById,
@@ -162,11 +247,20 @@ export function indexSchedule(
 }
 
 function buildDays(workingDays: SnapshotDayMetadata[]): TimetableDayColumn[] {
-  return workingDays.map((d) => ({
-    dayId: d.dayId,
-    label: DAY_NAMES[d.dayOfWeek] ?? `Day ${d.dayOfWeek}`,
-    shortLabel: DAY_SHORT[d.dayOfWeek] ?? `D${d.dayOfWeek}`,
-  }));
+  return workingDays.map((d) => {
+    const ordered = d.slots.slice().sort((a, b) => a.sequenceNo - b.sequenceNo);
+    const tCount = ordered.filter((s) => s.slotType === "TEACHING").length;
+    const win =
+      ordered.length > 0
+        ? `${ordered[0].startTime.slice(0, 5)}–${ordered[ordered.length - 1].endTime.slice(0, 5)}`
+        : "Closed";
+    return {
+      dayId: d.dayId,
+      label: DAY_NAMES[d.dayOfWeek] ?? `Day ${d.dayOfWeek}`,
+      shortLabel: DAY_SHORT[d.dayOfWeek] ?? `D${d.dayOfWeek}`,
+      dayScheduleSummary: ordered.length > 0 ? `${win} · ${tCount}P` : "Closed",
+    };
+  });
 }
 
 function buildLegend(indexed: IndexedSchedule, usedSubjectIds: Set<string>) {
@@ -189,14 +283,21 @@ export function buildClassDisplayModel(
 
   for (const day of indexed.workingDays) {
     for (const row of indexed.unifiedRows) {
-      if (row.kind === "separator") continue;
-      const seq = Number(row.rowId.replace("seq-", ""));
-      const slot = indexed.slotByDaySeq.get(`${day.dayId}:${seq}`);
       const key = `${day.dayId}:${row.rowId}`;
+      if (row.kind === "separator") {
+        const brk = indexed.sepBreakByRowDay.get(row.rowId)?.get(day.dayId);
+        cells[key] = brk
+          ? { kind: "separator", label: brk.label, timeRange: `${brk.startTime.slice(0, 5)}–${brk.endTime.slice(0, 5)}` }
+          : { kind: "nonexistent", label: "No break" };
+        continue;
+      }
+      const tSeq = Number(row.rowId.replace("tseq-", ""));
+      const slot = indexed.slotByDayTeachingSeq.get(`${day.dayId}:${tSeq}`);
       if (!slot || slot.slotType !== "TEACHING") {
         cells[key] = { kind: "nonexistent" };
         continue;
       }
+      const slotTimeRange = `${slot.startTime.slice(0, 5)}–${slot.endTime.slice(0, 5)}`;
       teachingPeriodCount += 1;
       const lesson = indexed.classSlotLesson.get(`${classSectionId}:${slot.slotId}`);
       if (lesson) {
@@ -213,12 +314,13 @@ export function buildClassDisplayModel(
           color: subj?.colorHex ?? "#2563EB",
           locked: lesson.locked,
           isDouble: lesson.durationPeriods === 2,
-          notes: `${slot.startTime.slice(0, 5)}–${slot.endTime.slice(0, 5)}`,
+          notes: slotTimeRange,
+          slotTimeRange,
         };
       } else if (unavailSet.has(slot.slotId)) {
-        cells[key] = { kind: "unavailable", label: "Unavailable" };
+        cells[key] = { kind: "unavailable", label: "Unavailable", slotTimeRange };
       } else {
-        cells[key] = { kind: "free", label: "Unused" };
+        cells[key] = { kind: "free", label: "Unused", slotTimeRange };
       }
     }
   }
@@ -249,14 +351,21 @@ export function buildTeacherDisplayModel(
 
   for (const day of indexed.workingDays) {
     for (const row of indexed.unifiedRows) {
-      if (row.kind === "separator") continue;
-      const seq = Number(row.rowId.replace("seq-", ""));
-      const slot = indexed.slotByDaySeq.get(`${day.dayId}:${seq}`);
       const key = `${day.dayId}:${row.rowId}`;
+      if (row.kind === "separator") {
+        const brk = indexed.sepBreakByRowDay.get(row.rowId)?.get(day.dayId);
+        cells[key] = brk
+          ? { kind: "separator", label: brk.label, timeRange: `${brk.startTime.slice(0, 5)}–${brk.endTime.slice(0, 5)}` }
+          : { kind: "nonexistent", label: "No break" };
+        continue;
+      }
+      const tSeq = Number(row.rowId.replace("tseq-", ""));
+      const slot = indexed.slotByDayTeachingSeq.get(`${day.dayId}:${tSeq}`);
       if (!slot || slot.slotType !== "TEACHING") {
         cells[key] = { kind: "nonexistent" };
         continue;
       }
+      const slotTimeRange = `${slot.startTime.slice(0, 5)}–${slot.endTime.slice(0, 5)}`;
       teachingPeriodCount += 1;
       const lesson = indexed.teacherSlotLesson.get(`${teacherId}:${slot.slotId}`);
       if (lesson) {
@@ -271,14 +380,15 @@ export function buildTeacherDisplayModel(
           color: subj?.colorHex ?? "#2563EB",
           locked: lesson.locked,
           isDouble: lesson.durationPeriods === 2,
-          notes: `${slot.startTime.slice(0, 5)}–${slot.endTime.slice(0, 5)}`,
+          notes: slotTimeRange,
+          slotTimeRange,
         };
       } else if (adminSet.has(slot.slotId)) {
-        cells[key] = { kind: "unavailable", label: "Admin free" };
+        cells[key] = { kind: "unavailable", label: "Admin free", slotTimeRange };
       } else if (hardSet.has(slot.slotId)) {
-        cells[key] = { kind: "unavailable", label: "Unavailable" };
+        cells[key] = { kind: "unavailable", label: "Unavailable", slotTimeRange };
       } else {
-        cells[key] = { kind: "free", label: "Free" };
+        cells[key] = { kind: "free", label: "Free", slotTimeRange };
       }
     }
   }
@@ -307,6 +417,12 @@ export interface ScheduleAnalytics {
   doubleBlockCount: number;
   principalAllocatedPeriods: number;
   principalMaxWeekly: number | null;
+  totalInternalIdleGaps: number;
+  excessiveGapTeacherCount: number;
+  avgTeacherWorkload: number;
+  minTeacherWorkload: number;
+  maxTeacherWorkload: number;
+  unassignedPeriods: number;
   classRows: Array<{
     classSectionId: string;
     displayName: string;
@@ -324,6 +440,7 @@ export interface ScheduleAnalytics {
     allocated: number;
     maxWeekly: number;
     freePeriods: number;
+    internalIdleGaps: number;
     unavailablePeriods: number;
     byDay: Record<number, number>;
   }>;
@@ -400,13 +517,65 @@ export function computeScheduleAnalytics(
 
   let principalAllocatedPeriods = 0;
   let principalMaxWeekly: number | null = null;
+  let totalInternalIdleGaps = 0;
+  let excessiveGapTeacherCount = 0;
+  let minTeacherWorkload = Number.MAX_SAFE_INTEGER;
+  let maxTeacherWorkload = 0;
+  let teachingTeacherCount = 0;
+  let sumTeacherLoad = 0;
+
+  const teacherBusySlots = new Map<string, Set<string>>();
+  for (const lesson of lessons) {
+    let set = teacherBusySlots.get(lesson.teacherId);
+    if (!set) {
+      set = new Set();
+      teacherBusySlots.set(lesson.teacherId, set);
+    }
+    for (const sid of lesson.occupiedSlotIds) set.add(sid);
+  }
+
   const teacherRows = indexed.metadata.teachers.map((t) => {
     const allocated = schedByTeacher.get(t.teacherId) ?? 0;
-    const unavailCount = new Set([...t.hardBlockedSlotIds, ...t.adminFreeSlotIds]).size;
+    const blocked = new Set([...t.hardBlockedSlotIds, ...t.adminFreeSlotIds]);
+    const busy = teacherBusySlots.get(t.teacherId) ?? new Set<string>();
+    const unavailCount = blocked.size;
+    // Exact internal idle gap calculation (excludes breaks, closed slots, assembly, and blocked/unavailable slots!)
+    let internalIdleGaps = 0;
+    for (const day of indexed.workingDays) {
+      const teachingSlots = day.slots
+        .filter((s) => s.slotType === "TEACHING")
+        .slice()
+        .sort((a, b) => a.sequenceNo - b.sequenceNo);
+      let firstT = -1;
+      let lastT = -1;
+      for (let i = 0; i < teachingSlots.length; i += 1) {
+        if (busy.has(teachingSlots[i].slotId)) {
+          if (firstT === -1) firstT = i;
+          lastT = i;
+        }
+      }
+      if (firstT >= 0 && lastT > firstT + 1) {
+        for (let i = firstT + 1; i < lastT; i += 1) {
+          const sid = teachingSlots[i].slotId;
+          if (!blocked.has(sid) && !busy.has(sid)) {
+            internalIdleGaps += 1;
+          }
+        }
+      }
+    }
+    totalInternalIdleGaps += internalIdleGaps;
+    if (internalIdleGaps >= 10) excessiveGapTeacherCount += 1;
+
     if (t.principalProfile) {
       principalAllocatedPeriods = allocated;
       principalMaxWeekly = t.maxWeeklyPeriods;
+    } else if (t.maxWeeklyPeriods > 0) {
+      teachingTeacherCount += 1;
+      sumTeacherLoad += allocated;
+      minTeacherWorkload = Math.min(minTeacherWorkload, allocated);
+      maxTeacherWorkload = Math.max(maxTeacherWorkload, allocated);
     }
+
     return {
       teacherId: t.teacherId,
       teacherCode: t.teacherCode,
@@ -415,10 +584,13 @@ export function computeScheduleAnalytics(
       allocated,
       maxWeekly: t.maxWeeklyPeriods,
       freePeriods: Math.max(0, totalTeachingSlots - allocated - unavailCount),
+      internalIdleGaps,
       unavailablePeriods: unavailCount,
       byDay: teacherByDay.get(t.teacherId) ?? {},
     };
   });
+
+  if (teachingTeacherCount === 0) minTeacherWorkload = 0;
 
   const subjectRows = indexed.metadata.subjects.map((s) => ({
     subjectId: s.subjectId,
@@ -437,6 +609,12 @@ export function computeScheduleAnalytics(
     doubleBlockCount: indexed.doubleBlockCount,
     principalAllocatedPeriods,
     principalMaxWeekly,
+    totalInternalIdleGaps,
+    excessiveGapTeacherCount,
+    avgTeacherWorkload: teachingTeacherCount > 0 ? sumTeacherLoad / teachingTeacherCount : 0,
+    minTeacherWorkload,
+    maxTeacherWorkload,
+    unassignedPeriods: Math.max(0, totalRequiredPeriods - indexed.totalScheduledPeriods),
     classRows,
     teacherRows,
     subjectRows,

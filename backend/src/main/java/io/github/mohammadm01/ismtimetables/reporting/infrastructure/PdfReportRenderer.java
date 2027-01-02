@@ -1,5 +1,7 @@
 package io.github.mohammadm01.ismtimetables.reporting.infrastructure;
 
+import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.BellScheduleDay;
+import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.BellScheduleSlot;
 import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.CellState;
 import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.ClassScheduleTable;
 import io.github.mohammadm01.ismtimetables.reporting.domain.ReportModels.ColorMode;
@@ -205,6 +207,9 @@ public class PdfReportRenderer {
             case WORKLOAD_REPORT -> appendAnalyticsPages(sb, m, th, "portrait");
             case COMPLETE_PACKAGE -> {
                 appendCoverPage(sb, m, th, "portrait");
+                if (!m.bellSchedule().isEmpty()) {
+                    appendBellSchedulePage(sb, m, th, "landscape");
+                }
                 appendConsolidatedClassPages(sb, m, m.classes(), th, pageSize, daysPerChunk);
                 appendConsolidatedTeacherPages(sb, m, m.teachers(), th, pageSize, daysPerChunk);
                 for (ClassScheduleTable c : m.classes()) appendClassPage(sb, m, c, th, "landscape");
@@ -318,30 +323,30 @@ public class PdfReportRenderer {
         sb.append("<fo:table-header><fo:table-row>");
         thCell(sb, th, "Period / Time");
         for (ReportDay d : m.workingDays()) {
-            thCell(sb, th, d.dayName() + " (" + c.dailyOccupied().getOrDefault(d.dayOfWeek(), 0) + "P)");
+            String win = dayWindow(m, d.dayOfWeek());
+            thCell(sb, th, d.dayName() + " (" + c.dailyOccupied().getOrDefault(d.dayOfWeek(), 0) + "P)"
+                    + (win.isEmpty() ? "" : "\n" + win));
         }
         sb.append("</fo:table-row></fo:table-header>");
 
         sb.append("<fo:table-body>");
         for (int ri = 0; ri < m.unifiedRows().size(); ri++) {
             ReportRow rr = m.unifiedRows().get(ri);
+            List<ReportCell> cells = c.rows().get(ri);
             if (rr.separator()) {
-                sb.append("<fo:table-row keep-together.within-page=\"always\">");
-                sb.append("<fo:table-cell number-columns-spanned=\"").append(1 + nDays).append("\" background-color=\"").append(th.breakBg)
-                        .append("\" border=\"0.5pt solid ").append(th.border).append("\" padding=\"1.1mm\" text-align=\"center\">");
-                sb.append("<fo:block font-size=\"6.8pt\" font-weight=\"bold\" color=\"").append(th.breakFg).append("\">")
-                        .append(foText(rr.label() + " · " + rr.timeRange())).append("</fo:block></fo:table-cell></fo:table-row>\n");
+                renderSeparatorRow(sb, th, rr, cells, nDays);
                 continue;
             }
             sb.append("<fo:table-row keep-together.within-page=\"always\" height=\"12.5mm\">");
             sb.append("<fo:table-cell background-color=\"").append(th.periodBg).append("\" border=\"0.5pt solid ").append(th.border)
                     .append("\" padding=\"1.2mm\" display-align=\"center\" text-align=\"center\">");
             sb.append("<fo:block font-size=\"7.5pt\" font-weight=\"bold\">").append(foText(rr.label())).append("</fo:block>");
-            sb.append("<fo:block font-size=\"6.0pt\" color=\"").append(th.muted).append("\">").append(foText(rr.timeRange())).append("</fo:block>");
+            sb.append("<fo:block font-size=\"5.8pt\" color=\"").append(th.muted).append("\">")
+                    .append(foText(rr.variesByDay() ? "By day" : rr.timeRange())).append("</fo:block>");
             sb.append("</fo:table-cell>");
 
-            for (ReportCell rc : c.rows().get(ri)) {
-                renderDetailCell(sb, th, rc);
+            for (ReportCell rc : cells) {
+                renderDetailCell(sb, th, rc, rr.variesByDay());
             }
             sb.append("</fo:table-row>\n");
         }
@@ -371,31 +376,30 @@ public class PdfReportRenderer {
         sb.append("<fo:table-header><fo:table-row>");
         thCell(sb, th, "Period / Time");
         for (ReportDay d : m.workingDays()) {
+            String win = dayWindow(m, d.dayOfWeek());
             thCell(sb, th, d.dayName() + " (" + t.dailyOccupied().getOrDefault(d.dayOfWeek(), 0) + "T / "
-                    + t.dailyFree().getOrDefault(d.dayOfWeek(), 0) + "F)");
+                    + t.dailyFree().getOrDefault(d.dayOfWeek(), 0) + "F)" + (win.isEmpty() ? "" : "\n" + win));
         }
         sb.append("</fo:table-row></fo:table-header>");
 
         sb.append("<fo:table-body>");
         for (int ri = 0; ri < m.unifiedRows().size(); ri++) {
             ReportRow rr = m.unifiedRows().get(ri);
+            List<ReportCell> cells = t.rows().get(ri);
             if (rr.separator()) {
-                sb.append("<fo:table-row keep-together.within-page=\"always\">");
-                sb.append("<fo:table-cell number-columns-spanned=\"").append(1 + nDays).append("\" background-color=\"").append(th.breakBg)
-                        .append("\" border=\"0.5pt solid ").append(th.border).append("\" padding=\"1.1mm\" text-align=\"center\">");
-                sb.append("<fo:block font-size=\"6.8pt\" font-weight=\"bold\" color=\"").append(th.breakFg).append("\">")
-                        .append(foText(rr.label() + " · " + rr.timeRange())).append("</fo:block></fo:table-cell></fo:table-row>\n");
+                renderSeparatorRow(sb, th, rr, cells, nDays);
                 continue;
             }
             sb.append("<fo:table-row keep-together.within-page=\"always\" height=\"12.5mm\">");
             sb.append("<fo:table-cell background-color=\"").append(th.periodBg).append("\" border=\"0.5pt solid ").append(th.border)
                     .append("\" padding=\"1.2mm\" display-align=\"center\" text-align=\"center\">");
             sb.append("<fo:block font-size=\"7.5pt\" font-weight=\"bold\">").append(foText(rr.label())).append("</fo:block>");
-            sb.append("<fo:block font-size=\"6.0pt\" color=\"").append(th.muted).append("\">").append(foText(rr.timeRange())).append("</fo:block>");
+            sb.append("<fo:block font-size=\"5.8pt\" color=\"").append(th.muted).append("\">")
+                    .append(foText(rr.variesByDay() ? "By day" : rr.timeRange())).append("</fo:block>");
             sb.append("</fo:table-cell>");
 
-            for (ReportCell rc : t.rows().get(ri)) {
-                renderDetailCell(sb, th, rc);
+            for (ReportCell rc : cells) {
+                renderDetailCell(sb, th, rc, rr.variesByDay());
             }
             sb.append("</fo:table-row>\n");
         }
@@ -414,7 +418,7 @@ public class PdfReportRenderer {
         String subHdrFont = isA3 ? "7.4pt" : "6.0pt";
         String cellLine1 = isA3 ? "7.8pt" : "5.4pt";
         String cellLine2 = isA3 ? "6.8pt" : "4.7pt";
-        String rowHeight = isA3 ? "8.2mm" : "6.2mm";
+        String rowHeight = isA3 ? "7.4mm" : "6.0mm";
 
         for (int start = 0; start < m.workingDays().size(); start += daysPerChunk) {
             int end = Math.min(m.workingDays().size(), start + daysPerChunk);
@@ -452,7 +456,9 @@ public class PdfReportRenderer {
                 sb.append("<fo:table-cell number-rows-spanned=\"2\" background-color=\"").append(th.primary).append("\" color=\"#FFFFFF\" border=\"0.6pt solid ").append(th.border).append("\" display-align=\"center\" text-align=\"center\"><fo:block font-size=\"").append(hdrFont).append("\" font-weight=\"bold\">Class</fo:block></fo:table-cell>");
                 for (int cd = 0; cd < chunkDays.size(); cd++) {
                     ReportDay d = chunkDays.get(cd);
-                    sb.append("<fo:table-cell number-columns-spanned=\"").append(d.teachingPeriodCount()).append("\" background-color=\"").append(th.primary).append("\" color=\"#FFFFFF\" border=\"0.6pt solid ").append(th.border).append(cd > 0 ? "\" border-left=\"1.5pt solid #FFFFFF" : "").append("\" padding=\"1.1mm\" text-align=\"center\"><fo:block font-size=\"").append(hdrFont).append("\" font-weight=\"bold\">").append(foText(d.dayName())).append("</fo:block></fo:table-cell>");
+                    String win = dayWindow(m, d.dayOfWeek());
+                    String label = d.dayName() + (win.isEmpty() ? "" : " (" + win + ")");
+                    sb.append("<fo:table-cell number-columns-spanned=\"").append(d.teachingPeriodCount()).append("\" background-color=\"").append(th.primary).append("\" color=\"#FFFFFF\" border=\"0.6pt solid ").append(th.border).append(cd > 0 ? "\" border-left=\"1.5pt solid #FFFFFF" : "").append("\" padding=\"1.1mm\" text-align=\"center\"><fo:block font-size=\"").append(hdrFont).append("\" font-weight=\"bold\">").append(foText(label)).append("</fo:block></fo:table-cell>");
                 }
                 sb.append("</fo:table-row><fo:table-row>");
                 for (int k = 0; k < cols.size(); k++) {
@@ -490,7 +496,7 @@ public class PdfReportRenderer {
         String subHdrFont = isA3 ? "7.2pt" : "5.8pt";
         String cellLine1 = isA3 ? "7.6pt" : "5.3pt";
         String cellLine2 = isA3 ? "6.6pt" : "4.6pt";
-        String rowHeight = isA3 ? "8.2mm" : "6.2mm";
+        String rowHeight = isA3 ? "7.4mm" : "6.0mm";
 
         for (int start = 0; start < m.workingDays().size(); start += daysPerChunk) {
             int end = Math.min(m.workingDays().size(), start + daysPerChunk);
@@ -530,7 +536,9 @@ public class PdfReportRenderer {
                 sb.append("<fo:table-cell number-rows-spanned=\"2\" background-color=\"").append(th.primary).append("\" color=\"#FFFFFF\" border=\"0.6pt solid ").append(th.border).append("\" display-align=\"center\" text-align=\"center\"><fo:block font-size=\"").append(hdrFont).append("\" font-weight=\"bold\">Teacher</fo:block></fo:table-cell>");
                 for (int cd = 0; cd < chunkDays.size(); cd++) {
                     ReportDay d = chunkDays.get(cd);
-                    sb.append("<fo:table-cell number-columns-spanned=\"").append(d.teachingPeriodCount()).append("\" background-color=\"").append(th.primary).append("\" color=\"#FFFFFF\" border=\"0.6pt solid ").append(th.border).append(cd > 0 ? "\" border-left=\"1.5pt solid #FFFFFF" : "").append("\" padding=\"1.1mm\" text-align=\"center\"><fo:block font-size=\"").append(hdrFont).append("\" font-weight=\"bold\">").append(foText(d.dayName())).append("</fo:block></fo:table-cell>");
+                    String win = dayWindow(m, d.dayOfWeek());
+                    String label = d.dayName() + (win.isEmpty() ? "" : " (" + win + ")");
+                    sb.append("<fo:table-cell number-columns-spanned=\"").append(d.teachingPeriodCount()).append("\" background-color=\"").append(th.primary).append("\" color=\"#FFFFFF\" border=\"0.6pt solid ").append(th.border).append(cd > 0 ? "\" border-left=\"1.5pt solid #FFFFFF" : "").append("\" padding=\"1.1mm\" text-align=\"center\"><fo:block font-size=\"").append(hdrFont).append("\" font-weight=\"bold\">").append(foText(label)).append("</fo:block></fo:table-cell>");
                 }
                 sb.append("<fo:table-cell number-rows-spanned=\"2\" background-color=\"").append(th.primary).append("\" color=\"#FFFFFF\" border=\"0.6pt solid ").append(th.border).append("\" display-align=\"center\" text-align=\"center\"><fo:block font-size=\"").append(subHdrFont).append("\" font-weight=\"bold\">Wk</fo:block></fo:table-cell>");
                 sb.append("</fo:table-row><fo:table-row>");
@@ -575,7 +583,7 @@ public class PdfReportRenderer {
         sb.append("</fo:table-row></fo:table-header><fo:table-body>");
         for (TeacherScheduleTable t : m.teachers()) {
             sb.append("<fo:table-row keep-together.within-page=\"always\">");
-            tdCell(sb, th, t.displayName(), true, "left");
+            tdCell(sb, th, t.teacherCode(), true, "center");
             tdCell(sb, th, t.displayName(), false, "left");
             tdCell(sb, th, t.principalProfile() ? "Principal" : "Teacher", false, "center");
             tdCell(sb, th, String.valueOf(t.occupiedPeriods()), true, "center");
@@ -634,7 +642,39 @@ public class PdfReportRenderer {
         sb.append("</fo:flow></fo:page-sequence>\n");
     }
 
-    private void renderDetailCell(StringBuilder sb, Theme th, ReportCell rc) {
+    private void renderSeparatorRow(StringBuilder sb, Theme th, ReportRow rr, List<ReportCell> cells, int nDays) {
+        boolean allSameBreak = !cells.isEmpty() && cells.stream().allMatch(rc ->
+                rc.state() == CellState.BREAK
+                        && rc.primaryText().equals(cells.get(0).primaryText())
+                        && java.util.Objects.equals(rc.timeRange(), cells.get(0).timeRange()));
+        sb.append("<fo:table-row keep-together.within-page=\"always\">");
+        if (allSameBreak) {
+            sb.append("<fo:table-cell number-columns-spanned=\"").append(1 + nDays).append("\" background-color=\"").append(th.breakBg)
+                    .append("\" border=\"0.5pt solid ").append(th.border).append("\" padding=\"1.1mm\" text-align=\"center\">");
+            sb.append("<fo:block font-size=\"6.8pt\" font-weight=\"bold\" color=\"").append(th.breakFg).append("\">")
+                    .append(foText(rr.label() + " · " + rr.timeRange())).append("</fo:block></fo:table-cell>");
+        } else {
+            sb.append("<fo:table-cell background-color=\"").append(th.periodBg).append("\" border=\"0.5pt solid ").append(th.border)
+                    .append("\" padding=\"1.0mm\" display-align=\"center\" text-align=\"center\"><fo:block font-size=\"6.2pt\" font-weight=\"bold\" color=\"")
+                    .append(th.muted).append("\">").append(foText(rr.label())).append("</fo:block></fo:table-cell>");
+            for (ReportCell rc : cells) {
+                if (rc.state() == CellState.BREAK) {
+                    sb.append("<fo:table-cell background-color=\"").append(th.breakBg).append("\" border=\"0.5pt solid ").append(th.border)
+                            .append("\" padding=\"0.9mm\" display-align=\"center\" text-align=\"center\"><fo:block font-size=\"6.0pt\" font-weight=\"bold\" color=\"")
+                            .append(th.breakFg).append("\">").append(foText(rc.primaryText())).append("</fo:block><fo:block font-size=\"5.3pt\" color=\"")
+                            .append(th.breakFg).append("\">").append(foText(rc.secondaryText())).append("</fo:block></fo:table-cell>");
+                } else {
+                    sb.append("<fo:table-cell background-color=\"").append(th.periodBg).append("\" border=\"0.5pt solid ").append(th.border)
+                            .append("\" padding=\"0.9mm\" display-align=\"center\" text-align=\"center\"><fo:block font-size=\"5.8pt\" color=\"")
+                            .append(th.muted).append("\">No break</fo:block></fo:table-cell>");
+                }
+            }
+        }
+        sb.append("</fo:table-row>\n");
+    }
+
+    private void renderDetailCell(StringBuilder sb, Theme th, ReportCell rc, boolean showTime) {
+        String timeTag = (showTime && rc.timeRange() != null && !rc.timeRange().isEmpty()) ? rc.timeRange() : null;
         if (rc.state() == CellState.OCCUPIED) {
             String bg = th.mono ? ReportSanitizers.grayscaleTint(rc.colorHex()) : ReportSanitizers.pastelHex(rc.colorHex(), 0.85);
             String leftBorder = th.mono ? "1.6pt solid #111827" : "1.8pt solid " + ReportSanitizers.safeHexColor(rc.colorHex(), "#2563EB");
@@ -642,6 +682,9 @@ public class PdfReportRenderer {
                     .append("\" border=\"0.4pt solid ").append(th.border)
                     .append("\" border-left=\"").append(rc.locked() ? leftBorder : "0.6pt solid " + th.border)
                     .append("\" padding=\"1.0mm\" display-align=\"center\" text-align=\"center\">");
+            if (timeTag != null) {
+                sb.append("<fo:block font-size=\"5.2pt\" color=\"").append(th.muted).append("\">").append(foText(timeTag)).append("</fo:block>");
+            }
             sb.append("<fo:block font-size=\"7.6pt\" font-weight=\"bold\" color=\"").append(th.text).append("\">").append(foText(rc.primaryText())).append("</fo:block>");
             sb.append("<fo:block font-size=\"6.4pt\" color=\"").append(th.secondary).append("\">").append(foText(rc.secondaryText())).append("</fo:block>");
             if (rc.note() != null) {
@@ -650,10 +693,14 @@ public class PdfReportRenderer {
             sb.append("</fo:table-cell>");
         } else if (rc.state() == CellState.UNAVAILABLE) {
             sb.append("<fo:table-cell background-color=\"").append(th.unavailBg).append("\" border=\"0.4pt solid ").append(th.border)
-                    .append("\" padding=\"1.0mm\" display-align=\"center\" text-align=\"center\"><fo:block font-size=\"6.4pt\" color=\"").append(th.unavailFg).append("\">Unavailable</fo:block></fo:table-cell>");
+                    .append("\" padding=\"1.0mm\" display-align=\"center\" text-align=\"center\">");
+            if (timeTag != null) sb.append("<fo:block font-size=\"5.2pt\" color=\"").append(th.muted).append("\">").append(foText(timeTag)).append("</fo:block>");
+            sb.append("<fo:block font-size=\"6.4pt\" color=\"").append(th.unavailFg).append("\">Unavailable</fo:block></fo:table-cell>");
         } else if (rc.state() == CellState.FREE || rc.state() == CellState.UNUSED_CLASS_PERIOD) {
             sb.append("<fo:table-cell background-color=\"#FFFFFF\" border=\"0.4pt solid ").append(th.border)
-                    .append("\" padding=\"1.0mm\" display-align=\"center\" text-align=\"center\"><fo:block font-size=\"6.4pt\" color=\"").append(th.muted).append("\">")
+                    .append("\" padding=\"1.0mm\" display-align=\"center\" text-align=\"center\">");
+            if (timeTag != null) sb.append("<fo:block font-size=\"5.2pt\" color=\"").append(th.muted).append("\">").append(foText(timeTag)).append("</fo:block>");
+            sb.append("<fo:block font-size=\"6.4pt\" color=\"").append(th.muted).append("\">")
                     .append(rc.state() == CellState.FREE ? "Free" : "Unused").append("</fo:block></fo:table-cell>");
         } else {
             sb.append("<fo:table-cell background-color=\"").append(th.periodBg).append("\" border=\"0.4pt solid ").append(th.border)
@@ -697,6 +744,50 @@ public class PdfReportRenderer {
         sb.append("<fo:block font-size=\"7.0pt\" color=\"").append(th.secondary).append("\" margin-bottom=\"2.5mm\">")
                 .append(foText("Academic Year " + m.header().academicYearLabel() + "  ·  " + subtitle))
                 .append("</fo:block>\n");
+    }
+
+    private static String dayWindow(TimetableReportModel m, int dow) {
+        for (BellScheduleDay d : m.bellSchedule()) {
+            if (d.dayOfWeek() == dow && d.workingDay()) return d.windowSummary();
+        }
+        return "";
+    }
+
+    private void appendBellSchedulePage(StringBuilder sb, TimetableReportModel m, Theme th, String master) {
+        sb.append("<fo:page-sequence master-reference=\"").append(master).append("\">\n");
+        appendFooter(sb, m, th);
+        sb.append("<fo:flow flow-name=\"xsl-region-body\">\n");
+        appendSheetBanner(sb, m, th, "Weekly Bell Schedule",
+                "Exact weekday-specific timings derived from the immutable timetable snapshot.");
+        sb.append("<fo:table table-layout=\"fixed\" width=\"100%\" border-collapse=\"collapse\">");
+        sb.append("<fo:table-column column-width=\"13%\"/>");
+        sb.append("<fo:table-column column-width=\"14%\"/>");
+        sb.append("<fo:table-column column-width=\"8%\"/>");
+        sb.append("<fo:table-column column-width=\"65%\"/>");
+        sb.append("<fo:table-header><fo:table-row>");
+        for (String h : new String[]{"Day", "Window", "Periods", "Exact Period & Break Timings"}) thCell(sb, th, h);
+        sb.append("</fo:table-row></fo:table-header><fo:table-body>");
+        for (BellScheduleDay d : m.bellSchedule()) {
+            sb.append("<fo:table-row keep-together.within-page=\"always\">");
+            tdCell(sb, th, d.dayName(), true, "left");
+            tdCell(sb, th, d.workingDay() ? d.windowSummary() : "Closed", false, "center");
+            tdCell(sb, th, d.workingDay() ? String.valueOf(d.teachingPeriodCount()) : "0", false, "center");
+            if (!d.workingDay() || d.slots().isEmpty()) {
+                tdCell(sb, th, "School closed — no teaching periods scheduled.", false, "left");
+            } else {
+                StringBuilder line = new StringBuilder();
+                for (int i = 0; i < d.slots().size(); i++) {
+                    BellScheduleSlot sl = d.slots().get(i);
+                    if (i > 0) line.append("  ·  ");
+                    line.append(sl.label()).append(" ").append(sl.startTime()).append("–").append(sl.endTime());
+                    if (!"TEACHING".equals(sl.slotType())) line.append(" [").append(sl.slotType()).append("]");
+                }
+                tdCell(sb, th, line.toString(), false, "left");
+            }
+            sb.append("</fo:table-row>");
+        }
+        sb.append("</fo:table-body></fo:table>\n");
+        sb.append("</fo:flow></fo:page-sequence>\n");
     }
 
     private void appendSignatureStrip(StringBuilder sb, Theme th, String status) {
@@ -799,7 +890,7 @@ public class PdfReportRenderer {
         Theme(boolean mono) {
             this.mono = mono;
             this.primary = mono ? "#1F2937" : "#0F294A";
-            this.subHeaderBg = mono ? "#E5E7EB" : "#DBEAFE";
+            this.subHeaderBg = mono ? "#E5E7EB" : "#CCFBF1";
             this.periodBg = mono ? "#F3F4F6" : "#F1F5F9";
             this.border = mono ? "#9CA3AF" : "#CBD5E1";
             this.text = "#0F172A";

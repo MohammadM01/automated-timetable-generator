@@ -1592,6 +1592,71 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+  /academic-years/{yearId}/teachers/workload-defaults/preview:
+    post:
+      tags: [Teachers & Principal]
+      operationId: previewBulkRestoreTeacherWorkloadDefaults
+      summary: Preview impact of restoring selected teachers to school workload defaults
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [teacherIds]
+              properties:
+                teacherIds:
+                  type: array
+                  items: { type: string, format: uuid }
+                restoreMaxConsecutive: { type: boolean, default: true }
+                clearTargets: { type: boolean, default: false }
+                clearMinFree: { type: boolean, default: false }
+                includePrincipal: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Impact preview per teacher (will update, already default, blocked, skipped)
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /academic-years/{yearId}/teachers/workload-defaults/apply:
+    post:
+      tags: [Teachers & Principal]
+      operationId: applyBulkRestoreTeacherWorkloadDefaults
+      summary: Atomically restore selected teachers to school workload defaults with rollback on conflict
+      parameters:
+        - $ref: "#/components/parameters/YearId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [teacherIds]
+              properties:
+                teacherIds:
+                  type: array
+                  items: { type: string, format: uuid }
+                restoreMaxConsecutive: { type: boolean, default: true }
+                clearTargets: { type: boolean, default: false }
+                clearMinFree: { type: boolean, default: false }
+                includePrincipal: { type: boolean, default: false }
+                expectedConfigRevision: { type: integer, format: int64 }
+      responses:
+        "200":
+          description: Atomic bulk restoration result
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Archived academic year or stale schedulingConfigRevision
+        "422":
+          description: Conflict detected; entire batch rolled back atomically
   /academic-years/{yearId}/teachers/{teacherId}/workload-policy:
     get:
       tags: [Teachers & Principal]

@@ -565,7 +565,7 @@ class SchoolConfigService implements SchoolConfigOperations {
             List<TeachingAssignmentEntity> activeAssignments =
                     assignmentRepository.findBySchoolIdAndAcademicYearIdAndActiveTrue(auth.schoolId(), yId);
             var ctx = TeachingAssignmentBatchLoader.buildContext(
-                    yId, settings.isBreakResetsConsecutive(), calDays, calSlots,
+                    yId, settings.isBreakResetsConsecutive(), settings.getDefaultMaxConsecutivePeriods(), calDays, calSlots,
                     allStandards, allSections, allClassUnavails, allSubjects, allReqs,
                     allTeachers, yearPolicies, allPrefs, allEligs, activeAssignments
             );
@@ -621,6 +621,20 @@ class SchoolConfigService implements SchoolConfigOperations {
             items.add(new DiagnosticItem("SCHEDULING_RULES", "MISSING",
                     "Activate an academic year to review scheduling rules.", true));
             missingSteps.add("SCHEDULING_RULES");
+        }
+
+        // Non-blocking warning for obvious placeholder teacher names (e.g., NEW-1, NEW-2, TBD, Teacher 1)
+        List<String> placeholderTeachers = activeTeachers.stream()
+                .map(TeacherEntity::getDisplayName)
+                .filter(SchoolConfigService::isObviousPlaceholderTeacherName)
+                .toList();
+        if (!placeholderTeachers.isEmpty()) {
+            String samples = placeholderTeachers.stream().limit(5).reduce((a, b) -> a + ", " + b).orElse("");
+            String suffix = placeholderTeachers.size() > 5 ? " (+" + (placeholderTeachers.size() - 5) + " more)" : "";
+            items.add(new DiagnosticItem("PLACEHOLDER_TEACHER_NAMES", "WARNING",
+                    placeholderTeachers.size() + " active teacher(s) appear to have placeholder names: "
+                            + samples + suffix + ". Update them on the Teachers page before publishing.",
+                    false));
         }
 
         // Phase 15.5 asynchronous CP-SAT scheduling engine and independent validator are live.
@@ -716,6 +730,16 @@ class SchoolConfigService implements SchoolConfigOperations {
                     List.of(new ApiException.FieldViolation("timezone", "INVALID_TIMEZONE", "Unknown IANA timezone identifier."))
             );
         }
+    }
+
+    private static final java.util.regex.Pattern PLACEHOLDER_TEACHER_NAME = java.util.regex.Pattern.compile(
+            "^(?i)(new[-_ ]?\\d+|teacher[-_ ]?\\d+|temp[-_ ]?\\d+|staff[-_ ]?\\d+|t[-_ ]?\\d+|tbd|n/?a|placeholder.*|unnamed.*)$"
+    );
+
+    static boolean isObviousPlaceholderTeacherName(String displayName) {
+        if (displayName == null) return false;
+        String trimmed = displayName.trim();
+        return !trimmed.isEmpty() && PLACEHOLDER_TEACHER_NAME.matcher(trimmed).matches();
     }
 
     private static ApiException schoolNotFound() {

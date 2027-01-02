@@ -186,4 +186,76 @@ export const teachersApi = {
     );
     return res.data;
   },
+
+  async previewBulkRestoreWorkloadDefaults(
+    yearId: string,
+    body: BulkRestoreWorkloadDefaultsRequest
+  ): Promise<BulkRestoreWorkloadDefaultsPreviewResponse> {
+    const res = await http.post<BulkRestoreWorkloadDefaultsPreviewResponse>(
+      `/api/v1/academic-years/${yearId}/teachers/workload-defaults/preview`,
+      body
+    );
+    return res.data;
+  },
+
+  async applyBulkRestoreWorkloadDefaults(
+    yearId: string,
+    body: BulkRestoreWorkloadDefaultsRequest
+  ): Promise<BulkRestoreWorkloadDefaultsApplyResponse> {
+    const res = await http.post<BulkRestoreWorkloadDefaultsApplyResponse>(
+      `/api/v1/academic-years/${yearId}/teachers/workload-defaults/apply`,
+      body
+    );
+    return res.data;
+  },
 };
+
+export interface BulkRestoreWorkloadDefaultsRequest {
+  teacherIds: string[];
+  restoreMaxConsecutive?: boolean;
+  clearTargets?: boolean;
+  clearMinFree?: boolean;
+  includePrincipal?: boolean;
+  expectedConfigRevision?: number;
+}
+
+export interface BulkRestoreTeacherImpactRow {
+  teacherId: string;
+  teacherCode: string;
+  displayName: string;
+  isPrincipalProfile: boolean;
+  policyConfigured: boolean;
+  teachingEnabled: boolean;
+  currentMaxConsecutive: number | null;
+  newMaxConsecutive: number | null;
+  currentExactTarget: number | null;
+  currentPreferredTarget: number | null;
+  currentMinFreePerDay: number | null;
+  currentMinFreePerWeek: number | null;
+  currentUpperBound: number;
+  newUpperBound: number;
+  assignedWeeklyPeriods: number;
+  status: "WILL_UPDATE" | "ALREADY_DEFAULT" | "BLOCKED" | "SKIPPED" | "UPDATED";
+  reason: string;
+}
+
+export interface BulkRestoreWorkloadDefaultsPreviewResponse {
+  academicYearId: string;
+  schoolDefaultMaxConsecutive: number;
+  schedulingConfigRevision: number;
+  willUpdateCount: number;
+  alreadyDefaultCount: number;
+  blockedCount: number;
+  skippedCount: number;
+  canApply: boolean;
+  items: BulkRestoreTeacherImpactRow[];
+}
+
+export interface BulkRestoreWorkloadDefaultsApplyResponse {
+  academicYearId: string;
+  updatedCount: number;
+  unchangedCount: number;
+  skippedCount: number;
+  newSchedulingConfigRevision: number;
+  items: BulkRestoreTeacherImpactRow[];
+}

@@ -594,7 +594,12 @@ public class SubstitutionService {
             if (sl.dayOfWeek() == dow) {
                 daySlotById.put(sl.slotId(), sl);
                 slotIdByTeachingSeq.put(sl.teachingSequenceNo(), sl.slotId());
-                slotLabelById.put(sl.slotId(), metaSlotLabels.getOrDefault(sl.slotId(), "P" + sl.teachingSequenceNo()));
+                String baseLabel = metaSlotLabels.getOrDefault(sl.slotId(), "P" + sl.teachingSequenceNo());
+                String range = (sl.startTime() != null && !sl.startTime().isBlank() && sl.endTime() != null && !sl.endTime().isBlank())
+                        ? sl.startTime() + "–" + sl.endTime()
+                        : (sl.startTime() != null ? sl.startTime() : "");
+                String fullLabel = range.isEmpty() || baseLabel.contains(range) ? baseLabel : baseLabel + " (" + range + ")";
+                slotLabelById.put(sl.slotId(), fullLabel);
             }
         }
         Map<UUID, ClassSectionSpec> classSnapById = new HashMap<>();

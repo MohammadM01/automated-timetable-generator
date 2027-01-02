@@ -702,14 +702,16 @@ export default function TimetableEditorPage({ publishedMode = false }: { publish
                     <div className="space-y-2">
                       {indexed.unifiedRows.map((row) => {
                         if (row.kind === "separator") {
+                          const brk = indexed.sepBreakByRowDay.get(row.rowId)?.get(activeDay.dayId);
+                          if (!brk) return null; // Never show Lunch on a day without Lunch (e.g. Friday)!
                           return (
                             <div key={row.rowId} className="flex items-center justify-center gap-1.5 rounded-lg bg-[var(--ism-surface-muted)] py-1.5 text-[12px] font-medium text-[var(--ism-text-secondary)]">
-                              <Coffee className="h-3.5 w-3.5" /> {row.label} · {row.timeRange}
+                              <Coffee className="h-3.5 w-3.5" /> {brk.label} · {brk.startTime.slice(0, 5)}–{brk.endTime.slice(0, 5)}
                             </div>
                           );
                         }
-                        const seq = Number(row.rowId.replace("seq-", ""));
-                        const slot = indexed.slotByDaySeq.get(`${activeDay.dayId}:${seq}`);
+                        const tSeq = Number(row.rowId.replace("tseq-", ""));
+                        const slot = indexed.slotByDayTeachingSeq.get(`${activeDay.dayId}:${tSeq}`);
                         if (!slot || slot.slotType !== "TEACHING") {
                           return (
                             <div key={row.rowId} className="grid grid-cols-[62px_1fr] gap-2">
@@ -718,6 +720,7 @@ export default function TimetableEditorPage({ publishedMode = false }: { publish
                             </div>
                           );
                         }
+                        const slotStart = slot.startTime.slice(0, 5);
                         const lesson =
                           mode === "class"
                             ? indexed.classSlotLesson.get(`${entityId}:${slot.slotId}`)
@@ -735,7 +738,7 @@ export default function TimetableEditorPage({ publishedMode = false }: { publish
                             <div key={row.rowId} className="grid grid-cols-[62px_1fr] gap-2">
                               <div className="flex flex-col items-center justify-center rounded-lg bg-[var(--ism-surface-muted)]/60 py-2 text-center tabular-nums">
                                 <span className="text-[12px] font-semibold">{row.label}</span>
-                                <span className="text-[9.5px] text-[var(--ism-text-muted)]">{(row.timeRange ?? "").split("–")[0]}</span>
+                                <span className="text-[9.5px] text-[var(--ism-text-muted)]">{slotStart}</span>
                               </div>
                               <button
                                 type="button"
@@ -820,23 +823,64 @@ export default function TimetableEditorPage({ publishedMode = false }: { publish
                   <tbody>
                     {indexed.unifiedRows.map((row) => {
                       if (row.kind === "separator") {
+                        const dayBreaks = indexed.workingDays.map((d) =>
+                          indexed.sepBreakByRowDay.get(row.rowId)?.get(d.dayId)
+                        );
+                        const allSameBreak =
+                          dayBreaks.length > 0 &&
+                          dayBreaks.every(
+                            (b) =>
+                              b != null &&
+                              b.label === dayBreaks[0]?.label &&
+                              b.startTime === dayBreaks[0]?.startTime &&
+                              b.endTime === dayBreaks[0]?.endTime
+                          );
+                        if (allSameBreak) {
+                          return (
+                            <tr key={row.rowId}>
+                              <td colSpan={indexed.workingDays.length + 1} className="rounded-md bg-[var(--ism-surface-muted)] py-1 text-center text-[11.5px] font-medium text-[var(--ism-text-secondary)]">
+                                <Coffee className="mr-1 inline h-3 w-3" /> {row.label} · {row.timeRange}
+                              </td>
+                            </tr>
+                          );
+                        }
                         return (
                           <tr key={row.rowId}>
-                            <td colSpan={indexed.workingDays.length + 1} className="rounded-md bg-[var(--ism-surface-muted)] py-1 text-center text-[11.5px] font-medium text-[var(--ism-text-secondary)]">
-                              <Coffee className="mr-1 inline h-3 w-3" /> {row.label} · {row.timeRange}
-                            </td>
+                            <th scope="row" className="text-center text-[10px] font-semibold text-[var(--ism-text-muted)]">
+                              {row.label}
+                            </th>
+                            {indexed.workingDays.map((d, di) => {
+                              const b = dayBreaks[di];
+                              return (
+                                <td key={d.dayId}>
+                                  {b ? (
+                                    <div className="flex min-h-[28px] items-center justify-center gap-1 rounded-md bg-[var(--ism-surface-muted)] px-1 text-[10px] font-medium text-[var(--ism-text-secondary)] tabular-nums">
+                                      <Coffee className="h-3 w-3 shrink-0" /> {b.startTime.slice(0, 5)}–{b.endTime.slice(0, 5)}
+                                    </div>
+                                  ) : (
+                                    <div className="ism-closed-hatch flex min-h-[28px] items-center justify-center rounded-md text-[10px] text-[var(--ism-text-muted)]">
+                                      No break
+                                    </div>
+                                  )}
+                                </td>
+                              );
+                            })}
                           </tr>
                         );
                       }
-                      const seq = Number(row.rowId.replace("seq-", ""));
+                      const tSeq = Number(row.rowId.replace("tseq-", ""));
                       return (
                         <tr key={row.rowId}>
                           <th scope="row" className="text-center text-[11.5px] font-semibold text-[var(--ism-text-secondary)] tabular-nums">
                             {row.label}
-                            {!compact && <span className="block text-[9.5px] font-normal text-[var(--ism-text-muted)]">{row.timeRange}</span>}
+                            {!compact && (
+                              <span className="block text-[9.5px] font-normal text-[var(--ism-text-muted)]">
+                                {row.variesByDay ? "By day" : row.timeRange}
+                              </span>
+                            )}
                           </th>
                           {indexed.workingDays.map((d) => {
-                            const slot = indexed.slotByDaySeq.get(`${d.dayId}:${seq}`);
+                            const slot = indexed.slotByDayTeachingSeq.get(`${d.dayId}:${tSeq}`);
                             if (!slot || slot.slotType !== "TEACHING") {
                               return (
                                 <td key={d.dayId}>

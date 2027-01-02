@@ -286,12 +286,13 @@ class PhaseF7ReportingAndF6CarryForwardIntegrationTest {
         Files.write(sampleDir.resolve("fixture-a-complete-school-workbook.xlsx"), fullXlsx);
 
         try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(fullXlsx))) {
-            // Cover + Index + All Classes + All Teachers + 22 classes + 44 teachers + 4 analytics + Legend = 75!
-            assertThat(wb.getNumberOfSheets()).isEqualTo(75);
+            // Cover + Index + All Classes + All Teachers + 22 classes + 44 teachers + 4 analytics + Legend + Bell Schedule = 76!
+            assertThat(wb.getNumberOfSheets()).isEqualTo(76);
             assertThat(wb.getSheetAt(0).getSheetName()).isEqualTo("Cover & Summary");
             assertThat(wb.getSheetAt(1).getSheetName()).isEqualTo("Index");
             assertThat(wb.getSheet("All Classes")).isNotNull();
             assertThat(wb.getSheet("All Teachers")).isNotNull();
+            assertThat(wb.getSheet("Bell Schedule")).isNotNull();
             // Verify zero formula cells anywhere & index hyperlinks point to real tabs
             Sheet idx = wb.getSheet("Index");
             int linkCount = 0;
@@ -304,7 +305,7 @@ class PhaseF7ReportingAndF6CarryForwardIntegrationTest {
                     assertThat(wb.getSheet(targetSheet)).as("Index link target").isNotNull();
                 }
             }
-            assertThat(linkCount).isEqualTo(73);
+            assertThat(linkCount).isEqualTo(74);
             for (int i = 0; i < wb.getNumberOfSheets(); i++) {
                 for (var row : wb.getSheetAt(i)) {
                     for (Cell cell : row) {

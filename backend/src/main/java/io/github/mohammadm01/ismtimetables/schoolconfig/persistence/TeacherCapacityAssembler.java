@@ -61,6 +61,13 @@ final class TeacherCapacityAssembler {
     }
 
     static PolicyInput toPolicyInput(TeacherWorkloadPolicyEntity entity) {
+        return toPolicyInput(entity, null);
+    }
+
+    static PolicyInput toPolicyInput(TeacherWorkloadPolicyEntity entity, Integer schoolDefaultMaxConsecutive) {
+        Integer effectiveMaxConsec = entity.getMaxConsecutivePeriods() != null
+                ? entity.getMaxConsecutivePeriods()
+                : schoolDefaultMaxConsecutive;
         return new PolicyInput(
                 entity.isTeachingEnabled(),
                 entity.getMaxDailyPeriods(),
@@ -69,7 +76,7 @@ final class TeacherCapacityAssembler {
                 entity.getPreferredWeeklyTarget(),
                 entity.getMinFreePeriodsPerDay(),
                 entity.getMinFreePeriodsPerWeek(),
-                entity.getMaxConsecutivePeriods()
+                effectiveMaxConsec
         );
     }
 }
